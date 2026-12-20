@@ -81,7 +81,6 @@
       <button class="btn-angled-green" onclick="goScreen('scr-login')" data-i18n="got_it">GOT IT</button>
     </div>
   </div>
-
   <!-- स्क्रीन 4: LOGIN -->
   <div id="scr-login" class="screen">
     <div class="login-left"><div class="shaka-emblem">🤙</div></div>
@@ -236,5 +235,14 @@
 <script src="ranks_store.js"></script>
 <script src="ui_lobby.js"></script>
 <script src="game.js"></script>
+<script>
+  ['settings.js', 'armory.js', 'laser_combat.js', 'custom_lobby.js', 'theme.js'].forEach(function(file) {
+    var s = document.createElement('script');
+    s.src = file + '?v=' + Date.now();
+    s.async = false;
+    s.onerror = function() {};
+    document.body.appendChild(s);
+  });
+</script>
 </body>
 </html>
