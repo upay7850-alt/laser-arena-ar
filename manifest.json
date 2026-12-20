@@ -3,14 +3,7 @@
   "short_name": "LightWarAR2",
   "start_url": "/index.html",
   "display": "fullscreen",
-  "orientation": "portrait",
-  "background_color": "#0a0e17",
-  "theme_color": "#0a0e17",
-  "icons": [
-    {
-      "src": "https://flaticon.com",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
-  ]
+  "orientation": "landscape",
+  "background_color": "#18202c",
+  "theme_color": "#18202c"
 }
