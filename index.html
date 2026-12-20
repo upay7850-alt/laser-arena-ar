@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Light War AR 2</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0a0e17" />
+  <meta name="theme-color" content="#141b24" />
   <link rel="stylesheet" href="style.css" />
   <script>
     (function() {
@@ -14,78 +14,71 @@
       f.rel = 'stylesheet';
       f.href = p + ['fonts', 'googleapis', 'com'].join('.') + '/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@600;700&display=swap';
       document.head.appendChild(f);
-
-      var libs = [
+      [
         ['cdn', 'jsdelivr', 'net'].join('.') + '/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js',
         ['cdn', 'jsdelivr', 'net'].join('.') + '/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js',
         ['unpkg', 'com'].join('.') + '/peerjs@1.5.4/dist/peerjs.min.js'
-      ];
-      libs.forEach(function(u) {
+      ].forEach(function(u) {
         var s = document.createElement('script');
-        s.src = p + u;
-        s.async = false;
+        s.src = p + u; s.async = false;
         document.head.appendChild(s);
       });
     })();
   </script>
 </head>
 <body>
-  <div id="lobby">
-    <div class="header-bar">
-      <div class="logo-title">LIGHT WAR AR 2</div>
-      <div style="display:flex; gap:6px;">
-        <button id="sound-toggle" class="icon-btn" onclick="toggleSound()">🔊</button>
-        <button class="icon-btn" onclick="document.getElementById('tutorial-modal').style.display='flex'">❓</button>
-      </div>
-    </div>
-
-    <div class="profile-card">
-      <div class="rank-row">
-        <span style="font-size:12px; color:#94a3b8; font-weight:700;">OPERATIVE RANK</span>
-        <span id="rank-badge" class="rank-badge">RECRUIT</span>
-      </div>
-      <div class="xp-bar-bg"><div id="xp-fill" class="xp-bar-fill"></div></div>
-      <div style="display:flex; justify-content:space-between; font-size:11px; color:#94a3b8; font-weight:700;">
-        <span id="xp-text">0 XP</span>
-        <span>2v2 / 3v3 FACE-TO-FACE</span>
-      </div>
-      <div class="stats-grid">
-        <div class="stat-box"><strong id="stat-kills">0</strong>KILLS</div>
-        <div class="stat-box"><strong id="stat-wins">0</strong>WINS</div>
-        <div class="stat-box"><strong id="stat-id">WAR01</strong>ID</div>
-      </div>
-    </div>
-
-    <div class="loadout-section">
-      <div class="loadout-title">SELECT BLASTER (SHORT / MEDIUM / LONG)</div>
-      <div class="gun-grid" id="gun-grid"></div>
-    </div>
-
-    <div class="form-area">
-      <input type="text" id="player-name" class="input-box" placeholder="ENTER CALLSIGN (आपका नाम)" maxlength="12" />
-      <div class="team-select">
-        <button id="btn-blue" class="team-btn selected-blue" onclick="selectTeam('BLUE')">TEAM BLUE</button>
-        <button id="btn-red" class="team-btn" onclick="selectTeam('RED')">TEAM RED</button>
-      </div>
-      <input type="text" id="room-code" class="input-box" placeholder="FRIEND ROOM CODE (खाली छोड़ें = नया रूम)" maxlength="10" style="text-transform:uppercase;" />
-      <div class="btn-row">
-        <button class="btn-start" onclick="startArena('HOST')">CREATE / SOLO</button>
-        <button class="btn-secondary" onclick="startArena('JOIN')">JOIN FRIEND</button>
-      </div>
-    </div>
-
-    <div class="lobby-footer">
-      <a href="privacy.html">Privacy Policy</a> • Camera Access Required
-    </div>
+  <div id="rotate-warning">
+    <h2 class="font-hud" style="color:#ff5e1a; margin-bottom:10px;">ROTATE YOUR PHONE</h2>
+    <p style="color:#cbd5e1; font-size:15px;">असली लेज़र टैग गेम खेलने के लिए कृपया अपने फ़ोन को तिरछा (Landscape) पकड़ें।</p>
   </div>
 
+  <div id="lobby">
+    <div class="header-bar">
+      <div class="logo-title">LIGHT WAR <span>AR 2</span></div>
+      <div style="display:flex; gap:8px;">
+        <button id="sound-toggle" class="icon-btn" onclick="toggleSound()">SFX: ON</button>
+        <button class="icon-btn" onclick="document.getElementById('tutorial-modal').style.display='flex'">HOW TO PLAY</button>
+        <a href="privacy.html" class="icon-btn" style="text-decoration:none;">PRIVACY</a>
+      </div>
+    </div>
+
+    <div class="lobby-main-grid">
+      <div class="left-panel">
+        <div class="profile-card">
+          <div class="rank-row">
+            <span style="font-size:12px; font-weight:800;">RANK: <span id="rank-badge" class="rank-badge">RECRUIT</span></span>
+            <span id="xp-text" style="font-size:11px; color:#38bdf8; font-weight:800;">0 XP</span>
+          </div>
+          <div class="xp-bar-bg"><div id="xp-fill" class="xp-bar-fill"></div></div>
+          <div class="stats-row">
+            <span>KILLS: <strong id="stat-kills" style="color:#fff;">0</strong></span>
+            <span>WINS: <strong id="stat-wins" style="color:#fff;">0</strong></span>
+            <span>ID: <strong id="stat-id" style="color:#ff5e1a;">WAR01</strong></span>
+          </div>
+        </div>
+        <div class="gun-grid" id="gun-grid"></div>
+      </div>
+
+      <div class="right-panel">
+        <input type="text" id="player-name" class="input-box" placeholder="अपना नाम लिखें (Callsign)" maxlength="12" />
+        <div class="team-select">
+          <button id="btn-blue" class="team-btn selected-blue" onclick="selectTeam('BLUE')">TEAM BLUE</button>
+          <button id="btn-red" class="team-btn" onclick="selectTeam('RED')">TEAM RED</button>
+        </div>
+        <input type="text" id="room-code" class="input-box" placeholder="दोस्त का रूम कोड (नया रूम = खाली छोड़ें)" maxlength="10" style="text-transform:uppercase;" />
+        <div class="btn-row">
+          <button class="btn-start" onclick="startArena('HOST')">PLAY / CREATE</button>
+          <button class="btn-secondary" onclick="startArena('JOIN')">JOIN ROOM</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <div id="tutorial-modal">
     <div class="tut-box">
-      <h3 style="color:#00f0ff; margin-bottom:8px;">HOW TO PLAY</h3>
-      <p>1. <strong>2v2 / 3v3 मैच:</strong> एक दोस्त <em>Create / Solo</em> दबाए और ऊपर दिख रहा कोड पास खड़े दोस्तों को बताए। बाकी दोस्त वह कोड डालकर <em>Join Friend</em> दबाएं।</p>
-      <p>2. <strong>Auto & Tap Lock:</strong> नज़दीकी खिलाड़ी अपने आप लॉक होगा। दूर वाले दुश्मन को लॉक करने के लिए स्क्रीन पर उस पर <strong>टैप</strong> करें।</p>
-      <p>3. <strong>C Button:</strong> बंदूक गर्म होने पर दाईं तरफ़ गोल <strong>C</strong> बटन दबाकर तुरंत ठंडा करें।</p>
-      <button class="btn-start" style="width:100%; margin-top:12px;" onclick="document.getElementById('tutorial-modal').style.display='none'">GOT IT</button>
+      <h3 class="font-hud" style="color:#ff5e1a; margin-bottom:6px;">HOW TO PLAY</h3>
+      <p>1. <strong>2v2 / 3v3 पार्टी मैच:</strong> एक दोस्त <em>Play / Create</em> दबाए और ऊपर दिख रहा कोड पास खड़े दोस्तों को बताए। बाकी दोस्त वह कोड डालकर <em>Join Room</em> दबाएं।</p>
+      <p>2. <strong>Auto & Tap Lock:</strong> कैमरे के बीच नज़दीकी खिलाड़ी अपने आप लॉक होगा। दूर वाले दुश्मन पर <strong>टैप</strong> करके लॉक करें।</p>
+      <button class="btn-start" style="width:100%; margin-top:10px;" onclick="document.getElementById('tutorial-modal').style.display='none'">GOT IT</button>
     </div>
   </div>
 
@@ -98,12 +91,12 @@
       <div class="top-left-group">
         <button class="round-icon-btn" onclick="if(confirm('लॉबी में वापस जाएं?')) location.reload()">||</button>
         <div id="timer-box" class="timer-pill">03:00</div>
-        <div class="timer-pill" onclick="copyRoomCode()" id="room-label" style="cursor:pointer; color:#00f0ff;">CODE</div>
+        <div class="timer-pill" onclick="copyRoomCode()" id="room-label" style="cursor:pointer;">CODE</div>
       </div>
       <div class="hp-pill">
-        <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:700;">
-          <span style="color:#00f0ff;">SHD <span id="sh-val">50</span></span>
-          <span style="color:#22c55e;">HP <span id="hp-val">100</span></span>
+        <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800;">
+          <span style="color:#38bdf8;">SHD <span id="sh-val">50</span></span>
+          <span style="color:#4ade80;">HP <span id="hp-val">100</span></span>
         </div>
         <div class="bar-wrap"><div id="shield-bar"></div></div>
         <div class="bar-wrap"><div id="hp-bar"></div></div>
@@ -118,18 +111,18 @@
     <div id="laser-beam"></div>
 
     <svg id="gun-graphic" viewBox="0 0 200 180">
-      <polygon points="65,180 115,65 152,76 138,180" fill="#182030" stroke="#475569" stroke-width="3"/>
-      <polygon points="115,65 138,20 158,28 152,76" fill="#0f172a" stroke="#00f0ff" stroke-width="2.5"/>
-      <circle cx="148" cy="24" r="5" fill="#00f0ff"/>
-      <line x1="100" y1="145" x2="128" y2="82" stroke="#00f0ff" stroke-width="4"/>
+      <polygon points="65,180 115,65 152,76 138,180" fill="#334155" stroke="#ffffff" stroke-width="3"/>
+      <polygon points="115,65 138,20 158,28 152,76" fill="#1e293b" stroke="#ff5e1a" stroke-width="3"/>
+      <circle cx="148" cy="24" r="5" fill="#ff5e1a"/>
+      <line x1="100" y1="145" x2="128" y2="82" stroke="#ff5e1a" stroke-width="4"/>
     </svg>
 
     <div id="left-controls">
-      <button id="switch-gun-btn" class="tactical-btn" onclick="cycleWeapon()" style="border-color:#00f0ff; color:#00f0ff;">🔄 Kodiak AR (1.2x)</button>
-      <button id="mic-btn" class="tactical-btn" onclick="toggleVoice()">🎤 Voice: OFF</button>
-      <button id="flash-btn" class="tactical-btn" onclick="useFlashbang()">⚡ Flashbang</button>
-      <button id="nade-btn" class="tactical-btn" onclick="usePlasmaGrenade()">💣 Grenade</button>
-      <button class="tactical-btn" onclick="sendChat('Nice Shot! 🎯')">💬 Nice Shot</button>
+      <button id="switch-gun-btn" class="tactical-btn" onclick="cycleWeapon()" style="grid-column: span 2; border-color:#fff;">Kodiak AR (1.2x)</button>
+      <button id="mic-btn" class="tactical-btn" onclick="toggleVoice()">Voice: OFF</button>
+      <button id="flash-btn" class="tactical-btn" onclick="useFlashbang()">Flashbang</button>
+      <button id="nade-btn" class="tactical-btn" onclick="usePlasmaGrenade()">Grenade</button>
+      <button class="tactical-btn" onclick="sendChat('Nice Shot!')">Nice Shot</button>
     </div>
 
     <div id="right-action-cluster">
@@ -138,15 +131,15 @@
     </div>
 
     <div id="heat-wrap">
-      <div id="ai-status" style="font-size:10px; font-weight:700; color:#00f0ff; margin-bottom:2px;">LOADING AI...</div>
+      <div id="ai-status" style="font-size:10px; font-weight:800; color:#fff; margin-bottom:2px;">LOADING AI...</div>
       <div class="heat-bg"><div id="heat-bar"></div></div>
     </div>
   </div>
 
   <div id="end-modal">
-    <h1 style="color:#00f0ff; font-size:26px;">MATCH COMPLETE</h1>
-    <div class="podium-box" id="podium-stats"></div>
-    <button class="btn-start" style="max-width:260px; width:100%;" onclick="location.reload()">RETURN TO LOBBY</button>
+    <h1 class="font-hud" style="color:#ff5e1a; font-size:24px;">MATCH COMPLETE</h1>
+    <div class="podium-box" id="podium-stats" style="margin:10px 0;"></div>
+    <button class="btn-start" style="max-width:240px; width:100%;" onclick="location.reload()">RETURN TO LOBBY</button>
   </div>
 
   <script src="game.js"></script>
