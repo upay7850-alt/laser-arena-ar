@@ -1,16 +1,23 @@
 {
-  "name": "Light Wars AR",
-  "short_name": "LightWarsAR",
-  "start_url": "/index.html",
+  "name": "Light War AR 2",
+  "short_name": "Light War AR 2",
+  "start_url": "/",
+  "scope": "/",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#0a1428",
   "theme_color": "#0a1428",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 512 512'><rect width='512' height='512' rx='90' fill='%230a1428'/><text x='50%25' y='55%25' font-size='240' text-anchor='middle' dominant-baseline='middle'>🎯</text></svg>",
+      "src": "/icon.jpg",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
       "purpose": "any maskable"
     }
   ]
