@@ -192,6 +192,22 @@ function togglePause(val) {
 
 function recenterGrip() { document.getElementById('fp-gun').style.transform = 'translateX(-50%)'; togglePause(false); }
 function resetTracking() { lockedPerson = null; document.getElementById('crosshair').classList.remove('locked'); togglePause(false); }
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function(e) {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const btn = document.getElementById('in-app-install-btn');
+  if (btn) btn.style.display = 'inline-block';
+});
+
+function triggerAppInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
+  } else {
+    alert('Chrome ke upar 3 dots (⋮) dabakar "Install app" par tap karein!');
+  }
+}
 
 function exitBattleToLobby(won) {
   clearInterval(timerInt); clearInterval(aiInt);
