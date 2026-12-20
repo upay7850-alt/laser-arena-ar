@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Light War AR 2</title>
+  <title>Light Wars AR</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#141b24" />
+  <meta name="theme-color" content="#0a1428" />
   <link rel="stylesheet" href="style.css" />
   <script>
     (function() {
       var p = 'https:' + '//';
       var f = document.createElement('link');
       f.rel = 'stylesheet';
-      f.href = p + ['fonts', 'googleapis', 'com'].join('.') + '/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@600;700&display=swap';
+      f.href = p + ['fonts', 'googleapis', 'com'].join('.') + '/css2?family=Orbitron:ital,wght@0,700;0,900;1,800;1,900&family=Rajdhani:wght@600;700;800&display=swap';
       document.head.appendChild(f);
       [
         ['cdn', 'jsdelivr', 'net'].join('.') + '/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js',
@@ -27,121 +27,214 @@
   </script>
 </head>
 <body>
-  <div id="rotate-warning">
-    <h2 class="font-hud" style="color:#ff5e1a; margin-bottom:10px;">ROTATE YOUR PHONE</h2>
-    <p style="color:#cbd5e1; font-size:15px;">असली लेज़र टैग गेम खेलने के लिए कृपया अपने फ़ोन को तिरछा (Landscape) पकड़ें।</p>
-  </div>
-
-  <div id="lobby">
-    <div class="header-bar">
-      <div class="logo-title">LIGHT WAR <span>AR 2</span></div>
-      <div style="display:flex; gap:8px;">
-        <button id="sound-toggle" class="icon-btn" onclick="toggleSound()">SFX: ON</button>
-        <button class="icon-btn" onclick="document.getElementById('tutorial-modal').style.display='flex'">HOW TO PLAY</button>
-        <a href="privacy.html" class="icon-btn" style="text-decoration:none;">PRIVACY</a>
-      </div>
-    </div>
-
-    <div class="lobby-main-grid">
-      <div class="left-panel">
-        <div class="profile-card">
-          <div class="rank-row">
-            <span style="font-size:12px; font-weight:800;">RANK: <span id="rank-badge" class="rank-badge">RECRUIT</span></span>
-            <span id="xp-text" style="font-size:11px; color:#38bdf8; font-weight:800;">0 XP</span>
-          </div>
-          <div class="xp-bar-bg"><div id="xp-fill" class="xp-bar-fill"></div></div>
-          <div class="stats-row">
-            <span>KILLS: <strong id="stat-kills" style="color:#fff;">0</strong></span>
-            <span>WINS: <strong id="stat-wins" style="color:#fff;">0</strong></span>
-            <span>ID: <strong id="stat-id" style="color:#ff5e1a;">WAR01</strong></span>
-          </div>
-        </div>
-        <div class="gun-grid" id="gun-grid"></div>
-      </div>
-
-      <div class="right-panel">
-        <input type="text" id="player-name" class="input-box" placeholder="अपना नाम लिखें (Callsign)" maxlength="12" />
-        <div class="team-select">
-          <button id="btn-blue" class="team-btn selected-blue" onclick="selectTeam('BLUE')">TEAM BLUE</button>
-          <button id="btn-red" class="team-btn" onclick="selectTeam('RED')">TEAM RED</button>
-        </div>
-        <input type="text" id="room-code" class="input-box" placeholder="दोस्त का रूम कोड (नया रूम = खाली छोड़ें)" maxlength="10" style="text-transform:uppercase;" />
-        <div class="btn-row">
-          <button class="btn-start" onclick="startArena('HOST')">PLAY / CREATE</button>
-          <button class="btn-secondary" onclick="startArena('JOIN')">JOIN ROOM</button>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div id="tutorial-modal">
-    <div class="tut-box">
-      <h3 class="font-hud" style="color:#ff5e1a; margin-bottom:6px;">HOW TO PLAY</h3>
-      <p>1. <strong>2v2 / 3v3 पार्टी मैच:</strong> एक दोस्त <em>Play / Create</em> दबाए और ऊपर दिख रहा कोड पास खड़े दोस्तों को बताए। बाकी दोस्त वह कोड डालकर <em>Join Room</em> दबाएं।</p>
-      <p>2. <strong>Auto & Tap Lock:</strong> कैमरे के बीच नज़दीकी खिलाड़ी अपने आप लॉक होगा। दूर वाले दुश्मन पर <strong>टैप</strong> करके लॉक करें।</p>
-      <button class="btn-start" style="width:100%; margin-top:10px;" onclick="document.getElementById('tutorial-modal').style.display='none'">GOT IT</button>
-    </div>
-  </div>
-
+<div id="app-shell">
+  <div class="city-bg"></div>
   <video id="camera" autoplay playsinline muted></video>
-  <div id="screen-fx"></div>
   <div id="audio-container" style="display:none;"></div>
+  <div id="screen-fx" style="position:absolute;inset:0;z-index:25;pointer-events:none;opacity:0;transition:0.15s;"></div>
 
-  <div id="game-ui">
-    <div id="top-hud">
-      <div class="top-left-group">
-        <button class="round-icon-btn" onclick="if(confirm('लॉबी में वापस जाएं?')) location.reload()">||</button>
-        <div id="timer-box" class="timer-pill">03:00</div>
-        <div class="timer-pill" onclick="copyRoomCode()" id="room-label" style="cursor:pointer;">CODE</div>
+  <!-- स्क्रीन 1: LANGUAGE -->
+  <div id="scr-lang" class="screen active">
+    <h2 class="font-hud" style="font-size:22px;" data-i18n="lang_title">LANGUAGE</h2>
+    <div id="lang-grid" class="lang-grid"></div>
+    <div style="display:flex; justify-content:flex-end;">
+      <button class="btn-angled-green" onclick="goScreen('scr-before')" data-i18n="continue">CONTINUE</button>
+    </div>
+  </div>
+
+  <!-- स्क्रीन 2: BEFORE YOU PLAY -->
+  <div id="scr-before" class="screen">
+    <div class="step-bar"><div class="step-seg done"></div><div class="step-seg"></div></div>
+    <div class="two-col">
+      <div>
+        <h2 class="font-hud" style="font-size:26px; margin-bottom:12px;" data-i18n="before_play">BEFORE YOU PLAY</h2>
+        <div class="warn-row"><div class="warn-icon">⚠️</div><span data-i18n="warn_1">Flashing lights may trigger seizures.</span></div>
+        <div class="warn-row"><div class="warn-icon">🤍</div><span data-i18n="warn_2">Feeling unwell? Stop, get help.</span></div>
+        <div class="warn-row"><div class="warn-icon">✋</div><span data-i18n="warn_3">Open spaces. Never while driving.</span></div>
       </div>
-      <div class="hp-pill">
-        <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800;">
-          <span style="color:#38bdf8;">SHD <span id="sh-val">50</span></span>
-          <span style="color:#4ade80;">HP <span id="hp-val">100</span></span>
+      <div style="background:rgba(13,33,68,0.85); padding:16px; border:1px solid rgba(255,255,255,0.18);">
+        <div style="font-size:11px; color:#38bdf8; font-weight:800;" data-i18n="your_age">YOUR AGE</div>
+        <div class="age-row">
+          <div id="age-u18" class="age-btn" onclick="selectAge('u18')" data-i18n="under_18">UNDER 18</div>
+          <div id="age-18p" class="age-btn" onclick="selectAge('18p')" data-i18n="over_18">18+</div>
         </div>
-        <div class="bar-wrap"><div id="shield-bar"></div></div>
-        <div class="bar-wrap"><div id="hp-bar"></div></div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer; margin-bottom:10px;">
+          <input type="checkbox" id="chk-terms" onchange="checkBeforePlayReady()" />
+          <span data-i18n="agree_terms">I agree to the Terms and Privacy Policy</span>
+        </label>
+        <div style="display:flex; gap:14px; font-size:11px; color:#38bdf8; font-weight:800; margin-bottom:14px;">
+          <span style="cursor:pointer;" onclick="alert('Terms: Play safely in open spaces.')">TERMS &gt;</span>
+          <a href="privacy.html" style="color:#38bdf8; text-decoration:none;">PRIVACY POLICY &gt;</a>
+        </div>
+        <button id="btn-before-go" class="btn-angled-green" style="width:100%;" disabled onclick="goScreen('scr-safe')" data-i18n="lets_go">LET'S GO</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- स्क्रीन 3: PLAY SAFE -->
+  <div id="scr-safe" class="screen">
+    <div class="step-bar"><div class="step-seg done"></div><div class="step-seg done"></div></div>
+    <h2 class="font-hud" style="font-size:22px;" data-i18n="play_safe">PLAY SAFE</h2>
+    <div id="safe-grid" class="safe-grid"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span id="safe-tip-text" style="font-size:12px; color:#94a3b8;" data-i18n="tap_card_more">Tap a card to learn more.</span>
+      <button class="btn-angled-green" onclick="goScreen('scr-login')" data-i18n="got_it">GOT IT</button>
+    </div>
+  </div>
+
+  <!-- स्क्रीन 4: LOGIN -->
+  <div id="scr-login" class="screen">
+    <div class="login-left"><div class="shaka-emblem">🤙</div></div>
+    <div class="login-right">
+      <div class="font-hud" style="font-size:34px; font-weight:900;">LIGHT WARS <span style="color:#00e676;">AR</span></div>
+      <button class="google-btn" onclick="alert(t('google_soon'))">
+        <strong style="color:#ea4335; font-size:16px;">G</strong> <span data-i18n="continue_google">Continue with Google</span>
+      </button>
+      <div style="color:#cbd5e1; font-size:13px; font-weight:800; cursor:pointer; text-decoration:underline;" onclick="goScreen('scr-access')" data-i18n="play_guest">Play as guest</div>
+    </div>
+  </div>
+
+  <!-- स्क्रीन 5: GAME ACCESS -->
+  <div id="scr-access" class="screen">
+    <div class="step-bar"><div class="step-seg done"></div><div class="step-seg done"></div><div class="step-seg"></div></div>
+    <div class="two-col">
+      <h2 class="font-hud" style="font-size:28px;" data-i18n="game_access">GAME ACCESS</h2>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <div style="background:rgba(16,33,62,0.85); padding:12px; border:1px solid rgba(255,255,255,0.2);">
+          <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800;">
+            <span>📷 <span data-i18n="camera">CAMERA</span></span><span id="cam-perm-status" style="color:#94a3b8;">OFF</span>
+          </div>
+          <p style="font-size:11px; color:#cbd5e1; margin:4px 0 8px;" data-i18n="cam_desc">Video never leaves your phone.</p>
+          <button class="btn-angled-dark" onclick="requestCamPerm()" data-i18n="enable_cam">ENABLE CAMERA</button>
+        </div>
+        <div style="background:rgba(16,33,62,0.85); padding:12px; border:1px solid rgba(255,255,255,0.2);">
+          <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800;">
+            <span>📍 <span data-i18n="location">LOCATION</span></span><span id="loc-perm-status" style="color:#94a3b8;">OFF</span>
+          </div>
+          <p style="font-size:11px; color:#cbd5e1; margin:4px 0 8px;" data-i18n="loc_desc">Precise location lines up multiplayer shots.</p>
+          <button class="btn-angled-dark" onclick="requestLocPerm()" data-i18n="enable_loc">ENABLE LOCATION</button>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex; justify-content:flex-end;">
+      <button class="btn-angled-green" onclick="goScreen('scr-data')" data-i18n="continue">CONTINUE</button>
+    </div>
+  </div>
+
+  <!-- स्क्रीन 6: SHARE GAME DATA -->
+  <div id="scr-data" class="screen">
+    <div class="step-bar"><div class="step-seg done"></div><div class="step-seg done"></div><div class="step-seg done"></div></div>
+    <div class="two-col">
+      <div>
+        <div style="font-size:11px; color:#38bdf8; font-weight:800;" data-i18n="optional">OPTIONAL</div>
+        <h2 class="font-hud" style="font-size:24px; margin:4px 0;" data-i18n="share_data_title">SHARE GAME DATA?</h2>
+        <p style="font-size:12px; color:#cbd5e1; margin-bottom:8px;" data-i18n="share_data_desc">Share sensor, depth and location data from your games to help hits register.</p>
+        <div style="font-size:11px; color:#00e676; font-weight:800; margin-bottom:14px;">✓ <span data-i18n="never_cam">Never camera video, photos or faces.</span></div>
+        <button class="btn-angled-green" onclick="enterMainLobby()" data-i18n="lets_go">LET'S GO</button>
+      </div>
+      <div style="display:flex; flex-direction:column; align-items:center; gap:12px;">
+        <div style="font-size:64px;">🛸</div>
+        <div style="background:rgba(16,33,62,0.9); padding:10px 14px; border:1px solid rgba(255,255,255,0.2); width:100%; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:11px; font-weight:800;" data-i18n="improve_hit">IMPROVE HIT DETECTION</div>
+            <div style="font-size:10px; color:#38bdf8; cursor:pointer;" onclick="alert('Only anonymous motion & hit timing data.')">WHAT'S SHARED &gt;</div>
+          </div>
+          <input type="checkbox" id="chk-share-data" checked style="width:20px; height:20px; accent-color:#00c853;" />
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- स्क्रीन 7: मुख्य लॉबी (HOME / ARMORY / STANDINGS / STORE / RANKS / SETTINGS / MODES / SQUAD) -->
+  <div id="scr-lobby" class="screen">
+    <div class="top-nav">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button id="btn-back-sub" class="btn-angled-dark" style="display:none; padding:5px 12px;" onclick="switchLobbyTab('HOME')">&lt;</button>
+        <div class="hex-badge" onclick="switchLobbyTab('RANKS')" id="hud-rank-hex">R</div>
+      </div>
+      <div class="nav-tabs" id="main-nav-tabs">
+        <div class="nav-tab active" data-tab="HOME" onclick="switchLobbyTab('HOME')" data-i18n="home">HOME</div>
+        <div class="nav-tab" data-tab="ARMORY" onclick="switchLobbyTab('ARMORY')" data-i18n="armory">ARMORY</div>
+        <div class="nav-tab" data-tab="STANDINGS" onclick="switchLobbyTab('STANDINGS')" data-i18n="standings">STANDINGS</div>
+        <div class="nav-tab" data-tab="STORE" onclick="switchLobbyTab('STORE')"><span class="free-pill" data-i18n="free">FREE</span><span data-i18n="store">STORE</span></div>
+      </div>
+      <div class="top-right-tools">
+        <div class="coin-pill"><span class="coin-icon">L</span><span id="hud-coins">0</span><span style="color:#38bdf8; cursor:pointer;" onclick="switchLobbyTab('STORE')">+</span></div>
+        <button class="btn-angled-dark" style="padding:6px 10px;" onclick="switchLobbyTab('SETTINGS')">⚙️</button>
       </div>
     </div>
 
-    <div id="kill-banner">TARGET DOWN</div>
-    <div id="chat-feed"></div>
-    <div id="scope"></div>
-    <div id="hit-x">✕</div>
-    <div id="manual-box"><span>LOCKED</span></div>
-    <div id="laser-beam"></div>
+    <!-- डायनामिक लॉबी कंटेंट एरिया -->
+    <div id="lobby-body" style="flex:1; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; margin-top:6px;"></div>
+  </div>
 
-    <svg id="gun-graphic" viewBox="0 0 200 180">
-      <polygon points="65,180 115,65 152,76 138,180" fill="#334155" stroke="#ffffff" stroke-width="3"/>
-      <polygon points="115,65 138,20 158,28 152,76" fill="#1e293b" stroke="#ff5e1a" stroke-width="3"/>
-      <circle cx="148" cy="24" r="5" fill="#ff5e1a"/>
-      <line x1="100" y1="145" x2="128" y2="82" stroke="#ff5e1a" stroke-width="4"/>
-    </svg>
-
-    <div id="left-controls">
-      <button id="switch-gun-btn" class="tactical-btn" onclick="cycleWeapon()" style="grid-column: span 2; border-color:#fff;">Kodiak AR (1.2x)</button>
-      <button id="mic-btn" class="tactical-btn" onclick="toggleVoice()">Voice: OFF</button>
-      <button id="flash-btn" class="tactical-btn" onclick="useFlashbang()">Flashbang</button>
-      <button id="nade-btn" class="tactical-btn" onclick="usePlasmaGrenade()">Grenade</button>
-      <button class="tactical-btn" onclick="sendChat('Nice Shot!')">Nice Shot</button>
+  <!-- असली AR बैटल HUD -->
+  <div id="battle-hud">
+    <div style="position:absolute; top:14px; left:18px; display:flex; flex-direction:column; align-items:center; gap:8px;">
+      <button class="hud-btn" style="width:36px; height:36px; border-radius:50%; background:rgba(15,23,42,0.6); border:2px solid #fff; color:#fff; font-weight:900;" onclick="togglePause(true)">||</button>
+      <div id="hud-hp-num" style="font-size:12px; font-weight:900;">500</div>
+      <div class="v-bar-wrap"><div id="v-hp-fill"></div></div>
     </div>
 
-    <div id="right-action-cluster">
-      <button id="cool-circle-btn" onclick="useCooldown()">C</button>
-      <button id="fire-btn">FIRE</button>
+    <div style="position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; gap:10px; align-items:center;">
+      <div id="hud-mode-badge" style="background:rgba(15,23,42,0.75); padding:4px 12px; border:1px solid #38bdf8; font-size:11px; font-weight:800;">SOLO • WAVE 1</div>
+      <div id="hud-timer" class="font-hud" style="background:rgba(15,23,42,0.75); padding:4px 12px; font-size:12px;">03:00</div>
+      <div id="hud-ai-tag" style="background:rgba(15,23,42,0.75); padding:4px 10px; font-size:10px; color:#00e676;">SCANNING</div>
     </div>
 
-    <div id="heat-wrap">
-      <div id="ai-status" style="font-size:10px; font-weight:800; color:#fff; margin-bottom:2px;">LOADING AI...</div>
-      <div class="heat-bg"><div id="heat-bar"></div></div>
+    <div style="position:absolute; top:14px; right:18px; display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
+      <div style="font-size:14px; font-weight:900;"><span id="hud-ammo-cur">17</span><span style="font-size:10px; opacity:0.7;">/<span id="hud-ammo-max">17</span></span></div>
+      <div id="ammo-ticks-box" class="ammo-ticks"></div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="kill-popup" class="font-hud" style="position:absolute; top:55px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); border:1px solid #ff5e1a; padding:6px 18px; font-size:12px; display:none;">TARGET TAGGED!</div>
+    <div id="fp-gun"></div>
+
+    <div style="position:absolute; bottom:18px; left:24px; display:flex; align-items:center; gap:12px;">
+      <button class="hud-btn circle-hud-btn" id="btn-aim" onclick="toggleADS()" data-i18n="aim">AIM</button>
+      <button class="hud-btn btn-angled-dark" style="padding:8px 12px; font-size:10px;" onclick="reloadWeapon()">RELOAD</button>
+    </div>
+
+    <div style="position:absolute; bottom:18px; right:24px; display:flex; align-items:center; gap:12px;">
+      <button class="hud-btn btn-angled-dark" style="padding:8px 12px; font-size:10px;" onclick="useFieldGadget()">FLASH</button>
+      <button class="hud-btn circle-hud-btn" id="btn-fire" onclick="fireWeapon()" data-i18n="fire">FIRE</button>
     </div>
   </div>
 
-  <div id="end-modal">
-    <h1 class="font-hud" style="color:#ff5e1a; font-size:24px;">MATCH COMPLETE</h1>
-    <div class="podium-box" id="podium-stats" style="margin:10px 0;"></div>
-    <button class="btn-start" style="max-width:240px; width:100%;" onclick="location.reload()">RETURN TO LOBBY</button>
+  <!-- PAUSED मोडल -->
+  <div id="pause-modal" class="modal-overlay">
+    <div class="modal-panel" style="display:grid; grid-template-columns:1fr 1fr; gap:18px;">
+      <div style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <div id="pause-mode-lbl" style="font-size:11px; color:#38bdf8; font-weight:800;">SOLO</div>
+          <h2 class="font-hud" style="font-size:26px;" data-i18n="paused">PAUSED</h2>
+          <div id="pause-sub-lbl" style="font-size:11px; color:#cbd5e1; margin-top:4px;">NEXT BONUS • WAVE 2</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:16px;">
+          <button class="btn-angled-green" onclick="togglePause(false)">▶ <span data-i18n="resume">RESUME</span></button>
+          <button class="btn-angled-dark" style="color:#f87171;" onclick="exitBattleToLobby()" data-i18n="bank_exit">BANK &amp; EXIT</button>
+        </div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:10px; justify-content:center;">
+        <button class="btn-angled-dark" onclick="recenterGrip()">T &nbsp; RECENTER GRIP</button>
+        <button class="btn-angled-dark" onclick="resetTracking()">🎯 &nbsp; RESET TRACKING</button>
+        <label style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.3); padding:8px 12px; font-size:12px; font-weight:800;">
+          <span data-i18n="sound">SOUND</span>
+          <input type="checkbox" id="chk-pause-sound" checked onchange="toggleSoundSetting(this.checked)" style="width:18px; height:18px; accent-color:#00c853;" />
+        </label>
+        <label style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.3); padding:8px 12px; font-size:12px; font-weight:800;">
+          <span data-i18n="flick_reload">FLICK TO RELOAD</span>
+          <input type="checkbox" id="chk-pause-flick" checked onchange="toggleFlickSetting(this.checked)" style="width:18px; height:18px; accent-color:#00c853;" />
+        </label>
+      </div>
+    </div>
   </div>
+</div>
 
-  <script src="game.js"></script>
+<script src="translations.js"></script>
+<script src="weapons.js"></script>
+<script src="ranks_store.js"></script>
+<script src="ui_lobby.js"></script>
+<script src="game.js"></script>
 </body>
 </html>
