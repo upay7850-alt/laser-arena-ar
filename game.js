@@ -241,3 +241,30 @@ function triggerAppInstall() {
     deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
   }
 }
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function(e) {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+
+function triggerAppInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
+  } else {
+    alert('App install karne ke liye Chrome ke upar 3 dots (⋮) dabakar "Install app" ya "Add to Home screen" par tap karein!');
+  }
+}
+
+window.addEventListener('load', function() {
+  const tools = document.querySelector('.top-right-tools');
+  if (tools && !document.getElementById('in-app-install-btn')) {
+    const btn = document.createElement('button');
+    btn.id = 'in-app-install-btn';
+    btn.className = 'btn-angled-green';
+    btn.style.cssText = 'padding:6px 12px; font-size:11px;';
+    btn.innerText = '📲 INSTALL';
+    btn.onclick = triggerAppInstall;
+    tools.insertBefore(btn, tools.lastElementChild);
+  }
+});
