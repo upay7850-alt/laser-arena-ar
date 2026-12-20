@@ -1,11 +1,11 @@
 let matchMode = 'SOLO', matchWeapon = null, curAmmo = 17, maxAmmo = 17;
 let playerHP = 500, maxHP = 500, isADS = false, isPaused = false, isReloading = false;
 let matchTimer = 180, timerInt = null, aiInt = null, aiModel = null;
-let lockedPerson = null, isHeadshotLock = false, peerObj = null, peerConns = [];
+let lockedPerson = null, peerObj = null, peerConns = [];
 
 function getModifiedWeaponStats(wId) {
   const base = WEAPONS_DATA.find(function(x) { return x.id === wId; }) || WEAPONS_DATA[0];
-  const att = playerState.attachments[wId] || {};
+  const att = (playerState.attachments && playerState.attachments[wId]) || {};
   let dmg = base.dmg, zoom = base.zoom, mag = base.mag;
   Object.keys(att).forEach(function(cat) {
     const part = (GUNSMITH_PARTS[cat] || []).find(function(p) { return p.id === att[cat]; });
@@ -15,21 +15,23 @@ function getModifiedWeaponStats(wId) {
       if (part.magAdd) mag += part.magAdd;
     }
   });
-  return { id: base.id, name: base.name, dmg: dmg, zoom: zoom, mag: mag, reload: base.reload, color: base.color };
+  return { id: base.id, name: base.name, dmg: dmg, zoom: zoom, mag: mag, reload: base.reload };
 }
 
 async function startMatchMode(mode, overrideWeaponId) {
-  matchMode = mode;
+  matchMode = mode || 'SOLO';
   matchWeapon = getModifiedWeaponStats(overrideWeaponId || playerState.equippedWeapon);
   curAmmo = matchWeapon.mag; maxAmmo = matchWeapon.mag;
   playerHP = 500; isADS = false; isPaused = false; isReloading = false; matchTimer = 180;
-  document.getElementById('scr-lobby').classList.remove('active');
+
+  document.querySelectorAll('.screen').forEach(function(s) { s.classList.remove('active'); });
   document.getElementById('battle-hud').classList.add('active');
-  document.getElementById('hud-mode-badge').innerText = mode + ' • WAVE 1';
-  document.getElementById('pause-mode-lbl').innerText = mode;
+  document.getElementById('hud-mode-badge').innerText = matchMode + ' • WAVE 1';
+  document.getElementById('pause-mode-lbl').innerText = matchMode;
   document.getElementById('fp-gun').innerHTML = getWeaponSVG(matchWeapon.id, playerState.attachments[matchWeapon.id]);
   updateBattleHUD();
-  await initARCamera();
+
+  initARCamera();
   initMatchMultiplayer();
   startMatchClock();
   initTargetAI();
@@ -39,8 +41,9 @@ async function initARCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     document.getElementById('camera').srcObject = stream;
+    document.getElementById('hud-ai-tag').innerText = 'AR CAMERA ON';
   } catch (e) {
-    document.getElementById('hud-ai-tag').innerText = 'SIMULATION';
+    document.getElementById('hud-ai-tag').innerText = 'PRACTICE MODE';
   }
 }
 
@@ -55,12 +58,11 @@ function updateBattleHUD() {
   }
   document.getElementById('ammo-ticks-box').innerHTML = ticks.join('');
 }
+
 function toggleADS() {
   isADS = !isADS;
-  const cam = document.getElementById('camera');
-  const btn = document.getElementById('btn-aim');
-  cam.style.transform = isADS ? 'scale(' + matchWeapon.zoom + ')' : 'scale(1)';
-  btn.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.85)';
+  document.getElementById('camera').style.transform = isADS ? 'scale(' + matchWeapon.zoom + ')' : 'scale(1)';
+  document.getElementById('btn-aim').style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.85)';
 }
 
 function playGunSFX(f1, f2, dur) {
@@ -85,14 +87,13 @@ function fireWeapon() {
   gunEl.classList.add('recoil');
   setTimeout(function() { gunEl.classList.remove('recoil'); }, 80);
   if (playerState.haptics && navigator.vibrate) navigator.vibrate(40);
+
   if (lockedPerson || matchMode === 'SOLO') {
-    const dmg = isHeadshotLock ? matchWeapon.dmg * 2 : matchWeapon.dmg;
-    if (matchMode === 'SOLO') {
-      showTagBanner('BOT TAGGED (-' + dmg + ')');
-      playerState.kills++; playerState.coins += 5; saveState();
-    } else {
-      sendPeerMsg({ type: 'hit', dmg: dmg, shooter: playerState.name, team: selectedSquadTeam, mode: matchMode });
-    }
+    showTagBanner('TARGET HIT! (-' + matchWeapon.dmg + ')');
+    playerState.kills++; playerState.coins += 5; saveState();
+  }
+  if (matchMode !== 'SOLO') {
+    sendPeerMsg({ type: 'hit', dmg: matchWeapon.dmg, shooter: playerState.name, team: selectedSquadTeam, mode: matchMode });
   }
   if (curAmmo === 0) reloadWeapon();
 }
@@ -115,36 +116,32 @@ window.addEventListener('devicemotion', function(e) {
 });
 
 function useFieldGadget() {
-  const fxColor = playerState.hideFlashes ? '#000000' : '#ffffff';
-  triggerScreenFlash(fxColor, 900);
-  sendPeerMsg({ type: 'flash', team: selectedSquadTeam, mode: matchMode });
-}
-
-function triggerScreenFlash(color, ms) {
   const fx = document.getElementById('screen-fx');
-  fx.style.background = color; fx.style.opacity = '0.9';
-  setTimeout(function() { fx.style.opacity = '0'; }, ms);
+  fx.style.background = playerState.hideFlashes ? '#000000' : '#ffffff';
+  fx.style.opacity = '0.9';
+  setTimeout(function() { fx.style.opacity = '0'; }, 800);
+  sendPeerMsg({ type: 'flash', team: selectedSquadTeam, mode: matchMode });
 }
 
 function showTagBanner(txt) {
   const el = document.getElementById('kill-popup');
   el.innerText = txt; el.style.display = 'block';
-  setTimeout(function() { el.style.display = 'none'; }, 1500);
+  setTimeout(function() { el.style.display = 'none'; }, 1200);
 }
+
 async function initTargetAI() {
   if (typeof cocoSsd === 'undefined') return;
   try {
     aiModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-    document.getElementById('hud-ai-tag').innerText = 'AI LOCK READY';
     aiInt = setInterval(async function() {
       const vid = document.getElementById('camera');
       if (isPaused || !aiModel || vid.readyState !== 4) return;
       const preds = await aiModel.detect(vid);
       const p = preds.find(function(x) { return x.class === 'person' && x.score > 0.5; });
       const ch = document.getElementById('crosshair');
-      if (p) { lockedPerson = p; ch.classList.add('locked'); document.getElementById('hud-ai-tag').innerText = 'TARGET LOCKED'; }
-      else { lockedPerson = null; ch.classList.remove('locked'); document.getElementById('hud-ai-tag').innerText = 'SCANNING'; }
-    }, 180);
+      if (p) { lockedPerson = p; ch.classList.add('locked'); }
+      else { lockedPerson = null; ch.classList.remove('locked'); }
+    }, 200);
   } catch (e) {}
 }
 
@@ -163,10 +160,7 @@ function setupPeerConn(conn) {
   conn.on('data', function(d) {
     if (d.type === 'hit' && (d.mode === 'FFA' || d.team !== selectedSquadTeam)) {
       playerHP = Math.max(0, playerHP - d.dmg); updateBattleHUD();
-      triggerScreenFlash('rgba(239,68,68,0.45)', 180);
       if (playerHP === 0) { showTagBanner('TAGGED BY ' + d.shooter); setTimeout(function() { playerHP = 500; updateBattleHUD(); }, 3000); }
-    } else if (d.type === 'flash' && (d.mode === 'FFA' || d.team !== selectedSquadTeam)) {
-      triggerScreenFlash(playerState.hideFlashes ? '#000000' : '#ffffff', 1400);
     }
   });
 }
@@ -185,87 +179,17 @@ function startMatchClock() {
   }, 1000);
 }
 
-function togglePause(val) {
-  isPaused = val;
-  document.getElementById('pause-modal').classList.toggle('active', val);
-}
-
+function togglePause(val) { isPaused = val; document.getElementById('pause-modal').classList.toggle('active', val); }
 function recenterGrip() { document.getElementById('fp-gun').style.transform = 'translateX(-50%)'; togglePause(false); }
 function resetTracking() { lockedPerson = null; document.getElementById('crosshair').classList.remove('locked'); togglePause(false); }
-let deferredInstallPrompt = null;
-window.addEventListener('beforeinstallprompt', function(e) {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  const btn = document.getElementById('in-app-install-btn');
-  if (btn) btn.style.display = 'inline-block';
-});
-
-function triggerAppInstall() {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
-  } else {
-    alert('Chrome ke upar 3 dots (⋮) dabakar "Install app" par tap karein!');
-  }
-}
 
 function exitBattleToLobby(won) {
   clearInterval(timerInt); clearInterval(aiInt);
   if (won) { playerState.wins++; playerState.coins += 25; }
-  saveState();
-  togglePause(false);
+  saveState(); togglePause(false);
   document.getElementById('battle-hud').classList.remove('active');
   document.getElementById('scr-lobby').classList.add('active');
   switchLobbyTab('HOME');
 }
+
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(function() {}); }
-let deferredInstallPrompt = null;
-window.addEventListener('beforeinstallprompt', function(e) {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  const tools = document.querySelector('.top-right-tools');
-  if (tools && !document.getElementById('in-app-install-btn')) {
-    const btn = document.createElement('button');
-    btn.id = 'in-app-install-btn';
-    btn.className = 'btn-angled-green';
-    btn.style.cssText = 'padding:6px 12px; font-size:11px;';
-    btn.innerText = '📲 INSTALL';
-    btn.onclick = triggerAppInstall;
-    tools.insertBefore(btn, tools.lastElementChild);
-  }
-});
-
-function triggerAppInstall() {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
-  }
-}
-let deferredInstallPrompt = null;
-window.addEventListener('beforeinstallprompt', function(e) {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-});
-
-function triggerAppInstall() {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
-  } else {
-    alert('App install karne ke liye Chrome ke upar 3 dots (⋮) dabakar "Install app" ya "Add to Home screen" par tap karein!');
-  }
-}
-
-window.addEventListener('load', function() {
-  const tools = document.querySelector('.top-right-tools');
-  if (tools && !document.getElementById('in-app-install-btn')) {
-    const btn = document.createElement('button');
-    btn.id = 'in-app-install-btn';
-    btn.className = 'btn-angled-green';
-    btn.style.cssText = 'padding:6px 12px; font-size:11px;';
-    btn.innerText = '📲 INSTALL';
-    btn.onclick = triggerAppInstall;
-    tools.insertBefore(btn, tools.lastElementChild);
-  }
-});
-if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }
