@@ -219,3 +219,25 @@ function exitBattleToLobby(won) {
   switchLobbyTab('HOME');
 }
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(function() {}); }
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function(e) {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const tools = document.querySelector('.top-right-tools');
+  if (tools && !document.getElementById('in-app-install-btn')) {
+    const btn = document.createElement('button');
+    btn.id = 'in-app-install-btn';
+    btn.className = 'btn-angled-green';
+    btn.style.cssText = 'padding:6px 12px; font-size:11px;';
+    btn.innerText = '📲 INSTALL';
+    btn.onclick = triggerAppInstall;
+    tools.insertBefore(btn, tools.lastElementChild);
+  }
+});
+
+function triggerAppInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.then(function() { deferredInstallPrompt = null; });
+  }
+}
