@@ -202,3 +202,4 @@ function exitBattleToLobby(won) {
   document.getElementById('scr-lobby').classList.add('active');
   switchLobbyTab('HOME');
 }
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(function() {}); }
