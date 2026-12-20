@@ -268,3 +268,4 @@ window.addEventListener('load', function() {
     tools.insertBefore(btn, tools.lastElementChild);
   }
 });
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js'); }
