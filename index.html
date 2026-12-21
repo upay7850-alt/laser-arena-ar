@@ -245,16 +245,41 @@
   });
 </script>
   <script>
-  document.addEventListener('click', function enableFullScreen() {
-    const el = document.documentElement;
-    if (!document.fullscreenElement) {
-      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
-      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  (function() {
+    function lockLandscapeFull() {
+      const el = document.documentElement;
+      if (!document.fullscreenElement) {
+        if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
     }
-    if (screen.orientation && screen.orientation.lock) {
-      screen.orientation.lock('landscape').catch(() => {});
-    }
-  }, { once: true });
-  </script>
+
+    // हर टच पर फुल-स्क्रीन और आड़ी (Landscape) स्क्रीन को लॉक रखेगा
+    document.addEventListener('click', lockLandscapeFull);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) setTimeout(lockLandscapeFull, 200);
+    });
+
+    // नया टैब खोलने के बजाय गेम के अंदर ही पॉपअप बॉक्स में पेज दिखाएगा ताकि स्क्रीन खड़ी न हो
+    const origOpen = window.open;
+    window.open = function(url) {
+      if (!url) return null;
+      let box = document.getElementById('lw-ingame-viewer');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'lw-ingame-viewer';
+        box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(6,16,36,0.96);display:flex;flex-direction:column;padding:12px 18px;';
+        box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="color:#38bdf8;font-family:Rajdhani,sans-serif;font-weight:800;font-size:16px;">DOCUMENT VIEWER</span><button onclick="document.getElementById(\'lw-ingame-viewer\').remove()" style="background:#ef4444;border:none;color:#fff;font-weight:800;padding:6px 14px;cursor:pointer;">CLOSE ✕</button></div><iframe id="lw-viewer-frame" style="flex:1;width:100%;border:1px solid #38bdf8;background:#0f172a;"></iframe>';
+        document.body.appendChild(box);
+      }
+      document.getElementById('lw-viewer-frame').src = url;
+      return null;
+    };
+  })();
+</script>
+
 </body>
 </html>
