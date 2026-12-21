@@ -1,4 +1,4 @@
-/* onboarding_v2.js - AAA Splash, Login, 15-Lang Picker, Safety Cards & Popups, Access & Drone Data Screen */
+/* onboarding_v2.js - AAA Splash, Login, 15-Lang Picker, Safety Cards, Access & Auto-Landscape Recovery */
 (function () {
   function t(key, vars) {
     if (window.LW && window.LW.i18n && typeof window.LW.i18n.t === 'function') {
@@ -33,7 +33,19 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Crisp cyan outline SVG icons matching real Light Wars AR
+  function forceLandscapeLock() {
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement) {
+        if (el.requestFullscreen) el.requestFullscreen().catch(function () {});
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(function () {});
+      }
+    } catch (err) {}
+  }
+
   const ICONS = {
     pin: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
     warn: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.8L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
@@ -46,46 +58,32 @@
     bolt: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>'
   };
 
-  // Detailed Tactical Gloved Shaka Hand SVG (Splash & Login)
   function getShakaHandSVG() {
     return (
       '<svg viewBox="0 0 360 320" style="width:108%;max-width:390px;height:auto;filter:drop-shadow(0 16px 24px rgba(0,0,0,0.48));transform:translateX(-8px);">' +
       '<defs>' +
-      '<linearGradient id="lwGloveBody" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="#52525b"/><stop offset="48%" stop-color="#27272a"/><stop offset="100%" stop-color="#09090b"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="lwArmorPlate" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="#d6c29e"/><stop offset="50%" stop-color="#9e8765"/><stop offset="100%" stop-color="#574834"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="lwCuff" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="#e2e8f0"/><stop offset="55%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#475569"/>' +
-      '</linearGradient>' +
+      '<linearGradient id="lwGloveBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#52525b"/><stop offset="48%" stop-color="#27272a"/><stop offset="100%" stop-color="#09090b"/></linearGradient>' +
+      '<linearGradient id="lwArmorPlate" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#d6c29e"/><stop offset="50%" stop-color="#9e8765"/><stop offset="100%" stop-color="#574834"/></linearGradient>' +
+      '<linearGradient id="lwCuff" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e2e8f0"/><stop offset="55%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#475569"/></linearGradient>' +
       '</defs>' +
-      // Forearm cuff
       '<polygon points="-10,235 92,166 138,248 28,325" fill="url(#lwCuff)" stroke="#1e293b" stroke-width="3"/>' +
       '<polygon points="10,256 64,218 82,248 28,286" fill="url(#lwArmorPlate)" stroke="#334155" stroke-width="2"/>' +
       '<line x1="78" y1="176" x2="124" y2="256" stroke="#0f172a" stroke-width="5"/>' +
-      // Main gloved hand silhouette
       '<path d="M90,168 L142,118 C154,106 164,84 166,64 C168,42 178,28 190,32 C202,36 202,58 194,84 C190,98 192,112 204,116 L246,102 C264,96 276,108 272,126 L268,148 L322,158 C340,162 346,174 342,184 C338,196 322,200 296,198 L244,196 L220,218 C196,238 158,246 132,244 Z" fill="url(#lwGloveBody)" stroke="#09090b" stroke-width="3.5" stroke-linejoin="round"/>' +
-      // Folded middle fingers
       '<path d="M214,114 C236,110 250,122 246,142 C242,156 226,162 208,158" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>' +
       '<path d="M222,140 C248,136 262,148 258,166 C254,180 236,184 214,180" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>' +
       '<path d="M216,164 C242,162 256,174 252,190 C248,200 230,204 208,198" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>' +
-      // Knuckle carbon plate
       '<polygon points="156,166 196,138 228,152 214,194 176,204" fill="url(#lwArmorPlate)" stroke="#27272a" stroke-width="2.5"/>' +
       '<polygon points="164,168 194,148 218,158 208,186 178,194" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>' +
-      // Knuckle ridges
       '<ellipse cx="212" cy="116" rx="14" ry="8" transform="rotate(-22 212 116)" fill="#52525b" opacity="0.65"/>' +
       '<ellipse cx="232" cy="136" rx="15" ry="9" transform="rotate(-12 232 136)" fill="#71717a" opacity="0.6"/>' +
       '<ellipse cx="242" cy="162" rx="15" ry="8" transform="rotate(4 242 162)" fill="#71717a" opacity="0.55"/>' +
-      // Highlight streaks on thumb & pinky
       '<path d="M174,64 C176,48 182,39 187,42" fill="none" stroke="#a1a1aa" stroke-width="2" opacity="0.55"/>' +
       '<path d="M268,166 L326,174" fill="none" stroke="#71717a" stroke-width="2.2" opacity="0.5"/>' +
       '</svg>'
     );
   }
 
-  // Detailed 3D-Shaded Quadcopter Drone SVG (Share Data & Preview)
   function getDroneSVG(size) {
     const w = size || 280;
     return (
@@ -94,30 +92,23 @@
       '<linearGradient id="lwDrMetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#94a3b8"/><stop offset="45%" stop-color="#475569"/><stop offset="100%" stop-color="#1e293b"/></linearGradient>' +
       '<radialGradient id="lwDrEye" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff"/><stop offset="35%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0284c7"/></radialGradient>' +
       '</defs>' +
-      // Arms
       '<polygon points="75,78 140,88 140,98 70,90" fill="#334155"/>' +
       '<polygon points="205,78 140,88 140,98 210,90" fill="#334155"/>' +
       '<polygon points="105,58 140,78 134,88 98,66" fill="#1e293b"/>' +
       '<polygon points="175,58 140,78 146,88 182,66" fill="#1e293b"/>' +
-      // Back rotor guards
       '<ellipse cx="92" cy="54" rx="40" ry="15" fill="rgba(15,23,42,0.55)" stroke="#334155" stroke-width="5"/>' +
       '<ellipse cx="92" cy="54" rx="34" ry="11" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.85"/>' +
       '<ellipse cx="188" cy="54" rx="40" ry="15" fill="rgba(15,23,42,0.55)" stroke="#334155" stroke-width="5"/>' +
       '<ellipse cx="188" cy="54" rx="34" ry="11" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.85"/>' +
-      // Core chassis
       '<ellipse cx="140" cy="88" rx="52" ry="30" fill="url(#lwDrMetal)" stroke="#1e293b" stroke-width="2.5"/>' +
       '<ellipse cx="140" cy="74" rx="40" ry="18" fill="#cbd5e1" opacity="0.22"/>' +
-      // Side mini-cannons
       '<rect x="78" y="106" width="24" height="8" rx="3" fill="#475569"/>' +
       '<rect x="178" y="106" width="24" height="8" rx="3" fill="#475569"/>' +
-      // Top camera turret
       '<circle cx="132" cy="58" r="10" fill="#1e293b" stroke="#64748b" stroke-width="2"/>' +
       '<circle cx="132" cy="58" r="5" fill="#ef4444"/>' +
-      // Front glowing eye
       '<circle cx="140" cy="96" r="22" fill="#0f172a" stroke="#64748b" stroke-width="3"/>' +
       '<circle cx="140" cy="96" r="15" fill="none" stroke="#2dd4bf" stroke-width="4"/>' +
       '<circle cx="140" cy="96" r="8" fill="url(#lwDrEye)"/>' +
-      // Front rotor guards
       '<ellipse cx="52" cy="82" rx="42" ry="16" fill="rgba(15,23,42,0.62)" stroke="#334155" stroke-width="6"/>' +
       '<ellipse cx="52" cy="82" rx="35" ry="11" fill="none" stroke="#5eead4" stroke-width="2.5"/>' +
       '<ellipse cx="228" cy="82" rx="42" ry="16" fill="rgba(15,23,42,0.62)" stroke="#334155" stroke-width="6"/>' +
@@ -126,9 +117,6 @@
     );
   }
 
-  // =========================================================
-  // IN-GAME ALERT, CONFIRM & DOCUMENT VIEWER (No native dialogs!)
-  // =========================================================
   function showAlert(msg, title) {
     const old = document.getElementById('lw-ui-alert');
     if (old) old.remove();
@@ -152,39 +140,10 @@
     function close() {
       sfxUI('close');
       wrap.remove();
+      forceLandscapeLock();
     }
     document.getElementById('lw-al-x').onclick = close;
     document.getElementById('lw-al-ok').onclick = close;
-  }
-
-  function showConfirm(msg, title, onYes, yesLabel) {
-    const old = document.getElementById('lw-ui-confirm');
-    if (old) old.remove();
-
-    const wrap = document.createElement('div');
-    wrap.id = 'lw-ui-confirm';
-    wrap.className = 'lw-modal-overlay';
-    wrap.style.zIndex = '99999';
-    wrap.innerHTML =
-      '<div class="lw-modal-box" style="max-width:440px;">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
-      '<span class="font-hud" style="color:#facc15;font-size:15px;font-weight:900;">' + esc(title || t('notice')) + '</span>' +
-      '<button class="lw-btn-danger" id="lw-cf-x" style="padding:3px 10px;font-size:13px;">✕</button>' +
-      '</div>' +
-      '<div style="font-size:16px;font-weight:700;line-height:1.45;color:#f1f5f9;margin-bottom:18px;">' + esc(msg) + '</div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
-      '<button class="lw-btn-dark" id="lw-cf-no" style="padding:8px 18px;">' + esc(t('cancel')) + '</button>' +
-      '<button class="lw-btn-green" id="lw-cf-yes" style="padding:8px 22px;">' + esc(yesLabel || t('ok')) + '</button>' +
-      '</div></div>';
-    document.body.appendChild(wrap);
-
-    document.getElementById('lw-cf-x').onclick = function () { sfxUI('close'); wrap.remove(); };
-    document.getElementById('lw-cf-no').onclick = function () { sfxUI('close'); wrap.remove(); };
-    document.getElementById('lw-cf-yes').onclick = function () {
-      sfxUI('continue');
-      wrap.remove();
-      if (typeof onYes === 'function') onYes();
-    };
   }
 
   function showViewer(url, title) {
@@ -202,7 +161,11 @@
       '</div>' +
       '<iframe src="' + esc(url) + '" style="flex:1;width:100%;border:1px solid #38bdf8;background:#0a192f;"></iframe>';
     document.body.appendChild(wrap);
-    document.getElementById('lw-vw-x').onclick = function () { sfxUI('close'); wrap.remove(); };
+    document.getElementById('lw-vw-x').onclick = function () {
+      sfxUI('close');
+      wrap.remove();
+      forceLandscapeLock();
+    };
   }
 
   function showSafeDetailModal(idx) {
@@ -228,12 +191,12 @@
     function close() {
       sfxUI('close');
       wrap.remove();
+      forceLandscapeLock();
     }
     document.getElementById('lw-sd-close').onclick = close;
     wrap.onclick = function (e) { if (e.target === wrap) close(); };
   }
 
-  // Reusable 15-Language 2-Line Picker Modal (also used by Settings!)
   function openLanguagePicker(onSelect) {
     const old = document.getElementById('lw-lang-modal');
     if (old) old.remove();
@@ -264,7 +227,7 @@
       '</div>';
     document.body.appendChild(wrap);
 
-    document.getElementById('lw-lm-x').onclick = function () { sfxUI('close'); wrap.remove(); };
+    document.getElementById('lw-lm-x').onclick = function () { sfxUI('close'); wrap.remove(); forceLandscapeLock(); };
     const items = wrap.querySelectorAll('.lw-lang-card');
     for (let i = 0; i < items.length; i++) {
       items[i].onclick = function () {
@@ -272,12 +235,12 @@
         sfxUI('tip');
         if (window.LW && window.LW.i18n) window.LW.i18n.setLanguage(code);
         wrap.remove();
+        forceLandscapeLock();
         if (typeof onSelect === 'function') onSelect(code);
       };
     }
   }
 
-  // Standalone Play Safe Modal (called from SETTINGS -> SAFETY -> VIEW)
   function openPlaySafeModal() {
     sfxUI('forward');
     const old = document.getElementById('lw-safe-full-modal');
@@ -318,12 +281,10 @@
     document.getElementById('lw-sfm-ok').onclick = function () {
       sfxUI('close');
       wrap.remove();
+      forceLandscapeLock();
     };
   }
 
-  // =========================================================
-  // ONBOARDING FLOW CONTROLLER
-  // =========================================================
   let rootEl = null;
   let camGranted = false;
   let locGranted = false;
@@ -357,6 +318,7 @@
   }
 
   function renderSplash() {
+    forceLandscapeLock();
     const el = ensureRoot();
     el.innerHTML =
       '<div class="lw-screen active lw-split-login" style="z-index:35;">' +
@@ -383,6 +345,7 @@
   }
 
   function renderLanguageScreen() {
+    forceLandscapeLock();
     const el = ensureRoot();
     const langs = getLangs();
     const cur = getCurLang();
@@ -423,6 +386,7 @@
   }
 
   function renderBeforePlay() {
+    forceLandscapeLock();
     const el = ensureRoot();
     const age = (window.LW && window.LW.state && window.LW.state.ageGroup) || null;
     const ready = !!(age && agreedTerms);
@@ -495,6 +459,7 @@
   }
 
   function renderPlaySafe() {
+    forceLandscapeLock();
     const el = ensureRoot();
     const safeIcons = ['pin', 'warn', 'hand', 'cam', 'user', 'info', 'target', 'bolt'];
     const cards = safeIcons.map(function (ic, i) {
@@ -531,6 +496,7 @@
   }
 
   function renderLoginScreen() {
+    forceLandscapeLock();
     const el = ensureRoot();
     el.innerHTML =
       '<div class="lw-screen active lw-split-login">' +
@@ -555,6 +521,7 @@
   }
 
   function renderGameAccess() {
+    forceLandscapeLock();
     const el = ensureRoot();
     el.innerHTML =
       '<div class="lw-screen active">' +
@@ -592,8 +559,8 @@
         }
       } catch (e) {
         sfxUI('locked');
-        showAlert('Camera permission denied. You can still continue in Practice Mode or enable it later in browser settings.', t('camera'));
       }
+      setTimeout(forceLandscapeLock, 120);
       renderGameAccess();
     }
 
@@ -603,9 +570,11 @@
         navigator.geolocation.getCurrentPosition(function () {
           locGranted = true;
           sfxUI('toggle_on');
+          setTimeout(forceLandscapeLock, 120);
           renderGameAccess();
         }, function () {
           sfxUI('locked');
+          setTimeout(forceLandscapeLock, 120);
         });
       }
     }
@@ -615,16 +584,21 @@
     document.getElementById('lw-acc-next').onclick = function () {
       if (!camGranted) {
         askCamera().then(function () {
-          setTimeout(renderShareData, 350);
+          setTimeout(function () {
+            forceLandscapeLock();
+            renderShareData();
+          }, 350);
         });
       } else {
         sfxUI('continue');
+        forceLandscapeLock();
         renderShareData();
       }
     };
   }
 
   function renderShareData() {
+    forceLandscapeLock();
     const el = ensureRoot();
     const shareOn = window.LW && window.LW.state ? window.LW.state.shareGameData !== false : true;
 
@@ -667,12 +641,14 @@
         window.LW.state.onboarded = true;
         window.LW.save();
       }
+      forceLandscapeLock();
       finishToLobby();
     };
   }
 
   function finishToLobby() {
     destroyRoot();
+    forceLandscapeLock();
     if (window.LW && window.LW.lobby && typeof window.LW.lobby.open === 'function') {
       window.LW.lobby.open('HOME');
     } else if (typeof window.enterMainLobby === 'function') {
@@ -680,18 +656,9 @@
     }
   }
 
-  // Override browser alert cleanly so fullscreen landscape never breaks
-  window.alert = function (msg) {
-    showAlert(msg);
-  };
+  window.alert = function (msg) { showAlert(msg); };
+  window.open = function (url) { if (!url) return null; showViewer(url, 'DOCUMENT VIEWER'); return null; };
 
-  window.open = function (url) {
-    if (!url) return null;
-    showViewer(url, 'DOCUMENT VIEWER');
-    return null;
-  };
-
-  // Auto-enhance existing settings.js VIEW button to open real 8-card Play Safe modal
   document.addEventListener('click', function (e) {
     const btn = e.target.closest('#lw-settings-root button');
     if (!btn) return;
@@ -708,8 +675,34 @@
   window.LW = window.LW || {};
   window.LW.ui = {
     showAlert: showAlert,
-    showConfirm: showConfirm,
-    showViewer: showViewer
+    showConfirm: function (msg, title, onYes, yesLabel) {
+      const old = document.getElementById('lw-ui-confirm');
+      if (old) old.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'lw-ui-confirm';
+      wrap.className = 'lw-modal-overlay';
+      wrap.style.zIndex = '99999';
+      wrap.innerHTML =
+        '<div class="lw-modal-box" style="max-width:440px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+        '<span class="font-hud" style="color:#facc15;font-size:15px;font-weight:900;">' + esc(title || t('notice')) + '</span>' +
+        '<button class="lw-btn-danger" id="lw-cf-x" style="padding:3px 10px;font-size:13px;">✕</button></div>' +
+        '<div style="font-size:16px;font-weight:700;line-height:1.45;color:#f1f5f9;margin-bottom:18px;">' + esc(msg) + '</div>' +
+        '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
+        '<button class="lw-btn-dark" id="lw-cf-no" style="padding:8px 18px;">' + esc(t('cancel')) + '</button>' +
+        '<button class="lw-btn-green" id="lw-cf-yes" style="padding:8px 22px;">' + esc(yesLabel || t('ok')) + '</button></div></div>';
+      document.body.appendChild(wrap);
+      document.getElementById('lw-cf-x').onclick = function () { sfxUI('close'); wrap.remove(); forceLandscapeLock(); };
+      document.getElementById('lw-cf-no').onclick = function () { sfxUI('close'); wrap.remove(); forceLandscapeLock(); };
+      document.getElementById('lw-cf-yes').onclick = function () {
+        sfxUI('continue');
+        wrap.remove();
+        forceLandscapeLock();
+        if (typeof onYes === 'function') onYes();
+      };
+    },
+    showViewer: showViewer,
+    forceLandscapeLock: forceLandscapeLock
   };
   window.LW.onboarding = {
     start: renderSplash,

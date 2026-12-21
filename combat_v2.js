@@ -1,4 +1,4 @@
-/* combat_v2.js - AAA AR Battle Engine (Gyroscope, Auto-Fire, Recoil, Drones, High-Detail Remote Avatar, Voice Chat & Pause/Result UI) */
+/* combat_v2.js - True Landscape 3D Gyroscope, Natural Viewport Off-Screening & Arrow Tracking */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -21,26 +21,24 @@
   let gadgetCharges = 2;
   let matchTimeSec = 180;
 
-  // Gyroscope & Aim State
-  let baseAlpha = null;
-  let baseBeta = null;
-  let aimYaw = 0;    // -180..180 deg offset
-  let aimPitch = 0;  // -60..60 deg offset
+  // Calibrated True-Landscape Gyro Coordinates
+  let baseYaw = null;
+  let basePitch = null;
+  let aimYaw = 0;    // degrees horizontal offset
+  let aimPitch = 0;  // degrees vertical offset
   let dragActive = false;
   let dragSX = 0;
   let dragSY = 0;
 
-  // Recoil & Entities
   let recoilY = 0;
   let drones = [];
-  let remotePlayers = {}; // peerId -> { x, y, hp, name, weapon, team, bobPhase, flashT }
-  let myPosX = 0;         // -220..220 for ONLINE_AR dodging
+  let remotePlayers = {};
+  let myPosX = 0;
   let myDodgingDir = 0;
   let lockedPerson = false;
   let aiModel = null;
   let aiTimer = null;
 
-  // Loops & Timers
   let rafId = null;
   let fireInterval = null;
   let clockInt = null;
@@ -51,24 +49,11 @@
   let muteDrawerOpen = false;
   let netBound = false;
 
-  function t(k) {
-    return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k;
-  }
+  function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function sfxUI(k) { if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k); }
+  function isVoiceMode() { return mode === 'FFA' || mode === 'TEAMS' || mode === 'ONLINE_AR'; }
 
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
-  function sfxUI(k) {
-    if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k);
-  }
-
-  function isVoiceMode() {
-    return mode === 'FFA' || mode === 'TEAMS' || mode === 'ONLINE_AR';
-  }
-
-  // High-Detail Tactical Cyber-Fighter Avatar SVG (for ONLINE AR remote friends!)
   function getFighterAvatarSVG(teamColor, gunHTML) {
     const col = teamColor || '#38bdf8';
     return (
@@ -78,9 +63,7 @@
       '<linearGradient id="lwAvVest" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#334155"/><stop offset="100%" stop-color="#0f172a"/></linearGradient>' +
       '<linearGradient id="lwAvVisor" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="35%" stop-color="' + col + '"/><stop offset="100%" stop-color="#0284c7"/></linearGradient>' +
       '</defs>' +
-      // Ground AR ring shadow
       '<ellipse cx="90" cy="264" rx="50" ry="11" fill="rgba(0,0,0,0.55)" stroke="' + col + '" stroke-width="2" stroke-dasharray="10,6" opacity="0.8"/>' +
-      // Legs + tactical knee pads + boots
       '<g class="lw-av-legs">' +
       '<path d="M62,162 L84,162 L78,246 L50,246 Z" fill="url(#lwAvArmor)" stroke="#475569" stroke-width="2"/>' +
       '<rect x="54" y="198" width="24" height="14" rx="4" fill="#334155" stroke="' + col + '" stroke-width="1.3"/>' +
@@ -89,30 +72,25 @@
       '<rect x="102" y="198" width="24" height="14" rx="4" fill="#334155" stroke="' + col + '" stroke-width="1.3"/>' +
       '<polygon points="100,244 134,244 140,260 100,260" fill="#090d16" stroke="#64748b" stroke-width="1.5"/>' +
       '</g>' +
-      // Tactical Belt & Pouches
       '<rect x="54" y="150" width="72" height="16" rx="3" fill="#090d16" stroke="#64748b" stroke-width="1.6"/>' +
       '<rect x="60" y="152" width="14" height="12" rx="1" fill="#334155"/>' +
       '<rect x="106" y="152" width="14" height="12" rx="1" fill="#334155"/>' +
       '<rect x="83" y="153" width="14" height="10" rx="1" fill="' + col + '"/>' +
-      // Torso Armored Plate Carrier
       '<path d="M46,80 L134,80 L124,154 L56,154 Z" fill="url(#lwAvVest)" stroke="#64748b" stroke-width="2"/>' +
       '<polygon points="64,88 116,88 112,136 68,136" fill="#0f172a" stroke="' + col + '" stroke-width="1.8"/>' +
       '<line x1="72" y1="106" x2="108" y2="106" stroke="#334155" stroke-width="3"/>' +
       '<line x1="72" y1="120" x2="108" y2="120" stroke="#334155" stroke-width="3"/>' +
       '<circle cx="90" cy="96" r="5" fill="' + col + '" style="filter:drop-shadow(0 0 6px ' + col + ');"/>' +
-      // Shoulder Pauldrons & Arms
       '<path d="M24,84 Q42,68 56,82 L50,118 L24,114 Z" fill="url(#lwAvArmor)" stroke="#94a3b8" stroke-width="1.8"/>' +
       '<path d="M156,84 Q138,68 124,82 L130,118 L156,114 Z" fill="url(#lwAvArmor)" stroke="#94a3b8" stroke-width="1.8"/>' +
       '<path d="M28,112 L48,116 L54,148 L36,150 Z" fill="#18181b" stroke="#475569" stroke-width="1.5"/>' +
       '<path d="M152,112 L132,116 L124,146 L142,148 Z" fill="#18181b" stroke="#475569" stroke-width="1.5"/>' +
-      // Neck & Tactical Helmet with glowing visor
       '<rect x="78" y="64" width="24" height="18" fill="#0f172a"/>' +
       '<path d="M62,44 C62,18 118,18 118,44 L116,66 Q90,78 64,66 Z" fill="url(#lwAvArmor)" stroke="#94a3b8" stroke-width="2.2"/>' +
       '<path d="M68,38 Q90,32 112,38 L110,54 Q90,60 70,54 Z" fill="url(#lwAvVisor)" stroke="#e0f2fe" stroke-width="1.4"/>' +
       '<rect x="64" y="22" width="52" height="6" rx="3" fill="#0f172a" stroke="' + col + '" stroke-width="1.2"/>' +
       '<rect x="54" y="38" width="8" height="20" rx="2" fill="#334155"/>' +
       '<rect x="118" y="38" width="8" height="20" rx="2" fill="#334155"/>' +
-      // Rifle held forward across chest
       '<g transform="translate(52,110) scale(0.32)">' + (gunHTML || '') + '</g>' +
       '</svg>'
     );
@@ -136,9 +114,6 @@
     );
   }
 
-  // =========================================================
-  // HUD BUILDING & BINDING
-  // =========================================================
   function ensureHUD() {
     const shell = document.getElementById('app-shell') || document.body;
     let hud = document.getElementById('lw-battle-hud');
@@ -156,12 +131,10 @@
     hud.innerHTML =
       '<div class="lw-drone-layer" id="lwb-entities"></div>' +
       '<svg id="lwb-fx-svg" style="position:absolute;inset:0;width:100%;height:100%;z-index:11;pointer-events:none;"></svg>' +
-      // Top Left: Pause + Vertical HP Bar
       '<div style="position:absolute;top:12px;left:16px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:20;">' +
       '<button class="lw-hud-interactive" id="lwb-pause" style="width:38px;height:38px;border-radius:50%;background:rgba(10,20,40,0.62);border:2px solid #fff;color:#fff;font-weight:900;cursor:pointer;">||</button>' +
       '<div id="lwb-hp-num" style="font-size:13px;font-weight:900;text-shadow:0 2px 6px #000;">500</div>' +
       '<div class="lw-v-hp-track"><div class="lw-v-hp-fill" id="lwb-hp-fill"></div></div></div>' +
-      // Top Center: Wave / Timer / Voice Controls
       '<div style="position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;z-index:20;">' +
       '<div id="lwb-mode-badge" style="background:rgba(6,16,36,0.78);border-left:3px solid #00e676;padding:4px 12px;font-family:var(--lw-font-hud);font-size:11px;font-weight:900;">WAVE 1</div>' +
       '<div id="lwb-timer" class="font-hud" style="background:rgba(6,16,36,0.78);padding:4px 10px;font-size:11px;">03:00</div>' +
@@ -170,17 +143,13 @@
           '<button class="lw-hud-interactive lw-btn-dark" id="lwb-players-btn" style="padding:4px 10px;font-size:11px;">👥</button>'
         : '') +
       '</div>' +
-      // Top Right: Ammo Counter + Vertical Ticks
       '<div style="position:absolute;top:12px;right:16px;display:flex;flex-direction:column;align-items:flex-end;gap:5px;z-index:20;">' +
       '<div id="lwb-ammo-txt" style="font-size:16px;font-weight:900;text-shadow:0 2px 6px #000;"><span id="lwb-ammo-cur">17</span><span style="font-size:11px;opacity:0.75;">/<span id="lwb-ammo-max">17</span></span></div>' +
       '<div class="lw-ammo-ticks" id="lwb-ammo-ticks"></div></div>' +
-      // Center Crosshair + Low Ammo + Hit Banner
       '<div class="lw-crosshair" id="lwb-crosshair"></div>' +
       '<div id="lwb-low-ammo" class="font-hud" style="position:absolute;top:60%;left:42%;transform:translate(-50%,-50%);font-size:13px;font-weight:900;color:#ffffff;text-shadow:0 2px 8px #000;display:none;z-index:18;">LOW AMMO</div>' +
       '<div id="lwb-banner" class="font-hud" style="position:absolute;top:54px;left:50%;transform:translateX(-50%);background:rgba(4,12,28,0.86);border:1px solid #38bdf8;padding:5px 16px;font-size:12px;display:none;z-index:22;"></div>' +
-      // First Person Equipped Gun
       '<div class="lw-fp-gun" id="lwb-fp-gun"></div>' +
-      // Bottom Left: AIM + Reload / Dodge (ONLINE AR)
       '<div style="position:absolute;bottom:16px;left:20px;display:flex;align-items:center;gap:10px;z-index:20;">' +
       '<button class="lw-hud-interactive lw-circle-btn" id="lwb-aim">' + esc(t('aim')) + '</button>' +
       '<div style="display:flex;flex-direction:column;gap:6px;">' +
@@ -189,16 +158,13 @@
         ? '<div style="display:flex;gap:6px;"><button class="lw-hud-interactive lw-btn-blue" id="lwb-dodge-l" style="padding:6px 12px;font-size:12px;">◀</button><button class="lw-hud-interactive lw-btn-blue" id="lwb-dodge-r" style="padding:6px 12px;font-size:12px;">▶</button></div>'
         : '') +
       '</div></div>' +
-      // Bottom Right: Switch Gun / Gadget + Hold-to-Fire Button
       '<div style="position:absolute;bottom:16px;right:20px;display:flex;align-items:center;gap:10px;z-index:20;">' +
       '<div style="display:flex;flex-direction:column;gap:6px;">' +
       (hasSecondGun ? '<button class="lw-hud-interactive lw-btn-blue" id="lwb-switch" style="padding:7px 10px;font-size:10px;">SWITCH</button>' : '') +
       (hasGadget ? '<button class="lw-hud-interactive lw-btn-dark" id="lwb-gadget" style="padding:7px 10px;font-size:10px;">' + esc(st.equippedFieldKit.toUpperCase()) + ' (<span id="lwb-gcnt">' + gadgetCharges + '</span>)</button>' : '') +
       '</div>' +
       '<button class="lw-hud-interactive lw-circle-btn" id="lwb-fire">' + esc(t('fire')) + '</button></div>' +
-      // Mute Players Drawer (hidden by default)
       '<div id="lwb-mute-drawer" class="lw-hud-interactive" style="position:absolute;top:52px;left:50%;transform:translateX(-50%);background:rgba(6,16,36,0.94);border:1px solid #38bdf8;padding:10px 14px;min-width:230px;display:none;z-index:30;"></div>' +
-      // Tagged By Popup Banner
       '<div id="lwb-tagged-wrap" style="position:fixed;inset:0;z-index:36;display:none;align-items:center;justify-content:center;background:rgba(127,29,29,0.35);pointer-events:none;"></div>';
 
     hud.classList.add('active');
@@ -256,7 +222,6 @@
       dr.addEventListener('pointercancel', function () { myDodgingDir = 0; });
     }
 
-    // Touch-drag fallback aiming on arena background
     hud.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button')) return;
       dragActive = true;
@@ -265,9 +230,8 @@
     });
     hud.addEventListener('pointermove', function (e) {
       if (!dragActive || isPaused) return;
-      aimYaw -= (e.clientX - dragSX) * 0.22;
-      aimPitch += (e.clientY - dragSY) * 0.16;
-      aimPitch = Math.max(-55, Math.min(55, aimPitch));
+      aimYaw -= (e.clientX - dragSX) * 0.18;
+      aimPitch -= (e.clientY - dragSY) * 0.15; // Smooth natural touch panning
       dragSX = e.clientX;
       dragSY = e.clientY;
     });
@@ -349,9 +313,6 @@
     setTimeout(function () { if (el) el.style.display = 'none'; }, 1200);
   }
 
-  // =========================================================
-  // WEAPON RENDER, FIRE, RECOIL, TRACER LASER & SWITCH
-  // =========================================================
   function renderWeaponInHand() {
     const gunEl = document.getElementById('lwb-fp-gun');
     if (!gunEl || !window.LW.weapons) return;
@@ -442,13 +403,10 @@
     if (window.LW.sfx) window.LW.sfx.playShot(wStats.id, wStats.suppressed);
     drawLaserBeam();
 
-    // Real recoil kick!
     recoilY = Math.min(28, recoilY + (wStats.climb * 22));
-    aimPitch = Math.max(-55, aimPitch - wStats.climb * 1.4);
 
     if (curAmmo > 0 && curAmmo <= 3 && window.LW.sfx) window.LW.sfx.playLowAmmo();
 
-    // Hit detection per mode
     const W = window.innerWidth;
     const H = window.innerHeight;
     const shell = document.getElementById('lw-battle-hud');
@@ -459,8 +417,8 @@
       let hitAny = false;
       for (let i = drones.length - 1; i >= 0; i--) {
         const d = drones[i];
-        const sx = cx + (d.yaw - aimYaw) * 8;
-        const sy = cy + (d.pitch - aimPitch) * 6;
+        const sx = cx + (d.yaw - aimYaw) * 11;
+        const sy = cy - (d.pitch - aimPitch) * 10;
         const hitRadius = isADS ? 76 : (d.isBoss ? 84 : 62);
         if (Math.hypot(sx - cx, sy - cy) <= hitRadius) {
           d.hp -= wStats.dmg;
@@ -488,8 +446,8 @@
     } else if (mode === 'ONLINE_AR') {
       Object.keys(remotePlayers).forEach(function (pid) {
         const rp = remotePlayers[pid];
-        const sx = cx + (rp.yaw - aimYaw) * 8;
-        const sy = cy + (rp.pitch - aimPitch) * 6;
+        const sx = cx + (rp.yaw - aimYaw) * 11;
+        const sy = cy - (rp.pitch - aimPitch) * 10;
         if (Math.hypot(sx - cx, sy - cy) <= (isADS ? 72 : 58)) {
           rp.hp = Math.max(0, rp.hp - wStats.dmg);
           rp.hitFlash = 0.16;
@@ -513,7 +471,6 @@
         }
       });
     } else {
-      // Nearby Camera FFA / TEAMS
       if (lockedPerson) {
         if (window.LW.sfx) window.LW.sfx.playHit(false);
         flashBanner('TARGET HIT! -' + wStats.dmg);
@@ -605,9 +562,6 @@
     }
   }
 
-  // =========================================================
-  // DRONES (SOLO / TRY) & REMOTE FIGHTER AVATARS (ONLINE AR)
-  // =========================================================
   function spawnDroneWave() {
     drones = [];
     const isBossWave = wave % 3 === 0;
@@ -616,14 +570,14 @@
       const maxH = isBossWave ? (220 + wave * 40) : (60 + wave * 25);
       drones.push({
         id: 'd' + Date.now() + i,
-        yaw: (Math.random() - 0.5) * 65,
-        pitch: (Math.random() - 0.5) * 26,
-        vx: (Math.random() < 0.5 ? -1 : 1) * (8 + wave * 1.6),
+        yaw: (Math.random() - 0.5) * 54,
+        pitch: (Math.random() - 0.5) * 20,
+        vx: (Math.random() < 0.5 ? -1 : 1) * (6 + wave * 1.4),
         hp: maxH,
         maxHp: maxH,
         isBoss: isBossWave,
         bob: Math.random() * Math.PI * 2,
-        shotCD: 2.2 + Math.random() * 1.6,
+        shotCD: 2.4 + Math.random() * 1.6,
         hitFlash: 0
       });
     }
@@ -652,18 +606,19 @@
     }
   }
 
+  // =========================================================
+  // NATURAL 3D VIEWPORT & SMART ARROW INDICATOR (NO STICKING!)
+  // =========================================================
   function gameLoop(ts) {
     if (!active) return;
     const dt = Math.min(0.05, (ts - lastFrameTs) / 1000 || 0.016);
     lastFrameTs = ts;
 
     if (!isPaused) {
-      // Smooth recoil recovery
       recoilY = Math.max(0, recoilY - dt * 110);
       const gunEl = document.getElementById('lwb-fp-gun');
       if (gunEl) gunEl.style.transform = 'translateX(-50%) translateY(' + recoilY.toFixed(1) + 'px) rotate(' + (-recoilY * 0.16).toFixed(1) + 'deg)';
 
-      // Dodge movement in ONLINE_AR
       if (mode === 'ONLINE_AR' && myDodgingDir !== 0) {
         myPosX = Math.max(-42, Math.min(42, myPosX + myDodgingDir * dt * 48));
       }
@@ -686,29 +641,41 @@
             const d = drones[i];
             d.bob += dt * 3.1;
             d.yaw += d.vx * dt;
-            if (d.yaw > 48 || d.yaw < -48) d.vx *= -1;
+            if (d.yaw > 46 || d.yaw < -46) d.vx *= -1;
             if (d.hitFlash > 0) d.hitFlash -= dt;
 
-            const rawX = cx + (d.yaw - aimYaw) * 8;
-            const rawY = cy + (d.pitch - aimPitch) * 6 + Math.sin(d.bob) * 10;
-            const sx = Math.max(46, Math.min(hud.clientWidth - 46, rawX));
-            const sy = Math.max(58, Math.min(hud.clientHeight - 66, rawY));
-            const dist = Math.hypot(rawX - cx, rawY - cy);
-            if (dist <= (isADS ? 76 : (d.isBoss ? 84 : 62))) anyLock = true;
+            // Natural 3D camera projection: Tilting down makes object move UP off-screen naturally!
+            const rawX = cx + (d.yaw - aimYaw) * 11;
+            const rawY = cy - (d.pitch - aimPitch) * 10 + Math.sin(d.bob) * 10;
 
-            d.shotCD -= dt;
-            if (d.shotCD <= 0) {
-              d.shotCD = d.isBoss ? 1.8 : 2.6 + Math.random() * 1.4;
-              if (window.LW.sfx) window.LW.sfx.playDroneShot();
-              applyDamageToMe(d.isBoss ? 28 : 16, null);
+            const isVisible = rawX >= 20 && rawX <= (hud.clientWidth - 20) && rawY >= 40 && rawY <= (hud.clientHeight - 40);
+
+            if (isVisible) {
+              const dist = Math.hypot(rawX - cx, rawY - cy);
+              if (dist <= (isADS ? 76 : (d.isBoss ? 84 : 62))) anyLock = true;
+
+              d.shotCD -= dt;
+              if (d.shotCD <= 0) {
+                d.shotCD = d.isBoss ? 1.8 : 2.6 + Math.random() * 1.4;
+                if (window.LW.sfx) window.LW.sfx.playDroneShot();
+                applyDamageToMe(d.isBoss ? 28 : 16, null);
+              }
+
+              html +=
+                '<div class="lw-drone-unit" style="left:' + rawX.toFixed(1) + 'px;top:' + rawY.toFixed(1) + 'px;' +
+                (d.hitFlash > 0 ? 'filter:brightness(2.2);' : '') + (d.isBoss ? 'transform:translate(-50%,-50%) scale(1.38);' : '') + '">' +
+                '<div class="lw-drone-arrow"></div>' +
+                getMiniDroneSVG(d.isBoss) +
+                '<div class="lw-drone-hp-bg"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (d.hp / d.maxHp) * 100).toFixed(0) + '%;"></div></div></div>';
+            } else {
+              // When tilted away: Render ONLY the direction arrow at screen edge, never the full body!
+              const edgeX = Math.max(26, Math.min(hud.clientWidth - 26, rawX));
+              const edgeY = Math.max(54, Math.min(hud.clientHeight - 54, rawY));
+              const angleDeg = (Math.atan2(rawY - cy, rawX - cx) * 180 / Math.PI + 90).toFixed(0);
+
+              html +=
+                '<div style="position:absolute;left:' + edgeX + 'px;top:' + edgeY + 'px;transform:translate(-50%,-50%) rotate(' + angleDeg + 'deg);width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:14px solid #ef4444;filter:drop-shadow(0 0 6px #ef4444);pointer-events:none;"></div>';
             }
-
-            html +=
-              '<div class="lw-drone-unit" style="left:' + sx.toFixed(1) + 'px;top:' + sy.toFixed(1) + 'px;' +
-              (d.hitFlash > 0 ? 'filter:brightness(2.2);' : '') + (d.isBoss ? 'transform:translate(-50%,-50%) scale(1.38);' : '') + '">' +
-              '<div class="lw-drone-arrow"></div>' +
-              getMiniDroneSVG(d.isBoss) +
-              '<div class="lw-drone-hp-bg"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (d.hp / d.maxHp) * 100).toFixed(0) + '%;"></div></div></div>';
           }
           layer.innerHTML = html;
         } else if (mode === 'ONLINE_AR') {
@@ -718,7 +685,7 @@
             rp.bobPhase += dt * 3.8;
             if (rp.isBot) {
               rp.yaw += rp.vx * dt;
-              if (rp.yaw > 36 || rp.yaw < -36) rp.vx *= -1;
+              if (rp.yaw > 32 || rp.yaw < -32) rp.vx *= -1;
               rp.botShotCD -= dt;
               if (rp.botShotCD <= 0) {
                 rp.botShotCD = 2.4;
@@ -727,20 +694,33 @@
               }
             }
             if (rp.hitFlash > 0) rp.hitFlash -= dt;
-            const rawX = cx + (rp.yaw - aimYaw) * 8;
-            const rawY = cy + (rp.pitch - aimPitch) * 6 + Math.sin(rp.bobPhase) * 6;
-            const sx = Math.max(54, Math.min(hud.clientWidth - 54, rawX));
-            const sy = Math.max(70, Math.min(hud.clientHeight - 40, rawY));
-            if (Math.hypot(rawX - cx, rawY - cy) <= (isADS ? 72 : 58)) anyLock = true;
-            const gunMini = window.LW.weapons ? window.LW.weapons.getWeaponSVG(rp.weapon || 'rattler', { finish: rp.finish || 'FACTORY' }) : '';
 
-            html +=
-              '<div style="position:absolute;left:' + sx.toFixed(1) + 'px;top:' + sy.toFixed(1) + 'px;width:136px;transform:translate(-50%,-50%);' +
-              (rp.hitFlash > 0 ? 'filter:brightness(2);' : '') + 'display:flex;flex-direction:column;align-items:center;">' +
-              '<div style="background:rgba(4,12,28,0.82);border:1px solid #38bdf8;padding:1px 8px;font-size:10px;font-weight:900;margin-bottom:2px;">' + esc(rp.name) + '</div>' +
-              '<div class="lw-drone-hp-bg" style="width:82px;margin-bottom:4px;"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (rp.hp / 500) * 100).toFixed(0) + '%;background:#00e676;"></div></div>' +
-              getFighterAvatarSVG(rp.team === 'BRAVO' ? '#fb7185' : '#38bdf8', gunMini) +
-              '</div>';
+            // Natural vertical and horizontal projection
+            const rawX = cx + (rp.yaw - aimYaw) * 11;
+            const rawY = cy - (rp.pitch - aimPitch) * 10 + Math.sin(rp.bobPhase) * 6;
+
+            const isVisible = rawX >= -20 && rawX <= (hud.clientWidth + 20) && rawY >= -20 && rawY <= (hud.clientHeight + 40);
+
+            if (isVisible) {
+              if (Math.hypot(rawX - cx, rawY - cy) <= (isADS ? 72 : 58)) anyLock = true;
+              const gunMini = window.LW.weapons ? window.LW.weapons.getWeaponSVG(rp.weapon || 'rattler', { finish: rp.finish || 'FACTORY' }) : '';
+
+              html +=
+                '<div style="position:absolute;left:' + rawX.toFixed(1) + 'px;top:' + rawY.toFixed(1) + 'px;width:142px;transform:translate(-50%,-50%);' +
+                (rp.hitFlash > 0 ? 'filter:brightness(2);' : '') + 'display:flex;flex-direction:column;align-items:center;">' +
+                '<div style="background:rgba(4,12,28,0.86);border:1px solid #38bdf8;padding:2px 8px;font-size:10px;font-weight:900;margin-bottom:2px;">' + esc(rp.name) + '</div>' +
+                '<div class="lw-drone-hp-bg" style="width:82px;margin-bottom:4px;"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (rp.hp / 500) * 100).toFixed(0) + '%;background:#00e676;"></div></div>' +
+                getFighterAvatarSVG(rp.team === 'BRAVO' ? '#fb7185' : '#38bdf8', gunMini) +
+                '</div>';
+            } else {
+              // Arrow indicator on edge
+              const edgeX = Math.max(26, Math.min(hud.clientWidth - 26, rawX));
+              const edgeY = Math.max(54, Math.min(hud.clientHeight - 54, rawY));
+              const angleDeg = (Math.atan2(rawY - cy, rawX - cx) * 180 / Math.PI + 90).toFixed(0);
+
+              html +=
+                '<div style="position:absolute;left:' + edgeX + 'px;top:' + edgeY + 'px;transform:translate(-50%,-50%) rotate(' + angleDeg + 'deg);width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:14px solid #38bdf8;filter:drop-shadow(0 0 6px #38bdf8);pointer-events:none;"></div>';
+            }
           });
           layer.innerHTML = html;
         }
@@ -752,18 +732,48 @@
   }
 
   // =========================================================
-  // SENSORS, CAMERA, AI & PEER LISTENER
+  // TRUE-LANDSCAPE GYROSCOPE COORDINATE SYSTEM
   // =========================================================
   function onOrientation(e) {
     if (!active || isPaused) return;
-    if (typeof e.alpha !== 'number' || typeof e.beta !== 'number') return;
-    if (baseAlpha === null) { baseAlpha = e.alpha; baseBeta = e.beta; }
-    let dA = e.alpha - baseAlpha;
-    if (dA > 180) dA -= 360;
-    if (dA < -180) dA += 360;
-    const dB = e.beta - baseBeta;
-    aimYaw = -dA * 0.9;
-    aimPitch = Math.max(-55, Math.min(55, dB * 0.75));
+    if (typeof e.alpha !== 'number') return;
+
+    // Detect physical screen rotation: 90 vs 270 vs 0
+    const screenAngle = (screen.orientation && screen.orientation.angle) != null
+      ? screen.orientation.angle
+      : (window.orientation || 0);
+
+    let currentYaw = 0;
+    let currentPitch = 0;
+
+    if (screenAngle === 90) {
+      // Standard landscape (turned left): pitch is gamma, yaw is alpha
+      currentPitch = e.gamma != null ? e.gamma : 0;
+      currentYaw = e.alpha;
+    } else if (screenAngle === 270 || screenAngle === -90) {
+      // Reversed landscape (turned right)
+      currentPitch = e.gamma != null ? -e.gamma : 0;
+      currentYaw = e.alpha;
+    } else {
+      // CSS rotated landscape or flat: use blended sensor
+      currentPitch = e.beta != null ? (e.beta - 90) : 0;
+      currentYaw = e.alpha;
+    }
+
+    if (baseYaw === null || basePitch === null) {
+      baseYaw = currentYaw;
+      basePitch = currentPitch;
+    }
+
+    let dY = currentYaw - baseYaw;
+    if (dY > 180) dY -= 360;
+    if (dY < -180) dY += 360;
+
+    const dP = currentPitch - basePitch;
+
+    // Smooth responsiveness without gimbal lock
+    aimYaw = -dY * 0.95;
+    aimPitch = Math.max(-55, Math.min(55, dP * 0.9));
   }
 
   function onMotion(e) {
@@ -786,6 +796,9 @@
         camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
         cam.srcObject = camStream;
         cam.classList.add('active');
+        if (window.LW && window.LW.ui && typeof window.LW.ui.forceLandscapeLock === 'function') {
+          window.LW.ui.forceLandscapeLock();
+        }
       }
     } catch (e) {
       cam.classList.remove('active');
@@ -837,9 +850,6 @@
     });
   }
 
-  // =========================================================
-  // PAUSE MODAL & MATCH RESULT SCREEN
-  // =========================================================
   function openPauseModal() {
     isPaused = true;
     stopHoldingFire();
@@ -877,7 +887,7 @@
     document.getElementById('lwp-resume').onclick = function () { sfxUI('continue'); wrap.remove(); isPaused = false; };
     document.getElementById('lwp-exit').onclick = function () { sfxUI('back'); wrap.remove(); finishMatch(false, true); };
     document.getElementById('lwp-rec').onclick = function () { sfxUI('tip'); recoilY = 0; wrap.remove(); isPaused = false; };
-    document.getElementById('lwp-rst').onclick = function () { sfxUI('tip'); baseAlpha = null; baseBeta = null; aimYaw = 0; aimPitch = 0; wrap.remove(); isPaused = false; };
+    document.getElementById('lwp-rst').onclick = function () { sfxUI('tip'); baseYaw = null; basePitch = null; aimYaw = 0; aimPitch = 0; wrap.remove(); isPaused = false; };
     document.getElementById('lwp-snd').onclick = function () {
       st.sound = !st.sound;
       this.classList.toggle('on', st.sound);
@@ -994,8 +1004,8 @@
     maxHP = 500;
     gadgetCharges = 2;
     matchTimeSec = 180;
-    baseAlpha = null;
-    baseBeta = null;
+    baseYaw = null;
+    basePitch = null;
     aimYaw = 0;
     aimPitch = 0;
     recoilY = 0;
@@ -1008,9 +1018,8 @@
     curAmmo = wStats.mag;
     maxAmmo = wStats.mag;
 
-    // Request iOS Gyro permission safely if present
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      DeviceOrientationEvent.requestPermission().catch(function () {});
+    if (window.LW && window.LW.ui && typeof window.LW.ui.forceLandscapeLock === 'function') {
+      window.LW.ui.forceLandscapeLock();
     }
 
     ensureHUD();
@@ -1025,17 +1034,16 @@
     } else if (mode === 'ONLINE_AR') {
       const peers = Object.keys(window.LW.net.peersInfo);
       if (peers.length === 0) {
-        // Smart AI Sparring Fighter when testing ONLINE AR solo
         remotePlayers.bot1 = {
           isBot: true, name: 'AR_RIVAL_BOT', weapon: 'rattler', finish: 'CARBON_WEAVE',
-          team: 'BRAVO', yaw: 0, pitch: 2, vx: 14, hp: 500, bobPhase: 0, botShotCD: 2.2, hitFlash: 0
+          team: 'BRAVO', yaw: 0, pitch: 0, vx: 12, hp: 500, bobPhase: 0, botShotCD: 2.4, hitFlash: 0
         };
       } else {
         peers.forEach(function (pid) {
           const info = window.LW.net.peersInfo[pid];
           remotePlayers[pid] = {
             isBot: false, name: info.name, weapon: info.weapon, finish: info.finish,
-            team: info.team, yaw: 0, pitch: 2, hp: 500, bobPhase: 0, hitFlash: 0
+            team: info.team, yaw: 0, pitch: 0, hp: 500, bobPhase: 0, hitFlash: 0
           };
         });
       }
