@@ -1,4 +1,4 @@
-/* armory_looks.js - Clean Owned-Only Armory, 7-Category Gunsmith & Equipped-Gun LOOKS (Finishes, Tracers, Charms) */
+/* armory_looks.js - Zero-Lag Surgical Updates, Gunsmith Buy Confirmation Modal & Clean Owned Armory */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -104,7 +104,7 @@
   }
 
   // =========================================================
-  // 1. ARMORY TAB (ONLY OWNED GUNS & FIELD KIT!)
+  // 1. ARMORY TAB
   // =========================================================
   function renderArmoryInto(container) {
     injectCSS();
@@ -304,7 +304,61 @@
   }
 
   // =========================================================
-  // 2. GUNSMITH (7 Categories: OPTIC 2x/4x/6x, SILENCER, etc.)
+  // 2. GUNSMITH CONFIRMATION MODAL (Prevents accidental buy!)
+  // =========================================================
+  function openGunsmithConfirmModal(part, cat, onConfirm) {
+    sfxUI('card');
+    const old = document.getElementById('lw-smith-confirm');
+    if (old) old.remove();
+
+    const st = window.LW.state;
+    const canBuy = st.coins >= part.price;
+
+    let perkText = '';
+    if (part.zoomAdd) perkText += ' +' + (part.zoomAdd * 100).toFixed(0) + '% Zoom';
+    if (part.dmgAdd) perkText += ' +' + part.dmgAdd + ' Damage';
+    if (part.rpmAdd) perkText += ' +' + part.rpmAdd + ' RPM';
+    if (part.magAdd) perkText += ' +' + part.magAdd + ' Mag';
+    if (part.suppressed) perkText += ' (Silences Gunshot Sound)';
+
+    const wrap = document.createElement('div');
+    wrap.id = 'lw-smith-confirm';
+    wrap.className = 'lw-modal-overlay';
+    wrap.style.zIndex = '99000';
+    wrap.innerHTML =
+      '<div class="lw-modal-box" style="max-width:440px;text-align:center;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+      '<span class="font-hud" style="color:#38bdf8;font-size:16px;font-weight:900;">UNLOCK ' + esc(cat) + ' PART</span>' +
+      '<button class="lw-btn-danger" id="lwsc-x" style="padding:4px 12px;">✕</button></div>' +
+      '<div style="height:62px;display:flex;align-items:center;justify-content:center;margin:10px 0;">' +
+      window.LW.weapons.getPartIconSVG(cat, part.id) + '</div>' +
+      '<div class="font-hud" style="font-size:22px;font-weight:900;color:#ffffff;">' + esc(part.name) + '</div>' +
+      '<div style="font-size:13px;color:#00e676;font-weight:800;margin:6px 0 16px;">' + esc(perkText || 'Custom Gunsmith Modification') + '</div>' +
+      '<div style="display:flex;gap:10px;">' +
+      '<button class="lw-btn-dark" id="lwsc-no" style="flex:0.8;padding:12px;">' + esc(t('cancel')) + '</button>' +
+      '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsc-yes" style="flex:1.2;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
+      coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + part.price + '</span></button>' +
+      '</div></div>';
+
+    document.body.appendChild(wrap);
+
+    function close() { sfxUI('close'); wrap.remove(); }
+    document.getElementById('lwsc-x').onclick = close;
+    document.getElementById('lwsc-no').onclick = close;
+    document.getElementById('lwsc-yes').onclick = function () {
+      if (window.LW.spendCoins(part.price)) {
+        sfxUI('buy');
+        wrap.remove();
+        if (typeof onConfirm === 'function') onConfirm();
+      } else {
+        sfxUI('locked');
+        window.LW.ui.showAlert(t('not_enough_c') + ' (' + part.price + ' C)');
+      }
+    };
+  }
+
+  // =========================================================
+  // 3. ZERO-LAG GUNSMITH (Surgical Updates: No screen destroy!)
   // =========================================================
   function openGunsmith(weaponId, onClose) {
     injectCSS();
@@ -322,18 +376,19 @@
       shell.appendChild(root);
     }
 
-    function draw() {
-      const stats = W.getWeaponStats(w.id);
-      const cats = Object.keys(W.GUNSMITH_PARTS);
-      const parts = W.GUNSMITH_PARTS[smithCat] || [];
-      const curPartId = st.attachments[w.id][smithCat] || parts[0].id;
-      const curPart = parts.find(function (p) { return p.id === curPartId; }) || parts[0];
+    const cats = Object.keys(W.GUNSMITH_PARTS);
 
-      const tabsHTML = cats.map(function (c) {
+    function renderPartTabs() {
+      return cats.map(function (c) {
         return '<button class="lwl-ptab ' + (smithCat === c ? 'active' : '') + '" data-scat="' + c + '">' + esc(c) + '</button>';
       }).join('');
+    }
 
-      const cardsHTML = parts.map(function (p) {
+    function renderPartsStrip() {
+      const parts = W.GUNSMITH_PARTS[smithCat] || [];
+      const curPartId = st.attachments[w.id][smithCat] || parts[0].id;
+
+      return parts.map(function (p) {
         const unl = p.price === 0 || (st.unlockedParts[w.id] && st.unlockedParts[w.id].indexOf(p.id) !== -1);
         const fitted = curPartId === p.id;
         return (
@@ -344,21 +399,11 @@
           (fitted ? 'FITTED' : (unl ? 'EQUIP' : coinBadge('sm') + '<span>' + p.price + '</span>')) + '</div></div>'
         );
       }).join('');
+    }
 
-      root.innerHTML =
-        '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:6px;">' +
-        '<div style="display:flex;align-items:center;gap:12px;">' +
-        '<button class="lw-back-btn" id="lws-back">&lt;</button>' +
-        '<div class="font-hud" style="font-size:20px;font-weight:900;">' + esc(t('gunsmith')) + ' • ' + esc(w.name) + '</div></div>' +
-        '<div style="display:flex;align-items:center;gap:12px;">' +
-        '<span style="font-size:13px;font-weight:900;color:#cbd5e1;">' + stats.weight.toFixed(2) + ' KG</span>' +
-        '<div class="lw-coin-pill" id="lws-coin">' + coinBadge('') + '<span class="lw-coin-val">' + st.coins + '</span></div>' +
-        '<button class="lw-btn-green" id="lws-looks" style="padding:7px 16px;font-size:11px;">' + esc(t('looks')) + '</button></div></div>' +
-        '<div style="flex:1;display:grid;grid-template-columns:1fr 220px;gap:14px;align-items:center;min-height:0;">' +
-        '<div style="position:relative;height:100%;display:flex;flex-direction:column;">' +
-        '<div style="position:absolute;bottom:4px;left:0;"><div class="font-hud" style="font-size:16px;font-weight:900;">' + esc(curPart.name) + '</div><div style="font-size:10px;color:#38bdf8;font-weight:800;">' + esc(smithCat) + '</div></div>' +
-        '<div class="lw-gun-stage"><div class="lw-gun-3d" id="lws-gun-3d">' + W.getWeaponSVG(w.id) + '</div></div></div>' +
-        '<div class="lwl-stats-tbl">' +
+    function renderStatsTable() {
+      const stats = W.getWeaponStats(w.id);
+      return (
         '<div style="display:flex;justify-content:space-between;color:#38bdf8;font-size:10px;font-weight:900;letter-spacing:1px;margin-bottom:2px;"><span>BUILD</span><span>CURRENT</span></div>' +
         '<div class="lwl-st-row"><span style="color:#94a3b8;">DAMAGE</span><span>' + stats.dmg + '</span></div>' +
         '<div class="lwl-st-row"><span style="color:#94a3b8;">FIRE RATE</span><span>' + stats.rpm + ' RPM</span></div>' +
@@ -367,63 +412,112 @@
         '<div class="lwl-st-row"><span style="color:#94a3b8;">AIM TIME</span><span>' + stats.aimMs + ' MS</span></div>' +
         '<div class="lwl-st-row"><span style="color:#94a3b8;">HANDLING</span><span>' + stats.handling + '%</span></div>' +
         '<div class="lwl-st-row"><span style="color:#94a3b8;">CLIMB</span><span>' + stats.climb + '°</span></div>' +
-        '<div class="lwl-st-row" style="border:none;"><span style="color:#94a3b8;">STABILITY</span><span>' + stats.stability + '</span></div>' +
-        '</div></div>' +
-        '<div style="flex-shrink:0;">' +
-        '<div class="lwl-part-tabs">' + tabsHTML + '</div>' +
-        '<div class="lw-scroll-x lwa-strip">' + cardsHTML + '</div></div>';
+        '<div class="lwl-st-row" style="border:none;"><span style="color:#94a3b8;">STABILITY</span><span>' + stats.stability + '</span></div>'
+      );
+    }
 
-      attach3D(document.getElementById('lws-gun-3d'));
+    // Build Static Frame ONCE (No full screen wiping -> Zero Black Flashing!)
+    root.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:6px;">' +
+      '<div style="display:flex;align-items:center;gap:12px;">' +
+      '<button class="lw-back-btn" id="lws-back">&lt;</button>' +
+      '<div class="font-hud" style="font-size:20px;font-weight:900;">' + esc(t('gunsmith')) + ' • ' + esc(w.name) + '</div></div>' +
+      '<div style="display:flex;align-items:center;gap:12px;">' +
+      '<span id="lws-weight-lbl" style="font-size:13px;font-weight:900;color:#cbd5e1;"></span>' +
+      '<div class="lw-coin-pill" id="lws-coin">' + coinBadge('') + '<span class="lw-coin-val" id="lws-coin-val">' + st.coins + '</span></div>' +
+      '<button class="lw-btn-green" id="lws-looks" style="padding:7px 16px;font-size:11px;">' + esc(t('looks')) + '</button></div></div>' +
+      '<div style="flex:1;display:grid;grid-template-columns:1fr 220px;gap:14px;align-items:center;min-height:0;">' +
+      '<div style="position:relative;height:100%;display:flex;flex-direction:column;">' +
+      '<div style="position:absolute;bottom:4px;left:0;"><div class="font-hud" id="lws-part-title" style="font-size:16px;font-weight:900;"></div><div id="lws-part-cat" style="font-size:10px;color:#38bdf8;font-weight:800;"></div></div>' +
+      '<div class="lw-gun-stage"><div class="lw-gun-3d" id="lws-gun-3d"></div></div></div>' +
+      '<div class="lwl-stats-tbl" id="lws-stats-box"></div></div>' +
+      '<div style="flex-shrink:0;">' +
+      '<div class="lwl-part-tabs" id="lws-ptabs-wrap"></div>' +
+      '<div class="lw-scroll-x lwa-strip" id="lws-strip-wrap"></div></div>';
 
-      document.getElementById('lws-back').onclick = function () {
-        sfxUI('back');
-        root.remove();
-        if (typeof onClose === 'function') onClose();
-      };
-      document.getElementById('lws-coin').onclick = function () { sfxUI('tab'); if (window.LW.wheel) window.LW.wheel.open(); };
-      document.getElementById('lws-looks').onclick = function () {
-        sfxUI('tab');
-        equipWeaponToState(w.id);
-        openLooks(function () { draw(); });
-      };
+    attach3D(document.getElementById('lws-gun-3d'));
 
-      root.querySelectorAll('[data-scat]').forEach(function (btn) {
+    document.getElementById('lws-back').onclick = function () {
+      sfxUI('back');
+      root.remove();
+      if (typeof onClose === 'function') onClose();
+    };
+    document.getElementById('lws-coin').onclick = function () {
+      sfxUI('tab');
+      if (window.LW.wheel) window.LW.wheel.open();
+    };
+    document.getElementById('lws-looks').onclick = function () {
+      sfxUI('tab');
+      equipWeaponToState(w.id);
+      openLooks(function () { updateSurgical(); });
+    };
+
+    function updateSurgical() {
+      const stats = W.getWeaponStats(w.id);
+      const parts = W.GUNSMITH_PARTS[smithCat] || [];
+      const curPartId = st.attachments[w.id][smithCat] || parts[0].id;
+      const curPart = parts.find(function (p) { return p.id === curPartId; }) || parts[0];
+
+      // 1. Update Weight & Coins
+      document.getElementById('lws-weight-lbl').textContent = stats.weight.toFixed(2) + ' KG';
+      document.getElementById('lws-coin-val').textContent = String(st.coins);
+
+      // 2. Update Gun 3D SVG in place
+      document.getElementById('lws-gun-3d').innerHTML = W.getWeaponSVG(w.id);
+
+      // 3. Update Title
+      document.getElementById('lws-part-title').textContent = curPart.name;
+      document.getElementById('lws-part-cat').textContent = smithCat;
+
+      // 4. Update Stats table
+      document.getElementById('lws-stats-box').innerHTML = renderStatsTable();
+
+      // 5. Update Part Tabs
+      const tabsWrap = document.getElementById('lws-ptabs-wrap');
+      tabsWrap.innerHTML = renderPartTabs();
+      tabsWrap.querySelectorAll('[data-scat]').forEach(function (btn) {
         btn.onclick = function () {
           sfxUI('tab');
           smithCat = this.getAttribute('data-scat');
-          draw();
+          updateSurgical();
         };
       });
 
-      root.querySelectorAll('[data-spart]').forEach(function (el) {
+      // 6. Update Strip & attach Safe-Buy Events
+      const stripWrap = document.getElementById('lws-strip-wrap');
+      stripWrap.innerHTML = renderPartsStrip();
+      stripWrap.querySelectorAll('[data-spart]').forEach(function (el) {
         el.onclick = function () {
           const pid = this.getAttribute('data-spart');
           const p = parts.find(function (x) { return x.id === pid; });
           if (!p) return;
-          const unl = p.price === 0 || st.unlockedParts[w.id].indexOf(p.id) !== -1;
-          if (!unl) {
-            if (!window.LW.spendCoins(p.price)) {
-              sfxUI('locked');
-              window.LW.ui.showAlert(t('not_enough_c') + ' (' + p.price + ' C)');
-              return;
-            }
-            st.unlockedParts[w.id].push(p.id);
-            sfxUI('buy');
+
+          const isUnlocked = p.price === 0 || (st.unlockedParts[w.id] && st.unlockedParts[w.id].indexOf(p.id) !== -1);
+
+          if (!isUnlocked) {
+            // Require explicit confirmation before spending C tokens!
+            openGunsmithConfirmModal(p, smithCat, function () {
+              st.unlockedParts[w.id].push(p.id);
+              st.attachments[w.id][smithCat] = p.id;
+              window.LW.save();
+              updateSurgical();
+            });
           } else {
+            // Already owned -> Equip instantly!
             sfxUI('claim');
+            st.attachments[w.id][smithCat] = p.id;
+            window.LW.save();
+            updateSurgical();
           }
-          st.attachments[w.id][smithCat] = p.id;
-          window.LW.save();
-          draw();
         };
       });
     }
 
-    draw();
+    updateSurgical();
   }
 
   // =========================================================
-  // 3. LOOKS SCREEN (ONLY CURRENTLY EQUIPPED GUN!)
+  // 4. LOOKS (Equipped Gun Skins, Tracers, Charms)
   // =========================================================
   function openLooks(onClose) {
     injectCSS();
@@ -433,7 +527,6 @@
     const w = W.findWeapon(wId);
     window.LW.ensureWeaponMaps(wId);
 
-    // Auto-unlock MASTERY skin when kills >= 25
     if (st.kills >= 25 && st.unlockedFinishes.indexOf('MASTERY') === -1) {
       st.unlockedFinishes.push('MASTERY');
       window.LW.save();
@@ -534,7 +627,6 @@
         else if (selObj.price > 0) actionBtnHTML = '<button class="lw-btn-green" id="lwl-act" style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;">' + coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + selObj.price + '</span></button>';
         else actionBtnHTML = '<button class="lw-btn-dark" id="lwl-act" style="width:100%;color:#facc15;">🔒 LIGHT PASS</button>';
       } else {
-        // CHARMS
         const selObj = previewCharm ? W.CHARMS_DATA.find(function (c) { return c.id === previewCharm; }) : null;
         const owned = !selObj || st.unlockedCharms.indexOf(selObj.id) !== -1;
         const app = (curEqCh || null) === (previewCharm || null);
