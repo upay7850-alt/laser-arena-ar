@@ -376,16 +376,6 @@
 
   window.openShakaPass = renderBattlePass;
 
-  document.addEventListener('click', function (e) {
-    const el = e.target;
-    if (!el || el.closest('#lw-bp-root')) return;
-    const passBox = el.closest('[data-shaka-pass], .shaka-pass-card, .pass-box');
-    if (passBox || (el.textContent && el.textContent.toUpperCase().indexOf('SHAKA PASS') !== -1 && el.closest('#scr-lobby'))) {
-      e.stopPropagation();
-      renderBattlePass();
-    }
-  }, true);
-
   function upgradeLobbyShakaIcon() {
     const lobby = document.getElementById('scr-lobby');
     if (!lobby) return;
@@ -414,6 +404,13 @@
           '<div style="font-family:Rajdhani,sans-serif;font-size:13px;font-weight:800;letter-spacing:1.2px;color:#7dd3fc;">' + tierTxt + '</div>'
         ].join('');
         el.removeAttribute('onclick');
+        let p = el.parentElement;
+        while (p && p.id !== 'scr-lobby') {
+          if (p.getAttribute('onclick') && p.getAttribute('onclick').indexOf('RANKS') !== -1) {
+            p.removeAttribute('onclick');
+          }
+          p = p.parentElement;
+        }
         el.onclick = function (e) {
           e.stopPropagation();
           renderBattlePass();
