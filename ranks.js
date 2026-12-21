@@ -1,6 +1,6 @@
-/* ranks.js - Exact Ranks, 5-Tier Ladder, 8 Tag Cards & 8 Tag Effects (Elastic + Coin Lock) */
+/* ranks.js - Complete 5-Tier Rank Ladder, 8 Tag Cards & 8 Tag Effects */
 (function () {
-  const RK_KEY = 'lw_ranks_module_v1';
+  const RK_KEY = 'lw_ranks_module_v2';
   const defaultRK = {
     activeTab: 'RANK LADDER',
     equippedCard: 'STANDARD',
@@ -70,7 +70,6 @@
     { id: 'PHANTOM', name: 'PHANTOM', wins: 50, reward: 'L +500', color: '#facc15' }
   ];
 
-  // 1 फ्री + 3 सस्ते (50, 100, 150) + 4 महंगे (300, 400, 500, 600)
   const TAG_CARDS_LIST = [
     {
       id: 'STANDARD', name: 'STANDARD', rarity: 'COMMON', price: 0,
@@ -136,6 +135,223 @@
       fxOverlay: '<div style="position:absolute;inset:0;box-shadow:inset 0 0 32px rgba(168,85,247,0.75);animation:lwrkWave 1.1s infinite;"></div>'
     }
   ];
+
+  function injectRanksCSS() {
+    if (document.getElementById('lw-ranks-css')) return;
+    const css = [
+      '@keyframes lwrkWave { 0%,100% { opacity:0.65; transform:scale(0.98); } 50% { opacity:1; transform:scale(1.03); } }',
+      '@keyframes lwrkScan { 0% { left:25%; } 50% { left:88%; } 100% { left:25%; } }',
+      '@keyframes lwrkFlick { 0%,100% { opacity:0.95; } 50% { opacity:0.55; } }',
+      '#lw-ranks-root { position:fixed; inset:0; z-index:9998; background:linear-gradient(135deg,#071630 0%,#0d2b56 50%,#061329 100%); font-family:"Rajdhani",sans-serif; color:#ffffff; display:flex; flex-direction:column; padding:12px 22px 16px; user-select:none; overflow:hidden; }',
+      '#lw-ranks-root::before { content:""; position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(115deg,rgba(56,189,248,0.04) 0px,rgba(56,189,248,0.04) 2px,transparent 2px,transparent 10px); }',
+      '.lwrk-top { display:flex; justify-content:space-between; align-items:center; position:relative; z-index:2; margin-bottom:10px; flex-shrink:0; }',
+      '.lwrk-left { display:flex; align-items:center; gap:14px; }',
+      '.lwrk-back { background:rgba(24,46,82,0.85); border:1px solid rgba(148,163,184,0.35); color:#fff; font-size:16px; font-weight:800; padding:6px 14px; cursor:pointer; clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%); }',
+      '.lwrk-title { font-size:20px; font-weight:900; letter-spacing:2px; color:#f8fafc; }',
+      '.lwrk-wins { font-size:15px; font-weight:800; letter-spacing:1.2px; color:#e2e8f0; }',
+      '.lwrk-tabs { display:flex; gap:26px; border-bottom:1px solid rgba(148,163,184,0.2); position:relative; z-index:2; margin-bottom:14px; flex-shrink:0; }',
+      '.lwrk-tab { background:none; border:none; color:#94a3b8; font-family:"Rajdhani",sans-serif; font-size:14px; font-weight:800; letter-spacing:1.3px; padding:6px 2px 10px; cursor:pointer; position:relative; }',
+      '.lwrk-tab.active { color:#ffffff; }',
+      '.lwrk-tab.active::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:3px; background:#38bdf8; }',
+      '.lwrk-body { flex:1; position:relative; z-index:2; min-height:0; display:flex; flex-direction:column; }',
+      '.lwrk-ladder-box { flex:1; background:rgba(15,35,66,0.82); border:1px solid rgba(148,163,184,0.22); overflow-x:auto; display:flex; align-items:center; padding:12px 24px; will-change:transform; }',
+      '.lwrk-ladder-box::-webkit-scrollbar { height:0px; }',
+      '.lwrk-node { flex:0 0 185px; display:flex; flex-direction:column; align-items:center; position:relative; padding-top:12px; }',
+      '.lwrk-you-bar { position:absolute; top:0; width:110px; height:3px; background:#f97316; }',
+      '.lwrk-hex-ring { width:62px; height:68px; display:flex; align-items:center; justify-content:center; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); margin:10px 0 12px; }',
+      '.lwrk-hex-inner { width:52px; height:58px; background:#0d2342; display:flex; flex-direction:column; align-items:center; justify-content:center; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); }',
+      '.lwrk-line { flex:0 0 46px; height:2px; background:rgba(148,163,184,0.35); margin-top:-26px; }',
+      '.lwrk-split { flex:1; display:grid; grid-template-columns:1.25fr 1fr; gap:20px; min-height:0; }',
+      '.lwrk-prev-side { display:flex; flex-direction:column; justify-content:space-between; min-height:0; }',
+      '.lwrk-prev-frame { flex:1; background:rgba(15,35,66,0.85); border:1px solid rgba(148,163,184,0.22); padding:14px; display:flex; flex-direction:column; justify-content:center; position:relative; overflow:hidden; }',
+      '.lwrk-right-side { display:flex; flex-direction:column; justify-content:space-between; gap:10px; min-height:0; }',
+      '.lwrk-grid-scroll { flex:1; overflow-y:auto; padding-right:6px; will-change:transform; }',
+      '.lwrk-grid-scroll::-webkit-scrollbar { width:4px; }',
+      '.lwrk-grid-scroll::-webkit-scrollbar-thumb { background:rgba(56,189,248,0.45); }',
+      '.lwrk-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }',
+      '.lwrk-tile { background:rgba(16,38,72,0.9); border:1.5px solid rgba(148,163,184,0.25); padding:6px; cursor:pointer; display:flex; flex-direction:column; gap:5px; }',
+      '.lwrk-tile.selected { border:2px solid #38bdf8; box-shadow:0 0 12px rgba(56,189,248,0.3); }',
+      '.lwrk-tile.equipped { border:2px solid #00e676; }',
+      '.lwrk-buy-btn { width:100%; padding:11px; font-family:"Rajdhani",sans-serif; font-size:15px; font-weight:900; font-style:italic; letter-spacing:1.2px; cursor:pointer; text-align:center; border:1px solid #00e676; background:#009e49; color:#ffffff; }',
+      '.lwrk-buy-btn.applied { background:rgba(24,48,84,0.9); border-color:rgba(148,163,184,0.3); color:#94a3b8; cursor:default; }',
+      '.lwrk-buy-btn.locked { background:rgba(51,65,85,0.85); border-color:#64748b; color:#94a3b8; }'
+    ].join('\n');
+    const s = document.createElement('style');
+    s.id = 'lw-ranks-css';
+    s.textContent = css;
+    document.head.appendChild(s);
+  }
+  function attachElastic(el, axis) {
+    if (!el) return;
+    let startP = 0;
+    let pull = 0;
+    let active = false;
+
+    el.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      startP = axis === 'x' ? e.touches.clientX : e.touches.clientY;
+      pull = 0;
+      active = false;
+      el.style.transition = 'none';
+    }, { passive: true });
+
+    el.addEventListener('touchmove', function (e) {
+      if (e.touches.length !== 1) return;
+      const cur = axis === 'x' ? e.touches.clientX : e.touches.clientY;
+      const d = cur - startP;
+      const atStart = axis === 'x' ? el.scrollLeft <= 0 : el.scrollTop <= 0;
+      const atEnd = axis === 'x'
+        ? Math.ceil(el.scrollLeft + el.clientWidth) >= el.scrollWidth
+        : Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight;
+
+      if ((atStart && d > 0) || (atEnd && d < 0)) {
+        active = true;
+        const sign = d < 0 ? -1 : 1;
+        const absD = Math.abs(d);
+        pull = sign * (absD * 0.4) / (1 + absD * 0.0025);
+        el.style.transform = axis === 'x' ? 'translate3d(' + pull + 'px,0,0)' : 'translate3d(0,' + pull + 'px,0)';
+      } else if (active) {
+        pull = 0;
+        el.style.transform = 'translate3d(0,0,0)';
+        active = false;
+      }
+    }, { passive: true });
+
+    function end() {
+      if (!active && pull === 0) return;
+      el.style.transition = 'transform 0.45s cubic-bezier(0.22, 1.35, 0.36, 1)';
+      el.style.transform = 'translate3d(0,0,0)';
+      pull = 0;
+      active = false;
+    }
+
+    el.addEventListener('touchend', end, { passive: true });
+    el.addEventListener('touchcancel', end, { passive: true });
+  }
+
+  function chevronSvg(col) {
+    return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="' + col + '" stroke-width="2.5"><polyline points="6 11 12 6 18 11"/><polyline points="6 16 12 11 18 16"/><polyline points="6 21 12 16 18 21"/></svg>';
+  }
+
+  function buildBody() {
+    const wins = getWins();
+    const uname = getUserName();
+    const coins = getCoins();
+
+    if (rk.activeTab === 'RANK LADDER') {
+      let curIdx = 0;
+      for (let i = 0; i < LADDER_5.length; i++) {
+        if (wins >= LADDER_5[i].wins) curIdx = i;
+      }
+
+      const nodesHtml = LADDER_5.map(function (r, idx) {
+        const isYou = idx === curIdx;
+        const isNext = idx === curIdx + 1;
+        const topTag = isYou ? '<span style="color:#f97316;font-weight:900;font-size:12px;">YOU</span>' : (isNext ? '<span style="color:#38bdf8;font-weight:900;font-size:12px;">NEXT</span>' : '<span style="opacity:0;font-size:12px;">-</span>');
+        const subTxt = isYou ? 'START' : (isNext ? (wins + ' / ' + r.wins + ' WINS') : (r.wins + ' WINS'));
+        const rewardBadge = r.reward === 'START'
+          ? '<div style="height:22px;"></div>'
+          : '<div style="margin-top:12px;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:800;"><span style="background:#2563eb;color:#fff;width:16px;height:16px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;">L</span><span>' + r.reward.replace('L ', '') + '</span></div>';
+
+        const node = [
+          '<div class="lwrk-node">',
+          isYou ? '<div class="lwrk-you-bar"></div>' : '',
+          topTag,
+          '<div class="lwrk-hex-ring" style="background:' + r.color + ';"><div class="lwrk-hex-inner">' + chevronSvg(r.color) + '</div></div>',
+          '<div style="font-size:16px;font-weight:900;letter-spacing:1px;">' + r.name + '</div>',
+          '<div style="font-size:11px;font-weight:800;color:' + (isNext ? '#38bdf8' : '#94a3b8') + ';">' + subTxt + '</div>',
+          rewardBadge,
+          '</div>'
+        ].join('');
+
+        return idx < LADDER_5.length - 1 ? (node + '<div class="lwrk-line"></div>') : node;
+      }).join('');
+
+      return '<div class="lwrk-ladder-box" id="lwrk-h-scroll">' + nodesHtml + '</div>';
+    }
+
+    if (rk.activeTab === 'TAG CARDS') {
+      const card = TAG_CARDS_LIST.find(function (c) { return c.id === rk.previewCard; }) || TAG_CARDS_LIST[0];
+      const unlocked = rk.unlockedCards.indexOf(card.id) !== -1;
+      const applied = rk.equippedCard === card.id;
+      const rCol = RARITY_COLORS[card.rarity] || '#64748b';
+
+      let btnHtml = '';
+      if (applied) {
+        btnHtml = '<button class="lwrk-buy-btn applied">APPLIED</button>';
+      } else if (unlocked) {
+        btnHtml = '<button class="lwrk-buy-btn" onclick="window._lwrkEquipCard(\'' + card.id + '\')">EQUIP</button>';
+      } else {
+        const ok = coins >= card.price;
+        btnHtml = '<button class="lwrk-buy-btn ' + (ok ? '' : 'locked') + '" onclick="window._lwrkBuyCard(\'' + card.id + '\')"><span style="background:#2563eb;color:#fff;padding:1px 6px;border-radius:50%;font-size:11px;margin-right:6px;">L</span>BUY ' + card.price + '</button>';
+      }
+
+      const tiles = TAG_CARDS_LIST.map(function (c) {
+        const u = rk.unlockedCards.indexOf(c.id) !== -1;
+        const eq = rk.equippedCard === c.id;
+        const sel = rk.previewCard === c.id;
+        const rc = RARITY_COLORS[c.rarity] || '#64748b';
+        const rightTag = eq ? '<span style="color:#38bdf8;font-weight:900;">✓</span>' : (u ? '<span style="color:#00e676;font-size:10px;">OWNED</span>' : '<span style="font-size:11px;font-weight:800;">' + c.price + ' <span style="background:#2563eb;padding:0 4px;border-radius:50%;font-size:9px;">L</span></span>');
+        return [
+          '<div class="lwrk-tile ' + (sel ? 'selected' : '') + ' ' + (eq ? 'equipped' : '') + '" onclick="window._lwrkSelectCard(\'' + c.id + '\')">',
+          '<div style="height:44px;width:100%;overflow:hidden;position:relative;">' + c.art + '</div>',
+          '<div style="display:flex;justify-content:space-between;align-items:center;border-left:3px solid ' + rc + ';padding-left:6px;">',
+          '<span style="font-size:12px;font-weight:800;">' + c.name + '</span>',
+          rightTag,
+          '</div></div>'
+        ].join('');
+      }).join('');
+
+      return [
+        '<div class="lwrk-split">',
+        '<div class="lwrk-prev-side">',
+        '<div class="lwrk-prev-frame">',
+        '<div style="position:relative;width:100%;height:100%;overflow:hidden;border:1px solid rgba(255,255,255,0.18);">' + card.art + '<div style="position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:14px;font-weight:900;letter-spacing:1.2px;text-shadow:0 2px 6px #000;">' + uname + '</div></div>',
+        '</div>',
+        '<div style="margin-top:8px;"><div style="font-size:17px;font-weight:900;letter-spacing:1px;">' + card.name + '</div><span style="display:inline-block;background:' + rCol + ';color:#fff;font-size:10px;font-weight:900;padding:2px 8px;letter-spacing:1px;">' + card.rarity + '</span></div>',
+        '</div>',
+        '<div class="lwrk-right-side">',
+        '<div class="lwrk-grid-scroll" id="lwrk-v-scroll"><div class="lwrk-grid">' + tiles + '</div></div>',
+        btnHtml,
+        '</div></div>'
+      ].join('');
+    }
+
+    const ef = TAG_EFFECTS_LIST.find(function (e) { return e.id === rk.previewEffect; }) || TAG_EFFECTS_LIST[0];
+    const efUnl = rk.unlockedEffects.indexOf(ef.id) !== -1;
+    const efApp = rk.equippedEffect === ef.id;
+    const efRCol = RARITY_COLORS[ef.rarity] || '#64748b';
+
+    let efBtn = '';
+    if (efApp) {
+      efBtn = '<button class="lwrk-buy-btn applied">APPLIED</button>';
+    } else if (efUnl) {
+      efBtn = '<button class="lwrk-buy-btn" onclick="window._lwrkEquipEffect(\'' + ef.id + '\')">EQUIP</button>';
+    } else {
+      const okEf = coins >= ef.price;
+      efBtn = '<button class="lwrk-buy-btn ' + (okEf ? '' : 'locked') + '" onclick="window._lwrkBuyEffect(\'' + ef.id + '\')"><span style="background:#2563eb;color:#fff;padding:1px 6px;border-radius:50%;font-size:11px;margin-right:6px;">L</span>BUY ' + ef.price + '</button>';
+    }
+
+    const efTiles = TAG_EFFECTS_LIST.map(function (item) {
+      const u = rk.unlockedEffects.indexOf(item.id) !== -1;
+      const eq = rk.equippedEffect === item.id;
+      const sel = rk.previewEffect === item.id;
+      const rc = RARITY_COLORS[item.rarity] || '#64748b';
+      const rightTag = eq ? '<span style="color:#38bdf8;font-weight:900;">✓</span>' : (u ? '<span style="color:#00e676;font-size:10px;">OWNED</span>' : '<span style="font-size:11px;font-weight:800;">' + item.price + ' <span style="background:#2563eb;padding:0 4px;border-radius:50%;font-size:9px;">L</span></span>');
+      return [
+        '<div class="lwrk-tile ' + (sel ? 'selected' : '') + ' ' + (eq ? 'equipped' : '') + '" onclick="window._lwrkSelectEffect(\'' + item.id + '\')">',
+        '<div style="height:44px;width:100%;background:#0c1e3a;position:relative;overflow:hidden;display:flex;align-items:center;padding-left:8px;">',
+        '<div style="position:absolute;top:5px;left:6px;right:6px;height:2px;background:' + item.barCol + ';"></div>',
+        getEquippedGunSvg(54, 34),
+        item.fxOverlay,
+        '</div>',
+        '<div style="display:flex;justify-content:space-between;align-items:center;border-left:3px solid ' + rc + ';padding-left:6px;">',
+        '<span style="font-size:12px;font-weight:800;">' + item.name + '</span>',
+        rightTag,
+        '</div></div>'
+      ].join('');
+    }).join('');
+
     return [
       '<div class="lwrk-split">',
       '<div class="lwrk-prev-side">',
@@ -155,3 +371,131 @@
       '</div></div>'
     ].join('');
   }
+
+  function renderRanksScreen() {
+    injectRanksCSS();
+    let root = document.getElementById('lw-ranks-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'lw-ranks-root';
+      document.body.appendChild(root);
+    }
+
+    const tabs = ['RANK LADDER', 'TAG CARDS', 'TAG EFFECTS'];
+    root.innerHTML = [
+      '<div class="lwrk-top">',
+      '<div class="lwrk-left"><button class="lwrk-back" onclick="window._lwrkClose()">&lt;</button><div class="lwrk-title">RANKS</div></div>',
+      '<div class="lwrk-wins">' + getWins() + ' WINS</div>',
+      '</div>',
+      '<div class="lwrk-tabs">' + tabs.map(function (t) {
+        return '<button class="lwrk-tab ' + (rk.activeTab === t ? 'active' : '') + '" onclick="window._lwrkTab(\'' + t + '\')">' + t + '</button>';
+      }).join('') + '</div>',
+      '<div class="lwrk-body">' + buildBody() + '</div>'
+    ].join('');
+
+    const hSc = document.getElementById('lwrk-h-scroll');
+    const vSc = document.getElementById('lwrk-v-scroll');
+    if (hSc) attachElastic(hSc, 'x');
+    if (vSc) attachElastic(vSc, 'y');
+  }
+
+  window._lwrkTab = function (t) {
+    rk.activeTab = t;
+    rk.previewCard = rk.equippedCard;
+    rk.previewEffect = rk.equippedEffect;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkSelectCard = function (id) {
+    rk.previewCard = id;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkEquipCard = function (id) {
+    if (rk.unlockedCards.indexOf(id) === -1) return;
+    rk.equippedCard = id;
+    rk.previewCard = id;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkBuyCard = function (id) {
+    const item = TAG_CARDS_LIST.find(function (c) { return c.id === id; });
+    if (!item) return;
+    if (getCoins() < item.price) {
+      alert('Not enough L coins! Need L ' + item.price + '.');
+      return;
+    }
+    setCoins(getCoins() - item.price);
+    if (rk.unlockedCards.indexOf(id) === -1) rk.unlockedCards.push(id);
+    rk.equippedCard = id;
+    rk.previewCard = id;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkSelectEffect = function (id) {
+    rk.previewEffect = id;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkEquipEffect = function (id) {
+    if (rk.unlockedEffects.indexOf(id) === -1) return;
+    rk.equippedEffect = id;
+    rk.previewEffect = id;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkBuyEffect = function (id) {
+    const item = TAG_EFFECTS_LIST.find(function (e) { return e.id === id; });
+    if (!item) return;
+    if (getCoins() < item.price) {
+      alert('Not enough L coins! Need L ' + item.price + '.');
+      return;
+    }
+    setCoins(getCoins() - item.price);
+    if (rk.unlockedEffects.indexOf(id) === -1) rk.unlockedEffects.push(id);
+    rk.equippedEffect = id;
+    rk.previewEffect = id;
+    saveRK();
+    renderRanksScreen();
+  };
+
+  window._lwrkClose = function () {
+    const r = document.getElementById('lw-ranks-root');
+    if (r) r.remove();
+    if (typeof window._origRanksLobbyTab === 'function') window._origRanksLobbyTab('HOME');
+  };
+
+  function hookRanksBadge() {
+    const hex = document.getElementById('hud-rank-hex');
+    if (hex && !hex.dataset.lwCoolHex) {
+      hex.dataset.lwCoolHex = '1';
+      hex.style.background = 'linear-gradient(135deg, #0284c7, #1e40af)';
+      hex.style.border = '1.5px solid #38bdf8';
+      hex.style.color = '#ffffff';
+    }
+    if (typeof window.switchLobbyTab === 'function' && !window._lwrkHooked) {
+      window._lwrkHooked = true;
+      window._origRanksLobbyTab = window.switchLobbyTab;
+      window.switchLobbyTab = function (tab) {
+        if (tab === 'RANKS') {
+          rk.previewCard = rk.equippedCard;
+          rk.previewEffect = rk.equippedEffect;
+          renderRanksScreen();
+          return;
+        }
+        const r = document.getElementById('lw-ranks-root');
+        if (r) r.remove();
+        window._origRanksLobbyTab(tab);
+      };
+    }
+  }
+
+  hookRanksBadge();
+  setInterval(hookRanksBadge, 500);
+})();
