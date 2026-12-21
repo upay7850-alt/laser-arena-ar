@@ -244,5 +244,17 @@
     document.body.appendChild(s);
   });
 </script>
+  <script>
+  document.addEventListener('click', function enableFullScreen() {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) {
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  }, { once: true });
+  </script>
 </body>
 </html>
