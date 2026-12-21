@@ -1,6 +1,220 @@
-/* weapons_v2.js - AAA High-Detail 9 Weapons, Gadgets, Gunsmith Parts, Live Pulsing Laser Tracers & FPS Hands */
+/* weapons_v2.js - AAA High-Detail 9 Weapons (Realistic Viper Photo + Auto-BG Removal), Gadgets, Gunsmith Parts, Live Pulsing Laser Tracers & FPS Hands */
 (function () {
   let svgSeq = 0;
+
+  const REAL_ASSETS = {
+    viper_side: 'viper_side.jpg',
+    viper_fps: 'viper_fps.jpg'
+  };
+
+  const ASSET_CACHE = {
+    viper_side: null,
+    viper_fps: null
+  };
+
+  const ASSET_STATUS = {
+    viper_side: 'loading',
+    viper_fps: 'loading'
+  };
+
+  function updateMountedAssets(key) {
+    const url = ASSET_CACHE[key];
+    const st = ASSET_STATUS[key];
+    const nodes = document.querySelectorAll('[data-lw-asset="' + key + '"]');
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (st === 'ready' && url) {
+        el.setAttribute('href', url);
+        el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+        el.style.opacity = '1';
+      } else if (st === 'error') {
+        el.style.display = 'none';
+      }
+    }
+    if (st === 'error') {
+      const fbs = document.querySelectorAll('[data-lw-fallback="' + key + '"]');
+      for (let i = 0; i < fbs.length; i++) {
+        fbs[i].style.display = 'inline';
+      }
+    }
+  }
+
+  function processWhiteBgAndCrop(img, removeTriggerHole) {
+    try {
+      const maxDim = 768;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+      const w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+      const h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+
+      // Check if image is already transparent PNG
+      const c0 = d[3], c1 = d[((w - 1) * 4) + 3], c2 = d[((h - 1) * w * 4) + 3], c3 = d[((w * h - 1) * 4) + 3];
+      const alreadyTransparent = (c0 < 180 || c1 < 180 || c2 < 180 || c3 < 180);
+
+      if (!alreadyTransparent) {
+        const visited = new Uint8Array(w * h);
+        const queue = new Int32Array(w * h);
+        let head = 0;
+        let tail = 0;
+
+        function isBg(p) {
+          const idx = p * 4;
+          const r = d[idx], g = d[idx + 1], b = d[idx + 2], a = d[idx + 3];
+          if (a < 25) return true;
+          const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+          const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+          const luma = (r * 299 + g * 587 + b * 114) / 1000;
+          return luma >= 224 && (maxC - minC) <= 28;
+        }
+
+        function pushSeed(p) {
+          if (!visited[p] && isBg(p)) {
+            visited[p] = 1;
+            queue[tail++] = p;
+          }
+        }
+
+        // Seed outer borders
+        for (let x = 0; x < w; x++) {
+          pushSeed(x);
+          pushSeed((h - 1) * w + x);
+        }
+        for (let y = 0; y < h; y++) {
+          pushSeed(y * w);
+          pushSeed(y * w + (w - 1));
+        }
+
+        // Seed enclosed pure-white trigger-guard pockets for viper_side
+        if (removeTriggerHole) {
+          const xStart = Math.floor(w * 0.48), xEnd = Math.floor(w * 0.65);
+          const yStart = Math.floor(h * 0.46), yEnd = Math.floor(h * 0.59);
+          for (let y = yStart; y <= yEnd; y++) {
+            for (let x = xStart; x <= xEnd; x++) {
+              const p = y * w + x;
+              if (visited[p]) continue;
+              const idx = p * 4;
+              const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+              const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+              const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+              const luma = (r * 299 + g * 587 + b * 114) / 1000;
+              if (luma >= 244 && (maxC - minC) <= 12) {
+                visited[p] = 1;
+                queue[tail++] = p;
+              }
+            }
+          }
+        }
+
+        // 4-way BFS Flood Fill
+        while (head < tail) {
+          const p = queue[head++];
+          d[p * 4 + 3] = 0;
+
+          const x = p % w;
+          const y = (p - x) / w;
+
+          if (x > 0) pushSeed(p - 1);
+          if (x < w - 1) pushSeed(p + 1);
+          if (y > 0) pushSeed(p - w);
+          if (y < h - 1) pushSeed(p + w);
+        }
+
+        // 1-pass anti-aliased edge feather & white-fringe cleanup
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const p = y * w + x;
+            const idx = p * 4;
+            if (d[idx + 3] === 0) continue;
+            if (d[(p - 1) * 4 + 3] === 0 || d[(p + 1) * 4 + 3] === 0 || d[(p - w) * 4 + 3] === 0 || d[(p + w) * 4 + 3] === 0) {
+              const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+              const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+              const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+              const luma = (r * 299 + g * 587 + b * 114) / 1000;
+              if (luma >= 182 && (maxC - minC) <= 34) {
+                const factor = Math.max(0, Math.min(1, (226 - luma) / 48));
+                d[idx + 3] = Math.round(d[idx + 3] * factor);
+                d[idx] = Math.round(r * 0.72);
+                d[idx + 1] = Math.round(g * 0.72);
+                d[idx + 2] = Math.round(b * 0.72);
+              }
+            }
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      // Auto-crop tight bounding box of visible pixels
+      let minX = w, minY = h, maxX = -1, maxY = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (d[(y * w + x) * 4 + 3] > 14) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxX <= minX || maxY <= minY) return img.src;
+
+      const pad = 2;
+      minX = Math.max(0, minX - pad);
+      minY = Math.max(0, minY - pad);
+      maxX = Math.min(w - 1, maxX + pad);
+      maxY = Math.min(h - 1, maxY + pad);
+
+      const cw = maxX - minX + 1;
+      const ch = maxY - minY + 1;
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      out.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
+      return out.toDataURL('image/png');
+    } catch (e) {
+      return img.src;
+    }
+  }
+
+  function preloadAsset(key, removeTriggerHole) {
+    const src = REAL_ASSETS[key];
+    if (!src) return;
+    const img = new Image();
+    img.onload = function () {
+      ASSET_CACHE[key] = processWhiteBgAndCrop(img, removeTriggerHole);
+      ASSET_STATUS[key] = 'ready';
+      updateMountedAssets(key);
+    };
+    img.onerror = function () {
+      ASSET_STATUS[key] = 'error';
+      updateMountedAssets(key);
+    };
+    img.src = src;
+  }
+
+  preloadAsset('viper_side', true);
+  preloadAsset('viper_fps', false);
+
+  function getFinishFilterCSS(finishId) {
+    if (finishId === 'MASTERY') return 'contrast(1.18) brightness(1.16) saturate(0.25) drop-shadow(0 0 8px rgba(56,189,248,0.65))';
+    if (finishId === 'CARBON_WEAVE') return 'contrast(1.25) brightness(0.84) saturate(1.1)';
+    if (finishId === 'ARCTIC_SHIFT') return 'brightness(1.32) contrast(1.06) saturate(0.32) hue-rotate(165deg)';
+    if (finishId === 'LAVA_CORE') return 'contrast(1.22) saturate(1.85) hue-rotate(-14deg) drop-shadow(0 0 10px rgba(249,115,22,0.75))';
+    if (finishId === 'SURVEY') return 'sepia(0.45) hue-rotate(48deg) saturate(1.35) brightness(0.95)';
+    if (finishId === 'SCOUT_CAMO') return 'sepia(0.55) hue-rotate(68deg) saturate(1.3) brightness(0.86)';
+    if (finishId === 'RECON_MATTE') return 'hue-rotate(165deg) saturate(1.35) brightness(0.92) drop-shadow(0 0 8px rgba(34,211,238,0.55))';
+    if (finishId === 'GLOWTIDE') return 'hue-rotate(135deg) saturate(1.85) brightness(1.06) drop-shadow(0 0 12px rgba(45,212,191,0.8))';
+    return 'none';
+  }
 
   const WEAPONS_DATA = [
     {
@@ -9,7 +223,7 @@
       dmg: 25, rpm: 306, mag: 17, reload: 1.78, aimMs: 150, zoom: 1.2, weight: 0.90,
       handling: 100, climb: 0.55, stability: 0.06, autoFire: false,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Tactical Hi-Capa pistol with copper barrel hood.',
-      mounts: { opticX: 186, opticY: 56, muzzleX: 282, muzzleY: 66, gripX: 230, gripY: 90, tacX: 248, tacY: 90, charmX: 132, charmY: 84 }
+      mounts: { opticX: 186, opticY: 36, muzzleX: 280, muzzleY: 57, gripX: 234, gripY: 84, tacX: 252, tacY: 82, charmX: 136, charmY: 82 }
     },
     {
       id: 'onyx', name: 'ONYX', category: 'SECONDARY', classType: 'REVOLVER', rarity: 'COMMON',
@@ -414,14 +628,10 @@
 
     return (
       '<g class="lw-live-tracer-beam">' +
-      // Glowing muzzle ring
       '<circle cx="' + startX + '" cy="' + startY + '" r="5" fill="' + tracerObj.color + '" style="filter:drop-shadow(0 0 8px ' + tracerObj.color + ');animation:lwPulseRing 0.5s infinite;"/>' +
       '<circle cx="' + startX + '" cy="' + startY + '" r="2" fill="#ffffff"/>' +
-      // Outer intense laser halo
       '<line x1="' + startX + '" y1="' + startY + '" x2="' + endX + '" y2="' + startY + '" stroke="' + tracerObj.color + '" stroke-width="6" stroke-linecap="round" opacity="0.75" style="filter:drop-shadow(0 0 14px ' + tracerObj.glow + ');"/>' +
-      // High-speed moving laser energy pulse
       '<line x1="' + startX + '" y1="' + startY + '" x2="' + endX + '" y2="' + startY + '" stroke="' + tracerObj.color + '" stroke-width="4" stroke-dasharray="24 12" stroke-linecap="round" style="animation:lwBeamPulse 0.4s linear infinite;"/>' +
-      // Pure white hot laser core
       '<line x1="' + startX + '" y1="' + startY + '" x2="' + endX + '" y2="' + startY + '" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>' +
       '</g>'
     );
@@ -445,29 +655,35 @@
     let body = '';
 
     if (w.id === 'viper') {
-      body =
+      const viperFallback =
         '<polygon points="108,88 152,88 138,162 94,162" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8" stroke-linejoin="round"/>' +
         '<polygon points="114,96 144,96 132,150 104,150" fill="#18181b" stroke="#334155" stroke-width="1"/>' +
         '<g stroke="#27272a" stroke-width="1.4"><line x1="112" y1="106" x2="140" y2="106"/><line x1="110" y1="116" x2="138" y2="116"/><line x1="108" y1="126" x2="136" y2="126"/><line x1="106" y1="136" x2="134" y2="136"/></g>' +
         '<polygon points="90,158 142,158 144,167 88,167" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>' +
-        (hasExt ? '<rect x="94" y="167" width="38" height="12" rx="2" fill="#1e293b" stroke="#64748b" stroke-width="1.2"/>' : '') +
         '<path d="M96,86 Q104,76 118,80 L114,92 Z" fill="url(#' + uid + '_steel)" stroke="#475569" stroke-width="1.2"/>' +
         '<path d="M148,90 L188,90 L182,114 L144,114" fill="none" stroke="#334155" stroke-width="4" stroke-linejoin="round"/>' +
         '<path d="M164,90 Q171,100 163,110" fill="none" stroke="#e2e8f0" stroke-width="3.2" stroke-linecap="round"/>' +
         '<path d="M97,76 Q92,62 104,60 L108,68 Z" fill="none" stroke="url(#' + uid + '_copper)" stroke-width="4" stroke-linejoin="round"/>' +
         '<polygon points="108,77 278,77 272,91 108,91" fill="url(#' + uid + '_dark)" stroke="#475569" stroke-width="1.4"/>' +
-        '<line x1="205" y1="91" x2="262" y2="91" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6,4"/>' +
         '<polygon points="108,54 276,54 282,66 280,79 106,79" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6" stroke-linejoin="round"/>' +
-        '<polygon points="110,55 275,55 272,62 110,62" fill="#e2e8f0" opacity="0.16"/>' +
         '<rect x="172" y="54" width="44" height="11" rx="1.5" fill="' + (finishId === 'FACTORY' ? 'url(#' + uid + '_copper)' : ac) + '" stroke="#1e293b" stroke-width="1"/>' +
-        '<rect x="228" y="60" width="12" height="9" rx="1" fill="' + ac + '"/>' +
-        '<rect x="244" y="60" width="9" height="9" rx="1" fill="' + ac + '"/>' +
-        '<g stroke="#0f172a" stroke-width="2.6"><line x1="120" y1="58" x2="116" y2="75"/><line x1="128" y1="58" x2="124" y2="75"/><line x1="136" y1="58" x2="132" y2="75"/><line x1="144" y1="58" x2="140" y2="75"/><line x1="258" y1="58" x2="255" y2="75"/><line x1="266" y1="58" x2="263" y2="75"/></g>' +
         '<rect x="112" y="48" width="12" height="6" fill="#0f172a" stroke="#64748b" stroke-width="1"/>' +
         '<rect x="262" y="49" width="8" height="5" fill="#0f172a" stroke="#64748b" stroke-width="1"/>' +
-        '<circle cx="266" cy="51.5" r="1.2" fill="#00e676"/>' +
-        '<circle cx="154" cy="84" r="2.6" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>' +
-        '<circle cx="122" cy="84" r="2" fill="#64748b"/>';
+        '<circle cx="266" cy="51.5" r="1.2" fill="#00e676"/>';
+
+      const ready = ASSET_STATUS.viper_side === 'ready' && ASSET_CACHE.viper_side;
+      const err = ASSET_STATUS.viper_side === 'error';
+      const imgHref = ready ? ASSET_CACHE.viper_side : REAL_ASSETS.viper_side;
+      const filterCSS = getFinishFilterCSS(finishId);
+
+      body =
+        (hasExt ? '<polygon points="104,158 138,158 143,179 109,179" fill="#1e293b" stroke="#64748b" stroke-width="1.4"/>' : '') +
+        (err
+          ? viperFallback
+          : '<g data-lw-fallback="viper_side" style="display:none;">' + viperFallback + '</g>' +
+            '<g transform="translate(284,0) scale(-1,1)">' +
+            '<image data-lw-asset="viper_side" href="' + imgHref + '" xlink:href="' + imgHref + '" x="0" y="24" width="192" height="150" preserveAspectRatio="xMidYMid meet" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + (filterCSS !== 'none' ? filterCSS : 'drop-shadow(0 6px 12px rgba(0,0,0,0.45))') + ';" />' +
+            '</g>');
     } else if (w.id === 'onyx') {
       body =
         '<path d="M104,88 C118,86 144,92 140,116 C136,136 124,158 102,164 C84,168 78,158 84,142 C92,122 96,102 104,88 Z" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8"/>' +
@@ -592,6 +808,40 @@
           : '<rect x="132" y="44" width="36" height="24" rx="4" fill="rgba(15,23,42,0.5)" stroke="#475569" stroke-width="3"/><circle cx="150" cy="56" r="2.4" fill="' + (parts.OPTIC === 'greenlight' ? '#00e676' : '#ef4444') + '"/>')
       : '<rect x="134" y="64" width="32" height="10" fill="#1e293b" stroke="#475569" stroke-width="1.5"/><rect x="145" y="62" width="10" height="8" fill="#090d16"/>';
 
+    if (w.id === 'viper') {
+      const ready = ASSET_STATUS.viper_fps === 'ready' && ASSET_CACHE.viper_fps;
+      const err = ASSET_STATUS.viper_fps === 'error';
+      const imgHref = ready ? ASSET_CACHE.viper_fps : REAL_ASSETS.viper_fps;
+      const filterCSS = getFinishFilterCSS(finishId);
+
+      const viperFpsFallback =
+        skin.defs +
+        '<polygon points="122,74 176,74 188,128 118,128" fill="' + bf + '" stroke="#475569" stroke-width="2"/>' +
+        '<polygon points="134,76 164,76 168,120 132,120" fill="url(#' + uid + '_steel)" opacity="0.5"/>' +
+        '<polygon points="142,102 158,102 162,122 138,122" fill="url(#' + uid + '_copper)" stroke="#1e293b" stroke-width="1.4"/>' +
+        opticFPS +
+        '<path d="M90,220 L84,158 C86,126 112,110 136,118 L144,162 L138,220 Z" fill="url(#' + uid + '_grip)" stroke="#3f3f46" stroke-width="2"/>' +
+        '<polygon points="98,144 126,132 132,158 102,168" fill="url(#' + uid + '_tan)" opacity="0.72"/>' +
+        '<path d="M126,220 L132,140 C138,118 168,116 184,132 L218,220 Z" fill="#18181b" stroke="#52525b" stroke-width="2.2"/>' +
+        '<polygon points="144,166 176,162 186,192 146,198" fill="url(#' + uid + '_tan)" opacity="0.65"/>';
+
+      const fpsOpticOverlay = hasOptic
+        ? opticFPS.replace(/cx="150"/g, 'cx="188"').replace(/x1="130"/g, 'x1="168"').replace(/x2="170"/g, 'x2="208"').replace(/x1="150"/g, 'x1="188"').replace(/x2="150"/g, 'x2="188"').replace(/x="132"/g, 'x="170"').replace(/y="44"/g, 'y="26"').replace(/cy="56"/g, 'cy="38"').replace(/cy="60"/g, 'cy="42"').replace(/y1="60"/g, 'y1="42"').replace(/y2="60"/g, 'y2="42"').replace(/y1="40"/g, 'y1="22"').replace(/y2="80"/g, 'y2="62"')
+        : '';
+
+      if (err) {
+        return '<svg viewBox="0 0 320 220" style="width:100%;height:auto;display:block;filter:drop-shadow(0 14px 24px rgba(0,0,0,0.85));">' + viperFpsFallback + '</svg>';
+      }
+
+      return (
+        '<svg viewBox="0 0 380 245" style="width:100%;height:auto;display:block;overflow:visible;filter:drop-shadow(0 16px 26px rgba(0,0,0,0.85));">' +
+        '<g data-lw-fallback="viper_fps" style="display:none;" transform="translate(30,15)">' + viperFpsFallback + '</g>' +
+        '<image data-lw-asset="viper_fps" href="' + imgHref + '" xlink:href="' + imgHref + '" x="72" y="10" width="350" height="238" preserveAspectRatio="xMidYMax meet" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + filterCSS + ';" />' +
+        fpsOpticOverlay +
+        '</svg>'
+      );
+    }
+
     if (w.grip === 'pistol' || w.grip === 'revolver') {
       return (
         '<svg viewBox="0 0 320 220" style="width:100%;height:auto;display:block;filter:drop-shadow(0 14px 24px rgba(0,0,0,0.85));">' +
@@ -691,7 +941,6 @@
     return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="14" y="15" width="36" height="10" rx="2" fill="#334155" stroke="#94a3b8" stroke-width="1.5"/><rect x="24" y="9" width="16" height="22" rx="2" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/></svg>';
   }
 
-  // Inject CSS animations for live pulsing laser
   (function injectLaserFXCSS() {
     if (document.getElementById('lw-laser-fx-css')) return;
     const s = document.createElement('style');
