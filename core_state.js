@@ -1,0 +1,492 @@
+/* core_state.js - Central State, Shared Inventory, Economy & Supabase-Ready Bridge */
+(function () {
+  const STORAGE_KEY = 'lwar2_master_v2';
+  const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+  const RANK_MILESTONES = [
+    { id: 'RECRUIT', name: 'RECRUIT', wins: 0, reward: 0, color: '#f97316' },
+    { id: 'SCOUT', name: 'SCOUT', wins: 5, reward: 100, color: '#06b6d4' },
+    { id: 'VANGUARD', name: 'VANGUARD', wins: 15, reward: 200, color: '#c084fc' },
+    { id: 'ACE', name: 'ACE', wins: 30, reward: 300, color: '#10b981' },
+    { id: 'PHANTOM', name: 'PHANTOM', wins: 50, reward: 500, color: '#facc15' }
+  ];
+
+  function randDigits(n) {
+    const min = Math.pow(10, n - 1);
+    const max = Math.pow(10, n) - 1;
+    return String(Math.floor(min + Math.random() * (max - min + 1)));
+  }
+
+  function safeParse(raw, fallback) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function createDefaultState() {
+    let savedName = localStorage.getItem('lw_username') || ('Guest' + randDigits(4));
+    let savedLang = localStorage.getItem('lwar2_lang') || 'hi';
+    let sound = true;
+    let haptics = true;
+    let hideFlashes = false;
+    let flickReload = true;
+    let notifications = false;
+    let bugReports = true;
+
+    const oldSettings = safeParse(localStorage.getItem('lw_pro_settings_v1'), null);
+    if (oldSettings) {
+      if (oldSettings.username) savedName = String(oldSettings.username).slice(0, 16);
+      if (oldSettings.langCode) savedLang = oldSettings.langCode;
+      if (typeof oldSettings.sound === 'boolean') sound = oldSettings.sound;
+      if (typeof oldSettings.haptics === 'boolean') haptics = oldSettings.haptics;
+      if (typeof oldSettings.hideFlashes === 'boolean') hideFlashes = oldSettings.hideFlashes;
+      if (typeof oldSettings.flickReload === 'boolean') flickReload = oldSettings.flickReload;
+      if (typeof oldSettings.notifications === 'boolean') notifications = oldSettings.notifications;
+      if (typeof oldSettings.bugReports === 'boolean') bugReports = oldSettings.bugReports;
+    }
+
+    return {
+      version: 2,
+      id: 'WAR' + randDigits(4),
+      name: savedName,
+      authProvider: 'guest',
+      email: null,
+      lang: savedLang,
+      onboarded: false,
+      ageGroup: null,
+      shareGameData: true,
+
+      // Audio & Safety Settings
+      sound: sound,
+      haptics: haptics,
+      hideFlashes: hideFlashes,
+      flickReload: flickReload,
+      notifications: notifications,
+      bugReports: bugReports,
+
+      // Economy & Career Stats
+      coins: 100, // Starting Golden C Tokens
+      wins: 0,
+      soloBestWave: 1,
+      kills: 0,
+      matchesPlayed: 0,
+      claimedRankRewards: ['RECRUIT'],
+
+      // Loadout: Only 1 Free Gun (VIPER) at start
+      unlockedWeapons: ['viper'],
+      equippedPrimary: null,
+      equippedSecondary: 'viper',
+      equippedWeapon: 'viper',
+
+      // Field Kit (Granades, Flashbang, Smoke locked until unlocked)
+      unlockedFieldKit: [],
+      equippedFieldKit: null,
+      pickupRateLevel: 1,
+
+      // Gunsmith Attachments per weapon
+      unlockedParts: {
+        viper: ['irons', 'std_muzzle', 'std_barrel', 'no_tac', 'std_mag', 'std_grip', 'std_action']
+      },
+      attachments: {
+        viper: {
+          OPTIC: 'irons',
+          MUZZLE: 'std_muzzle',
+          BARREL: 'std_barrel',
+          TACTICAL: 'no_tac',
+          MAGAZINE: 'std_mag',
+          GRIP: 'std_grip',
+          ACTION: 'std_action'
+        }
+      },
+
+      // LOOKS (Finishes, Tracers, Charms)
+      unlockedFinishes: ['FACTORY'],
+      equippedFinishes: { viper: 'FACTORY' },
+      unlockedTracers: ['NONE'],
+      equippedTracers: { viper: 'NONE' },
+      unlockedCharms: [],
+      equippedCharms: {},
+
+      // RANKS (2 Free Tag Cards + 1 Free Tag Effect)
+      unlockedCards: ['STANDARD', 'SKYLINE'],
+      equippedCard: 'STANDARD',
+      unlockedEffects: ['NONE'],
+      equippedEffect: 'NONE',
+
+      // LIGHT PASS (Season 1 - 25 Tiers)
+      pass: {
+        xp: 0,
+        isGold: false,
+        doubleXpGames: 0,
+        claimedFree: [],
+        claimedGold: []
+      },
+
+      // C+ Spin Wheel (6-Hour Cooldown)
+      lastFreeSpinAt: 0
+    };
+  }
+
+  function loadState() {
+    const def = createDefaultState();
+    const raw = safeParse(localStorage.getItem(STORAGE_KEY), null);
+    if (!raw) return def;
+
+    const merged = Object.assign({}, def, raw);
+    merged.pass = Object.assign({}, def.pass, raw.pass || {});
+    merged.attachments = Object.assign({}, def.attachments, raw.attachments || {});
+    merged.unlockedParts = Object.assign({}, def.unlockedParts, raw.unlockedParts || {});
+    merged.equippedFinishes = Object.assign({}, def.equippedFinishes, raw.equippedFinishes || {});
+    merged.equippedTracers = Object.assign({}, def.equippedTracers, raw.equippedTracers || {});
+    merged.equippedCharms = Object.assign({}, def.equippedCharms, raw.equippedCharms || {});
+
+    if (!Array.isArray(merged.unlockedWeapons) || merged.unlockedWeapons.length === 0) {
+      merged.unlockedWeapons = ['viper'];
+    }
+    if (!Array.isArray(merged.unlockedCards) || merged.unlockedCards.length === 0) {
+      merged.unlockedCards = ['STANDARD', 'SKYLINE'];
+    }
+    if (!Array.isArray(merged.unlockedEffects) || merged.unlockedEffects.length === 0) {
+      merged.unlockedEffects = ['NONE'];
+    }
+    if (!Array.isArray(merged.unlockedFinishes) || merged.unlockedFinishes.length === 0) {
+      merged.unlockedFinishes = ['FACTORY'];
+    }
+    if (!Array.isArray(merged.unlockedTracers) || merged.unlockedTracers.length === 0) {
+      merged.unlockedTracers = ['NONE'];
+    }
+    if (!Array.isArray(merged.unlockedFieldKit)) merged.unlockedFieldKit = [];
+    if (!Array.isArray(merged.claimedRankRewards)) merged.claimedRankRewards = ['RECRUIT'];
+    if (!merged.equippedWeapon || merged.unlockedWeapons.indexOf(merged.equippedWeapon) === -1) {
+      merged.equippedWeapon = merged.unlockedWeapons[0];
+    }
+
+    return merged;
+  }
+
+  const state = loadState();
+  const listeners = {};
+  let backendSyncAdapter = null;
+
+  function on(eventName, callback) {
+    if (!listeners[eventName]) listeners[eventName] = [];
+    listeners[eventName].push(callback);
+  }
+
+  function emit(eventName, data) {
+    const list = listeners[eventName] || [];
+    for (let i = 0; i < list.length; i++) {
+      try { list[i](data, state); } catch (e) {}
+    }
+  }
+
+  function syncLegacyMirrors() {
+    try {
+      localStorage.setItem('lw_username', state.name);
+      localStorage.setItem('lwar2_lang', state.lang);
+      localStorage.setItem('lw_coins', String(state.coins));
+      localStorage.setItem('lw_wins', String(state.wins));
+
+      const oldSettings = safeParse(localStorage.getItem('lw_pro_settings_v1'), {});
+      oldSettings.username = state.name;
+      oldSettings.langCode = state.lang;
+      oldSettings.sound = state.sound;
+      oldSettings.haptics = state.haptics;
+      oldSettings.hideFlashes = state.hideFlashes;
+      oldSettings.flickReload = state.flickReload;
+      oldSettings.notifications = state.notifications;
+      oldSettings.bugReports = state.bugReports;
+      localStorage.setItem('lw_pro_settings_v1', JSON.stringify(oldSettings));
+    } catch (e) {}
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      syncLegacyMirrors();
+      updateGlobalHUD();
+      emit('change', state);
+      if (backendSyncAdapter && typeof backendSyncAdapter.pushState === 'function') {
+        backendSyncAdapter.pushState(exportState());
+      }
+    } catch (e) {}
+  }
+
+  function updateGlobalHUD() {
+    const coinsEl = document.getElementById('hud-coins');
+    if (coinsEl) coinsEl.textContent = String(state.coins);
+
+    const rInfo = getRankInfo();
+    const hexEl = document.getElementById('hud-rank-hex');
+    if (hexEl) {
+      hexEl.style.borderColor = rInfo.current.color;
+      hexEl.setAttribute('data-rank', rInfo.current.id);
+      const chevrons = hexEl.querySelectorAll('.lw-hex-chev');
+      for (let i = 0; i < chevrons.length; i++) {
+        chevrons[i].style.stroke = rInfo.current.color;
+      }
+    }
+  }
+
+  function getCoins() {
+    return state.coins;
+  }
+
+  function setCoins(amount) {
+    state.coins = Math.max(0, Math.floor(Number(amount) || 0));
+    save();
+    emit('coins', state.coins);
+    return state.coins;
+  }
+
+  function addCoins(delta) {
+    return setCoins(state.coins + (Number(delta) || 0));
+  }
+
+  function spendCoins(cost) {
+    const c = Math.max(0, Math.floor(Number(cost) || 0));
+    if (state.coins < c) return false;
+    state.coins -= c;
+    save();
+    emit('coins', state.coins);
+    return true;
+  }
+
+  function getRankInfo() {
+    let current = RANK_MILESTONES[0];
+    let next = RANK_MILESTONES[1];
+    for (let i = 0; i < RANK_MILESTONES.length; i++) {
+      if (state.wins >= RANK_MILESTONES[i].wins) {
+        current = RANK_MILESTONES[i];
+        next = RANK_MILESTONES[i + 1] || null;
+      }
+    }
+    return { current: current, next: next, ladder: RANK_MILESTONES };
+  }
+
+  function checkAndGrantRankMilestones() {
+    const unlockedNow = [];
+    for (let i = 0; i < RANK_MILESTONES.length; i++) {
+      const r = RANK_MILESTONES[i];
+      if (state.wins >= r.wins && state.claimedRankRewards.indexOf(r.id) === -1) {
+        state.claimedRankRewards.push(r.id);
+        if (r.reward > 0) state.coins += r.reward;
+        unlockedNow.push(r);
+      }
+    }
+    if (unlockedNow.length > 0) save();
+    return unlockedNow;
+  }
+
+  function recordMatchResult(opts) {
+    const o = opts || {};
+    state.matchesPlayed += 1;
+    if (o.kills) state.kills += Number(o.kills) || 0;
+    if (o.wave && o.wave > state.soloBestWave) state.soloBestWave = o.wave;
+    if (o.won) state.wins += 1;
+
+    const baseXP = (o.won ? 500 : 250) + ((Number(o.kills) || 0) * 50) + ((Number(o.waveCleared) || 0) * 150);
+    const xpAdded = addPassXP(baseXP, true);
+    const newRanks = checkAndGrantRankMilestones();
+    save();
+    return { xpAdded: xpAdded, newRanks: newRanks };
+  }
+
+  function getPassTier() {
+    return Math.min(25, Math.floor(state.pass.xp / 1000) + 1);
+  }
+
+  function addPassXP(baseXP, consumeDouble) {
+    let mult = 1;
+    if (consumeDouble && state.pass.doubleXpGames > 0) {
+      mult = 2;
+      state.pass.doubleXpGames = Math.max(0, state.pass.doubleXpGames - 1);
+    }
+    const total = Math.max(0, Math.floor((Number(baseXP) || 0) * mult));
+    state.pass.xp = Math.min(24999, state.pass.xp + total);
+    save();
+    return total;
+  }
+
+  function ensureWeaponMaps(wId) {
+    if (!state.unlockedParts[wId]) {
+      state.unlockedParts[wId] = ['irons', 'std_muzzle', 'std_barrel', 'no_tac', 'std_mag', 'std_grip', 'std_action'];
+    }
+    if (!state.attachments[wId]) {
+      state.attachments[wId] = {
+        OPTIC: 'irons',
+        MUZZLE: 'std_muzzle',
+        BARREL: 'std_barrel',
+        TACTICAL: 'no_tac',
+        MAGAZINE: 'std_mag',
+        GRIP: 'std_grip',
+        ACTION: 'std_action'
+      };
+    }
+    if (!state.equippedFinishes[wId]) state.equippedFinishes[wId] = 'FACTORY';
+    if (!state.equippedTracers[wId]) state.equippedTracers[wId] = 'NONE';
+  }
+
+  function getGunFinish(wId) {
+    return state.equippedFinishes[wId] || 'FACTORY';
+  }
+
+  function getGunTracer(wId) {
+    return state.equippedTracers[wId] || 'NONE';
+  }
+
+  function getGunCharm(wId) {
+    return state.equippedCharms[wId] || null;
+  }
+
+  function getRemainingSpinMs() {
+    const elapsed = Date.now() - (state.lastFreeSpinAt || 0);
+    return Math.max(0, SPIN_COOLDOWN_MS - elapsed);
+  }
+
+  function canFreeSpin() {
+    return getRemainingSpinMs() === 0;
+  }
+
+  function markFreeSpinUsed() {
+    state.lastFreeSpinAt = Date.now();
+    save();
+  }
+
+  function pushUnique(arr, val) {
+    if (arr.indexOf(val) === -1) {
+      arr.push(val);
+      return true;
+    }
+    return false;
+  }
+
+  // Unified Reward Router: Armory, Looks, Ranks, Pass & Store stay 100% synced
+  function grantReward(item) {
+    if (!item || !item.type) return { ok: false };
+    let duplicate = false;
+    let bonusCoins = 0;
+
+    if (item.type === 'COINS') {
+      state.coins += Number(item.val) || 0;
+    } else if (item.type === 'PASS_XP') {
+      addPassXP(Number(item.val) || 0, false);
+    } else if (item.type === 'XP2X') {
+      state.pass.doubleXpGames += Number(item.val) || 1;
+    } else if (item.type === 'WEAPON') {
+      if (!pushUnique(state.unlockedWeapons, item.val)) {
+        duplicate = true;
+        bonusCoins = 40;
+        state.coins += bonusCoins;
+      } else {
+        ensureWeaponMaps(item.val);
+      }
+    } else if (item.type === 'GADGET') {
+      if (!pushUnique(state.unlockedFieldKit, item.val)) {
+        duplicate = true;
+        bonusCoins = 25;
+        state.coins += bonusCoins;
+      } else if (!state.equippedFieldKit) {
+        state.equippedFieldKit = item.val;
+      }
+    } else if (item.type === 'SKIN' || item.type === 'FINISH') {
+      if (!pushUnique(state.unlockedFinishes, item.val)) {
+        duplicate = true;
+        bonusCoins = 30;
+        state.coins += bonusCoins;
+      }
+    } else if (item.type === 'TRACER') {
+      if (!pushUnique(state.unlockedTracers, item.val)) {
+        duplicate = true;
+        bonusCoins = 25;
+        state.coins += bonusCoins;
+      }
+    } else if (item.type === 'CHARM') {
+      if (!pushUnique(state.unlockedCharms, item.val)) {
+        duplicate = true;
+        bonusCoins = 20;
+        state.coins += bonusCoins;
+      }
+    } else if (item.type === 'CARD') {
+      if (!pushUnique(state.unlockedCards, item.val)) {
+        duplicate = true;
+        bonusCoins = 30;
+        state.coins += bonusCoins;
+      }
+    } else if (item.type === 'EFFECT') {
+      if (!pushUnique(state.unlockedEffects, item.val)) {
+        duplicate = true;
+        bonusCoins = 30;
+        state.coins += bonusCoins;
+      }
+    }
+
+    save();
+    emit('reward', { item: item, duplicate: duplicate, bonusCoins: bonusCoins });
+    return { ok: true, duplicate: duplicate, bonusCoins: bonusCoins };
+  }
+
+  function exportState() {
+    return JSON.parse(JSON.stringify(state));
+  }
+
+  function importState(remoteObj) {
+    if (!remoteObj || typeof remoteObj !== 'object') return;
+    Object.assign(state, loadState(), remoteObj);
+    save();
+  }
+
+  function setBackendSync(adapter) {
+    backendSyncAdapter = adapter;
+  }
+
+  function resetAllData() {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('lw_pro_settings_v1');
+    localStorage.removeItem('lwar2_state');
+    localStorage.removeItem('lw_coins');
+    localStorage.removeItem('lw_wins');
+    location.reload();
+  }
+
+  // Expose Clean Global Namespace
+  window.LW = window.LW || {};
+  window.LW.state = state;
+  window.LW.RANK_MILESTONES = RANK_MILESTONES;
+  window.LW.SPIN_COOLDOWN_MS = SPIN_COOLDOWN_MS;
+  window.LW.save = save;
+  window.LW.on = on;
+  window.LW.emit = emit;
+  window.LW.updateHUD = updateGlobalHUD;
+  window.LW.getCoins = getCoins;
+  window.LW.setCoins = setCoins;
+  window.LW.addCoins = addCoins;
+  window.LW.spendCoins = spendCoins;
+  window.LW.getRankInfo = getRankInfo;
+  window.LW.recordMatchResult = recordMatchResult;
+  window.LW.getPassTier = getPassTier;
+  window.LW.addPassXP = addPassXP;
+  window.LW.ensureWeaponMaps = ensureWeaponMaps;
+  window.LW.getGunFinish = getGunFinish;
+  window.LW.getGunTracer = getGunTracer;
+  window.LW.getGunCharm = getGunCharm;
+  window.LW.getRemainingSpinMs = getRemainingSpinMs;
+  window.LW.canFreeSpin = canFreeSpin;
+  window.LW.markFreeSpinUsed = markFreeSpinUsed;
+  window.LW.grantReward = grantReward;
+  window.LW.exportState = exportState;
+  window.LW.importState = importState;
+  window.LW.setBackendSync = setBackendSync;
+  window.LW.resetAllData = resetAllData;
+
+  // Compatibility bridge for existing settings.js
+  window.playerState = state;
+  window.saveState = save;
+  window.toggleSoundSetting = function (val) { state.sound = !!val; save(); };
+  window.toggleFlickSetting = function (val) { state.flickReload = !!val; save(); };
+
+  syncLegacyMirrors();
+})();
