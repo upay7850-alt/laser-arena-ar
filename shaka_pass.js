@@ -275,7 +275,7 @@
       const statusBadge = claimed ? '<span style="color:#00e676;font-size:10px;font-weight:900;">✓ CLAIMED</span>' : (unlocked ? '' : '<span class="lwbp-lock">🔒</span>');
       return [
         '<div class="lwbp-card elite ' + (ready ? 'ready' : '') + '" onclick="window._lwbpClaimSingle(\'elite\',' + row.tier + ')">',
-                  statusBadge,
+                          statusBadge,
         '<div style="margin-top:8px;">' + SVG_ICONS[row.elite.icon] + '</div>',
         '<div class="lwbp-card-lbl" style="color:' + (ready ? '#00e676' : '#f8fafc') + ';">' + row.elite.name + '</div>',
         '</div>'
@@ -413,6 +413,11 @@
           '<div style="font-family:Rajdhani,sans-serif;font-size:19px;font-weight:900;font-style:italic;letter-spacing:1.4px;color:#ffffff;text-shadow:0 2px 8px rgba(0,0,0,0.95);margin-top:-4px;">SHAKA PASS</div>',
           '<div style="font-family:Rajdhani,sans-serif;font-size:13px;font-weight:800;letter-spacing:1.2px;color:#7dd3fc;">' + tierTxt + '</div>'
         ].join('');
+        el.removeAttribute('onclick');
+        el.onclick = function (e) {
+          e.stopPropagation();
+          renderBattlePass();
+        };
         break;
       }
     }
@@ -420,4 +425,3 @@
 
   setInterval(upgradeLobbyShakaIcon, 500);
 })();
-      
