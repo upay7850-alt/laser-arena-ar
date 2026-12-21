@@ -497,11 +497,33 @@
   setInterval(hookRanksBadge, 500);
       const rkPatch = document.createElement('style');
   rkPatch.textContent = [
-    '@keyframes rkPulseBar { 0%,100% { filter:brightness(1); } 50% { filter:brightness(1.45); } }',
+    '@keyframes rkLineShine { 0%,100% { filter:brightness(1); } 50% { filter:brightness(1.4); } }',
     '#lw-ranks-root .lwrk-node { position:relative !important; z-index:2 !important; }',
     '#lw-ranks-root .lwrk-hex-ring { position:relative !important; z-index:3 !important; }',
-    '#lw-ranks-root .lwrk-line { left:calc(50% + 26px) !important; width:calc(100% - 52px) !important; height:4px !important; background:linear-gradient(90deg,#f97316,#38bdf8) !important; box-shadow:0 0 12px #38bdf8 !important; z-index:1 !important; animation:rkPulseBar 1.6s infinite !important; }',
-    '#lw-ranks-root .lwrk-prev-frame { border:2px solid #38bdf8 !important; box-shadow:0 0 22px rgba(56,189,248,0.4), inset 0 0 18px rgba(15,23,42,0.85) !important; animation:rkPulseBar 2.2s infinite !important; }'
+    '#lw-ranks-root .lwrk-line { left:50% !important; width:100% !important; height:3px !important; background:rgba(148,163,184,0.32) !important; margin:0 !important; z-index:1 !important; overflow:hidden !important; }',
+    '#lw-ranks-root .lwrk-line-prog { height:100%; background:#38bdf8; box-shadow:0 0 10px #38bdf8; animation:rkLineShine 1.8s infinite; transition:width 0.5s ease; }',
+    '#lw-ranks-root .lwrk-prev-frame { border:2px solid #38bdf8 !important; box-shadow:0 0 20px rgba(56,189,248,0.35), inset 0 0 16px rgba(15,23,42,0.85) !important; animation:rkLineShine 2.2s infinite !important; }'
   ].join('\n');
   document.head.appendChild(rkPatch);
+
+  setInterval(function () {
+    const root = document.getElementById('lw-ranks-root');
+    if (!root) return;
+    const wins = parseInt(localStorage.getItem('lw_wins') || '0', 10) || 0;
+    const reqs =;
+    const lines = root.querySelectorAll('.lwrk-line');
+    lines.forEach(function (ln, idx) {
+      const startW = reqs[idx] || 0;
+      const endW = reqs[idx + 1] || 50;
+      const pct = wins >= endW ? 100 : (wins > startW ? Math.round(((wins - startW) / (endW - startW)) * 100) : 0);
+      let bar = ln.querySelector('.lwrk-line-prog');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'lwrk-line-prog';
+        ln.appendChild(bar);
+      }
+      bar.style.width = pct + '%';
+    });
+  }, 300);
 })();
+  
