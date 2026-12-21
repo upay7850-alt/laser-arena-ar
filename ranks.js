@@ -1,6 +1,6 @@
 /* ranks.js - Complete 5-Tier Rank Ladder, 8 Tag Cards & 8 Tag Effects */
 (function () {
-  const RK_KEY = 'lw_ranks_module_v2';
+  const RK_KEY = 'lw_ranks_module_v3';
   const defaultRK = {
     activeTab: 'RANK LADDER',
     equippedCard: 'STANDARD',
@@ -69,7 +69,6 @@
     { id: 'ACE', name: 'ACE', wins: 30, reward: 'L +300', color: '#10b981' },
     { id: 'PHANTOM', name: 'PHANTOM', wins: 50, reward: 'L +500', color: '#facc15' }
   ];
-
   const TAG_CARDS_LIST = [
     {
       id: 'STANDARD', name: 'STANDARD', rarity: 'COMMON', price: 0,
@@ -269,7 +268,6 @@
 
       return '<div class="lwrk-ladder-box" id="lwrk-h-scroll">' + nodesHtml + '</div>';
     }
-
     if (rk.activeTab === 'TAG CARDS') {
       const card = TAG_CARDS_LIST.find(function (c) { return c.id === rk.previewCard; }) || TAG_CARDS_LIST[0];
       const unlocked = rk.unlockedCards.indexOf(card.id) !== -1;
@@ -351,7 +349,6 @@
         '</div></div>'
       ].join('');
     }).join('');
-
     return [
       '<div class="lwrk-split">',
       '<div class="lwrk-prev-side">',
