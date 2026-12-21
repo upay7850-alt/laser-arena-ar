@@ -385,4 +385,39 @@
       renderBattlePass();
     }
   }, true);
+    /* लॉबी में SHAKA PASS बॉक्स को हटाकर 3D खुला मैस्कॉट लुक देना */
+  function upgradeLobbyShakaIcon() {
+    const lobby = document.getElementById('scr-lobby');
+    if (!lobby) return;
+    const candidates = lobby.querySelectorAll('div, button');
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (el.children.length <= 4 && el.textContent && el.textContent.toUpperCase().indexOf('SHAKA PASS') !== -1 && el.offsetHeight > 40 && el.offsetHeight < 220) {
+        if (el.dataset.lw3dUpgraded) return;
+        el.dataset.lw3dUpgraded = '1';
+        el.style.cssText = 'background:transparent !important;border:none !important;box-shadow:none !important;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;position:relative;padding:4px;transform:perspective(500px) rotateY(-8deg);transition:transform 0.2s;';
+        const tierTxt = 'TIER ' + Math.min(20, Math.floor(bp.xp / 1000) + 1);
+        const hasClaim = hasUnclaimedRewards();
+        el.innerHTML = [
+          hasClaim ? '<div style="position:absolute;top:0;right:6px;background:#ff5722;color:#fff;font-weight:900;font-size:12px;width:20px;height:20px;display:flex;align-items:center;justify-content:center;border:1px solid #fff;">!</div>' : '',
+          '<svg viewBox="0 0 120 110" width="98" height="90" style="filter:drop-shadow(0 8px 14px rgba(0,0,0,0.65));">',
+          '<polygon points="60,6 108,32 96,86 60,104 24,86 12,32" fill="#1e1b4b" stroke="#facc15" stroke-width="3"/>',
+          '<polygon points="22,12 44,34 20,52" fill="#6366f1" stroke="#c7d2fe" stroke-width="2"/>',
+          '<polygon points="98,12 76,34 100,52" fill="#6366f1" stroke="#c7d2fe" stroke-width="2"/>',
+          '<polygon points="60,26 92,48 78,86 60,96 42,86 28,48" fill="#4f46e5"/>',
+          '<polygon points="60,44 82,58 72,86 60,94 48,86 38,58" fill="#e0e7ff"/>',
+          '<polygon points="36,50 54,56 46,64" fill="#a3e635"/>',
+          '<polygon points="84,50 66,56 74,64" fill="#a3e635"/>',
+          '<polygon points="54,74 66,74 60,82" fill="#0f172a"/>',
+          '</svg>',
+          '<div style="font-family:Rajdhani,sans-serif;font-size:17px;font-weight:900;font-style:italic;letter-spacing:1.2px;color:#ffffff;text-shadow:0 2px 6px rgba(0,0,0,0.9);margin-top:-4px;">SHAKA PASS</div>',
+          '<div style="font-family:Rajdhani,sans-serif;font-size:12px;font-weight:800;letter-spacing:1px;color:#7dd3fc;">' + tierTxt + '</div>'
+        ].join('');
+        break;
+      }
+    }
+  }
+
+  setInterval(upgradeLobbyShakaIcon, 600);
+
 })();
