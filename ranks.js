@@ -495,4 +495,14 @@
 
   hookRanksBadge();
   setInterval(hookRanksBadge, 500);
+    const rkPatch = document.createElement('style');
+  rkPatch.textContent = [
+    '@keyframes rkPulseBar { 0%,100% { filter:brightness(1); } 50% { filter:brightness(1.55); } }',
+    '#lw-ranks-root .lwrk-node { position:relative !important; z-index:2 !important; }',
+    '#lw-ranks-root .lwrk-hex-ring { position:relative !important; z-index:3 !important; }',
+    '#lw-ranks-root .lwrk-line { position:absolute !important; top:70px !important; left:50% !important; width:100% !important; height:4px !important; background:linear-gradient(90deg,#f97316,#38bdf8) !important; box-shadow:0 0 12px #38bdf8 !important; margin:0 !important; z-index:1 !important; animation:rkPulseBar 1.6s infinite !important; }',
+    '#lw-ranks-root .lwrk-prev-frame { border:2px solid #38bdf8 !important; box-shadow:0 0 22px rgba(56,189,248,0.4), inset 0 0 18px rgba(15,23,42,0.85) !important; animation:rkPulseBar 2.2s infinite !important; }'
+  ].join('\n');
+  document.head.appendChild(rkPatch);
+
 })();
