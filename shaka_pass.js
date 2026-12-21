@@ -275,7 +275,7 @@
       const statusBadge = claimed ? '<span style="color:#00e676;font-size:10px;font-weight:900;">✓ CLAIMED</span>' : (unlocked ? '' : '<span class="lwbp-lock">🔒</span>');
       return [
         '<div class="lwbp-card elite ' + (ready ? 'ready' : '') + '" onclick="window._lwbpClaimSingle(\'elite\',' + row.tier + ')">',
-        statusBadge,
+                  statusBadge,
         '<div style="margin-top:8px;">' + SVG_ICONS[row.elite.icon] + '</div>',
         '<div class="lwbp-card-lbl" style="color:' + (ready ? '#00e676' : '#f8fafc') + ';">' + row.elite.name + '</div>',
         '</div>'
@@ -385,7 +385,7 @@
       renderBattlePass();
     }
   }, true);
-  /* लॉबी में SHAKA PASS को दाएँ तरफ़ (Right Side वर्टिकल सेंटर में) बड़ा सेट करना */
+
   function upgradeLobbyShakaIcon() {
     const lobby = document.getElementById('scr-lobby');
     if (!lobby) return;
@@ -419,5 +419,5 @@
   }
 
   setInterval(upgradeLobbyShakaIcon, 500);
-
 })();
+      
