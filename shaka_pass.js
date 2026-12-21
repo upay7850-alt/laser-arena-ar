@@ -374,23 +374,24 @@
     if (r) r.remove();
   };
 
-  window.openShakaPass = renderBattlePass;
+    window.openShakaPass = renderBattlePass;
 
-  function upgradeLobbyShakaIcon() {
+  function applyInstantShakaIcon() {
     const lobby = document.getElementById('scr-lobby');
     if (!lobby) return;
-    const allEls = lobby.querySelectorAll('div, button');
-    for (let i = 0; i < allEls.length; i++) {
-      const el = allEls[i];
-      if (el.children.length <= 4 && el.textContent && el.textContent.toUpperCase().indexOf('SHAKA PASS') !== -1 && el.offsetWidth < 320 && el.offsetHeight < 250) {
-        if (el.dataset.lw3dLarge) return;
-        el.dataset.lw3dLarge = '1';
-        el.style.cssText = 'position:absolute !important;right:26px !important;top:46% !important;transform:translateY(-50%) perspective(500px) rotateY(-8deg) !important;left:auto !important;bottom:auto !important;z-index:25 !important;width:145px !important;background:transparent !important;border:none !important;box-shadow:none !important;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:2px;';
+    const nodes = lobby.querySelectorAll('div, button');
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (el.dataset.lwSpReady) continue;
+      if (el.children.length <= 4 && el.textContent && el.textContent.toUpperCase().indexOf('SHAKA PASS') !== -1 && el.offsetWidth > 20 && el.offsetWidth < 340) {
+        el.dataset.lwSpReady = '1';
+        el.removeAttribute('onclick');
+        el.style.cssText = 'position:absolute !important;right:26px !important;top:46% !important;transform:translateY(-50%) perspective(500px) rotateY(-8deg) !important;left:auto !important;bottom:auto !important;z-index:40 !important;width:145px !important;background:transparent !important;border:none !important;box-shadow:none !important;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:2px;';
         const tierTxt = 'TIER ' + Math.min(20, Math.floor(bp.xp / 1000) + 1);
         const hasClaim = hasUnclaimedRewards();
         el.innerHTML = [
-          hasClaim ? '<div style="position:absolute;top:2px;right:8px;background:#ff5722;color:#fff;font-weight:900;font-size:13px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;">!</div>' : '',
-          '<svg viewBox="0 0 120 110" width="116" height="108" style="filter:drop-shadow(0 10px 18px rgba(0,0,0,0.75));">',
+          hasClaim ? '<div style="position:absolute;top:2px;right:8px;background:#ff5722;color:#fff;font-weight:900;font-size:13px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;pointer-events:none;">!</div>' : '',
+          '<svg viewBox="0 0 120 110" width="116" height="108" style="filter:drop-shadow(0 10px 18px rgba(0,0,0,0.75));pointer-events:none;">',
           '<polygon points="60,6 108,32 96,86 60,104 24,86 12,32" fill="#1e1b4b" stroke="#facc15" stroke-width="3.5"/>',
           '<polygon points="22,12 44,34 20,52" fill="#6366f1" stroke="#c7d2fe" stroke-width="2.2"/>',
           '<polygon points="98,12 76,34 100,52" fill="#6366f1" stroke="#c7d2fe" stroke-width="2.2"/>',
@@ -400,25 +401,22 @@
           '<polygon points="84,50 66,56 74,64" fill="#a3e635"/>',
           '<polygon points="54,74 66,74 60,82" fill="#0f172a"/>',
           '</svg>',
-          '<div style="font-family:Rajdhani,sans-serif;font-size:19px;font-weight:900;font-style:italic;letter-spacing:1.4px;color:#ffffff;text-shadow:0 2px 8px rgba(0,0,0,0.95);margin-top:-4px;">SHAKA PASS</div>',
-          '<div style="font-family:Rajdhani,sans-serif;font-size:13px;font-weight:800;letter-spacing:1.2px;color:#7dd3fc;">' + tierTxt + '</div>'
+          '<div style="font-family:Rajdhani,sans-serif;font-size:19px;font-weight:900;font-style:italic;letter-spacing:1.4px;color:#ffffff;text-shadow:0 2px 8px rgba(0,0,0,0.95);margin-top:-4px;pointer-events:none;">SHAKA PASS</div>',
+          '<div style="font-family:Rajdhani,sans-serif;font-size:13px;font-weight:800;letter-spacing:1.2px;color:#7dd3fc;pointer-events:none;">' + tierTxt + '</div>'
         ].join('');
-        el.removeAttribute('onclick');
-        let p = el.parentElement;
-        while (p && p.id !== 'scr-lobby') {
-          if (p.getAttribute('onclick') && p.getAttribute('onclick').indexOf('RANKS') !== -1) {
-            p.removeAttribute('onclick');
-          }
-          p = p.parentElement;
-        }
-        el.onclick = function (e) {
+
+        el.addEventListener('click', function (e) {
+          e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation();
           renderBattlePass();
-        };
+        }, true);
         break;
       }
     }
   }
 
-  setInterval(upgradeLobbyShakaIcon, 500);
+  const obs = new MutationObserver(applyInstantShakaIcon);
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  applyInstantShakaIcon();
 })();
