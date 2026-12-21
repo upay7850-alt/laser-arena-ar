@@ -1,4 +1,4 @@
-/* light_pass.js - 25-Tier Season 1 LIGHT PASS (FREE + 1,200 C GOLD), Crate Charge Opening & Moon Previews */
+/* light_pass.js - 25-Tier Season 1 LIGHT PASS (Solid Opaque Moon BG + Crate Charge Opening + Previews) */
 (function () {
   const GOLD_PRICE = 1200;
   let onCloseCallback = null;
@@ -24,7 +24,6 @@
     return '<span class="lw-c-coin ' + (sz || '') + '">C</span>';
   }
 
-  // Exact 25-Tier Reward Map (Synced with ranks_v2.js & weapons_v2.js)
   const PASS_TIERS = [
     { tier: 1,  free: { name: 'OPEN DROP',   type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: 'SURVEY',       type: 'SKIN',   val: 'SURVEY',      icon: 'SKIN_SURVEY' } },
     { tier: 2,  free: { name: '25 C',        type: 'COINS',  val: 25,            icon: 'COINS' },      gold: { name: '50 C',         type: 'COINS',  val: 50,            icon: 'COINS' } },
@@ -68,15 +67,11 @@
 
   function getItemArt(item, big) {
     const wStyle = big ? 'width:220px;max-width:90%;' : 'width:76px;';
-    if (item.type === 'SKIN') {
-      if (window.LW && window.LW.weapons) {
-        return '<div style="' + wStyle + '">' + window.LW.weapons.getWeaponSVG('rattler', { finish: item.val, charm: null }) + '</div>';
-      }
+    if (item.type === 'SKIN' && window.LW && window.LW.weapons) {
+      return '<div style="' + wStyle + '">' + window.LW.weapons.getWeaponSVG('rattler', { finish: item.val, charm: null }) + '</div>';
     }
-    if (item.type === 'WEAPON') {
-      if (window.LW && window.LW.weapons) {
-        return '<div style="' + wStyle + '">' + window.LW.weapons.getWeaponSVG(item.val, { finish: 'GLOWTIDE', charm: null }) + '</div>';
-      }
+    if (item.type === 'WEAPON' && window.LW && window.LW.weapons) {
+      return '<div style="' + wStyle + '">' + window.LW.weapons.getWeaponSVG(item.val, { finish: 'GLOWTIDE', charm: null }) + '</div>';
     }
     if (item.type === 'CARD' && window.LW && window.LW.ranks) {
       const c = window.LW.ranks.TAG_CARDS_LIST.find(function (x) { return x.id === item.val; });
@@ -96,7 +91,7 @@
     const s = document.createElement('style');
     s.id = 'lw-light-pass-css';
     s.textContent = [
-      '#lw-pass-root { position:absolute; inset:0; z-index:40; display:flex; flex-direction:column; padding:10px 18px 14px; overflow:hidden; background:radial-gradient(circle at 26% 36%, rgba(45,212,191,0.42) 0%, rgba(14,116,144,0.25) 18%, rgba(6,24,52,0.92) 48%, #020817 100%); }',
+      '#lw-pass-root { position:absolute; inset:0; z-index:48; display:flex; flex-direction:column; padding:10px 18px 14px; overflow:hidden; background:radial-gradient(circle at 24% 38%, rgba(45,212,191,0.34) 0%, rgba(14,116,144,0.18) 20%, rgba(4,16,40,0) 52%), linear-gradient(145deg, #061d3e 0%, #041229 52%, #020817 100%); background-color:#020817; }',
       '.lwp-top { display:flex; justify-content:space-between; align-items:center; flex-shrink:0; margin-bottom:10px; position:relative; z-index:2; gap:12px; }',
       '.lwp-prog-bg { width:100%; height:5px; background:rgba(255,255,255,0.18); overflow:hidden; }',
       '.lwp-prog-fill { height:100%; background:#00e676; box-shadow:0 0 8px #00e676; transition:width 0.3s; }',
@@ -107,12 +102,12 @@
       '.lwp-scroll { display:flex; flex-direction:column; justify-content:space-between; padding-bottom:4px; }',
       '.lwp-row { display:flex; gap:10px; }',
       '.lwp-card { flex:0 0 116px; height:112px; padding:8px 6px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; position:relative; border:1px solid rgba(148,163,184,0.28); cursor:pointer; }',
-      '.lwp-card.free { background:linear-gradient(180deg, rgba(16,66,94,0.9) 0%, rgba(10,36,58,0.96) 100%); }',
-      '.lwp-card.gold { background:linear-gradient(180deg, rgba(64,42,12,0.9) 0%, rgba(36,22,8,0.96) 100%); border-color:rgba(250,204,21,0.3); }',
-      '.lwp-card.ready { border:2px solid #00e676; box-shadow:0 0 12px rgba(0,230,118,0.3); }',
-      '.lwp-num { flex:0 0 116px; background:rgba(20,42,76,0.88); border-bottom:2px solid rgba(148,163,184,0.3); text-align:center; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:2px 0; color:#cbd5e1; }',
+      '.lwp-card.free { background:linear-gradient(180deg, #10425e 0%, #0a243a 100%); }',
+      '.lwp-card.gold { background:linear-gradient(180deg, #402a0c 0%, #241608 100%); border-color:rgba(250,204,21,0.34); }',
+      '.lwp-card.ready { border:2px solid #00e676; box-shadow:0 0 12px rgba(0,230,118,0.35); }',
+      '.lwp-num { flex:0 0 116px; background:rgba(20,42,76,0.95); border-bottom:2px solid rgba(148,163,184,0.32); text-align:center; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:2px 0; color:#cbd5e1; }',
       '.lwp-num.active { background:#009e49; border-bottom-color:#00e676; color:#ffffff; }',
-      '.lwp-moon-bg { position:fixed; inset:0; z-index:96000; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(circle at 28% 42%, #5eead4 0%, #0e7490 16%, #0b2248 38%, #020817 72%); padding:20px; }'
+      '.lwp-moon-bg { position:fixed; inset:0; z-index:96000; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(circle at 28% 42%, #2dd4bf 0%, #0e7490 16%, #0b2248 38%, #020817 72%); background-color:#020817; padding:20px; }'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -173,7 +168,6 @@
     const r = Math.random();
     if (crateTier === 'MEGA' || crateTier === 'GOLD') {
       if (r < 0.28) {
-        // Rare Skin or Frame!
         const pool = [
           { type: 'SKIN', val: 'LAVA_CORE', label: 'LAVA CORE SKIN', rarity: 'LEGENDARY' },
           { type: 'SKIN', val: 'CARBON_WEAVE', label: 'CARBON WEAVE', rarity: 'RARE' },
@@ -182,11 +176,10 @@
         ];
         return pool[Math.floor(Math.random() * pool.length)];
       }
-      const cAmt = 45 + Math.floor(Math.random() * 36); // 45-80 C
+      const cAmt = 45 + Math.floor(Math.random() * 36);
       return { type: 'COINS', val: cAmt, label: cAmt + ' C TOKENS', rarity: 'EPIC' };
     }
 
-    // Standard Supply/Open Drop: mostly 25-30 C, rare chance of Skin/Frame/XP!
     if (r < 0.12) {
       const rares = [
         { type: 'SKIN', val: 'ARCTIC_SHIFT', label: 'ARCTIC SHIFT SKIN', rarity: 'RARE' },
@@ -198,11 +191,10 @@
     if (r < 0.26) {
       return { type: 'PASS_XP', val: 150, label: '+150 PASS XP', rarity: 'UNCOMMON' };
     }
-    const cVal = 25 + Math.floor(Math.random() * 6); // Exact 25-30 Golden C!
+    const cVal = 25 + Math.floor(Math.random() * 6);
     return { type: 'COINS', val: cVal, label: cVal + ' C TOKENS', rarity: 'COMMON' };
   }
 
-  // Interactive "TAP TO CHARGE" Crate Opening Modal
   function openCrateScreen(crateTier, tierLabel, onDone) {
     injectCSS();
     const old = document.getElementById('lw-crate-modal');
@@ -247,18 +239,16 @@
           '</div>';
 
       if (opened) {
-        wrap.style.background = 'radial-gradient(circle at 50% 45%, rgba(14,116,144,0.45) 0%, #040d1f 70%)';
+        wrap.style.background = 'radial-gradient(circle at 50% 45%, #0e4a63 0%, #040d1f 70%)';
       }
 
       wrap.innerHTML =
         '<div style="width:100%;display:flex;justify-content:space-between;align-items:center;">' +
         '<div style="display:flex;align-items:center;gap:10px;">' +
-        '<span class="font-hud" style="font-size:14px;font-weight:800;color:#e2e8f0;">' + esc(tierLabel || crateTier) + '</span>' +
-        '</div>' +
+        '<span class="font-hud" style="font-size:14px;font-weight:800;color:#e2e8f0;">' + esc(tierLabel || crateTier) + '</span></div>' +
         '<div style="display:flex;align-items:center;gap:10px;">' +
         (opened ? '' : '<button class="lw-btn-dark" id="lw-cr-skip" style="padding:6px 16px;">' + esc(t('skip')) + '</button>') +
-        '<div class="lw-coin-pill">' + coinBadge('') + '<span class="lw-coin-val">' + getState().coins + '</span></div>' +
-        '</div></div>' +
+        '<div class="lw-coin-pill">' + coinBadge('') + '<span class="lw-coin-val">' + getState().coins + '</span></div></div></div>' +
         '<div style="display:flex;flex-direction:column;align-items:center;gap:12px;">' +
         '<div class="font-hud" style="font-size:28px;font-weight:900;color:' + curCol + ';text-shadow:0 3px 10px rgba(0,0,0,0.6);">' + esc(curRank) + '</div>' +
         '<div style="display:flex;gap:12px;">' + diamonds + '</div>' +
@@ -302,7 +292,6 @@
     drawCrate(false);
   }
 
-  // Moon-over-Ocean Preview Modal for locked rewards
   function openRewardPreview(track, row) {
     sfxUI('card');
     const item = track === 'free' ? row.free : row.gold;
@@ -332,7 +321,6 @@
     document.getElementById('lwpp-done').onclick = closePrev;
   }
 
-  // Moon-over-Ocean GOLD Pass Unlock Showcase (GLOWTIDE T24 / CARACAL T25)
   function openGoldShowcase() {
     sfxUI('forward');
     const st = getState();
