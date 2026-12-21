@@ -416,7 +416,5 @@
     }
   }
 
-  const obs = new MutationObserver(applyInstantShakaIcon);
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-  applyInstantShakaIcon();
-})();
+  setTimeout(applyInstantShakaIcon, 600);
+  })();
