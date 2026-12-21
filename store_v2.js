@@ -1,4 +1,4 @@
-/* store_v2.js - Pure Golden-C Store (Locked Guns + TRY IN AR, Gadgets, Skins, Tracers, Charms, Frames & FX) */
+/* store_v2.js - Pure Golden-C Store with Universal Preview & Confirmation Modal for ALL Items */
 (function () {
   function t(k) {
     return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k;
@@ -88,6 +88,7 @@
     if (typeof onAfter === 'function') onAfter();
   }
 
+  // 1. Weapon Preview & Confirmation Modal
   function openWeaponPreviewModal(w, onAfterBuy) {
     sfxUI('card');
     const old = document.getElementById('lw-st-prev-modal');
@@ -118,26 +119,67 @@
       '<div style="background:rgba(4,13,31,0.7);padding:6px;"><div style="color:#94a3b8;">MAG</div><div class="font-hud" style="font-size:15px;color:#38bdf8;">' + w.mag + '</div></div>' +
       '<div style="background:rgba(4,13,31,0.7);padding:6px;"><div style="color:#94a3b8;">RANGE</div><div class="font-hud" style="font-size:12px;color:#00e676;margin-top:3px;">' + esc(w.rangeLabel) + '</div></div>' +
       '</div>' +
-      '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsp-buy" style="width:100%;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
+      '<div style="display:flex;gap:10px;">' +
+      '<button class="lw-btn-dark" id="lwsp-cancel" style="flex:0.7;padding:12px;">' + esc(t('cancel')) + '</button>' +
+      '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsp-buy" style="flex:1.3;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
       coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + w.price + '</span></button>' +
-      '</div>';
+      '</div></div>';
 
     document.body.appendChild(wrap);
 
-    document.getElementById('lwsp-x').onclick = function () { sfxUI('close'); wrap.remove(); };
+    function close() { sfxUI('close'); wrap.remove(); }
+    document.getElementById('lwsp-x').onclick = close;
+    document.getElementById('lwsp-cancel').onclick = close;
     document.getElementById('lwsp-try').onclick = function () {
       sfxUI('play');
       wrap.remove();
       if (window.LW && window.LW.combat && typeof window.LW.combat.start === 'function') {
         window.LW.combat.start('TRY', { weaponId: w.id });
-      } else {
-        window.LW.ui.showAlert('AR Combat module ready soon!', 'TRY IN AR');
       }
     };
     document.getElementById('lwsp-buy').onclick = function () {
       buyItem({ type: 'WEAPON', val: w.id }, w.price, w.name, 'ARMORY', function () {
         wrap.remove();
         if (typeof onAfterBuy === 'function') onAfterBuy();
+      });
+    };
+  }
+
+  // 2. Universal Preview & Confirmation Modal for Gadgets, Skins, Tracers, Charms, Frames & FX!
+  function openItemConfirmModal(opts) {
+    sfxUI('card');
+    const old = document.getElementById('lw-st-item-modal');
+    if (old) old.remove();
+
+    const st = window.LW.state;
+    const canBuy = st.coins >= opts.price;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'lw-st-item-modal';
+    wrap.className = 'lw-modal-overlay';
+    wrap.innerHTML =
+      '<div class="lw-modal-box" style="max-width:480px;text-align:center;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+      '<span class="font-hud" style="color:#38bdf8;font-size:17px;font-weight:900;">' + esc(opts.title || 'STORE') + '</span>' +
+      '<button class="lw-btn-danger" id="lwim-x" style="padding:4px 12px;">✕</button></div>' +
+      '<div style="display:flex;align-items:center;justify-content:center;padding:14px 0;min-height:90px;">' + opts.previewHTML + '</div>' +
+      '<div class="font-hud" style="font-size:22px;font-weight:900;color:#fff;margin-bottom:6px;">' + esc(opts.name) + '</div>' +
+      '<div style="font-size:13px;color:#cbd5e1;font-weight:700;margin-bottom:18px;">' + esc(opts.desc || '') + '</div>' +
+      '<div style="display:flex;gap:10px;">' +
+      '<button class="lw-btn-dark" id="lwim-cancel" style="flex:0.8;padding:12px;">' + esc(t('cancel')) + '</button>' +
+      '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwim-buy" style="flex:1.2;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
+      coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + opts.price + '</span></button>' +
+      '</div></div>';
+
+    document.body.appendChild(wrap);
+
+    function close() { sfxUI('close'); wrap.remove(); }
+    document.getElementById('lwim-x').onclick = close;
+    document.getElementById('lwim-cancel').onclick = close;
+    document.getElementById('lwim-buy').onclick = function () {
+      buyItem(opts.rewardObj, opts.price, opts.name, opts.destName, function () {
+        wrap.remove();
+        if (typeof opts.onSuccess === 'function') opts.onSuccess();
       });
     };
   }
@@ -193,7 +235,7 @@
       );
     }).join('') + '</div>';
 
-    // 4. STORE GUN SKINS (Finishes)
+    // 4. STORE GUN SKINS
     const storeSkins = W.FINISHES_DATA.filter(function (f) { return f.price > 0; });
     const skinsHTML = '<div class="lws2-grid-3">' + storeSkins.map(function (f) {
       const owned = st.unlockedFinishes.indexOf(f.id) !== -1;
@@ -216,7 +258,7 @@
       );
     }).join('') + '</div>';
 
-    // 6. CALLING CARDS & TAG EFFECTS (Synced straight to RANKS!)
+    // 6. CALLING CARDS & TAG EFFECTS
     const storeCards = R ? R.TAG_CARDS_LIST.filter(function (c) { return c.storeVisible; }) : [];
     const cardsHTML = '<div class="lws2-grid-4">' + storeCards.map(function (c) {
       const owned = st.unlockedCards.indexOf(c.id) !== -1;
@@ -252,7 +294,7 @@
 
     function rerender() { renderInto(container); }
 
-    // Bind purchase & preview actions
+    // 1. Guns -> Gun Preview Modal
     container.querySelectorAll('[data-swep]').forEach(function (el) {
       el.onclick = function () {
         const w = W.findWeapon(this.getAttribute('data-swep'));
@@ -260,58 +302,147 @@
       };
     });
 
+    // 2. Gadgets -> Preview & Confirm Modal
     container.querySelectorAll('[data-sgad]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-sgad');
         const g = W.FIELD_KIT_DATA.find(function (x) { return x.id === id; });
         if (!g) return;
-        if (st.unlockedFieldKit.indexOf(g.id) !== -1) { sfxUI('tip'); return; }
-        buyItem({ type: 'GADGET', val: g.id }, g.price, g.name, 'ARMORY → FIELD KIT', rerender);
+        if (st.unlockedFieldKit.indexOf(g.id) !== -1) {
+          sfxUI('tip');
+          window.LW.ui.showAlert('Already owned! Go to ARMORY → FIELD KIT to equip.', g.name);
+          return;
+        }
+        openItemConfirmModal({
+          title: 'UNLOCK GADGET',
+          name: g.name,
+          desc: g.desc,
+          price: g.price,
+          previewHTML: '<div style="width:72px;">' + W.getGadgetSVG(g.id) + '</div>',
+          rewardObj: { type: 'GADGET', val: g.id },
+          destName: 'ARMORY → FIELD KIT',
+          onSuccess: rerender
+        });
       };
     });
 
+    // 3. Tracers -> Preview & Confirm Modal
     container.querySelectorAll('[data-str]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-str');
         const tr = W.TRACERS_DATA.find(function (x) { return x.id === id; });
-        if (!tr || st.unlockedTracers.indexOf(tr.id) !== -1) return;
-        buyItem({ type: 'TRACER', val: tr.id }, tr.price, tr.name + ' Laser', 'LOOKS → TRACERS', rerender);
+        if (!tr) return;
+        if (st.unlockedTracers.indexOf(tr.id) !== -1) {
+          sfxUI('tip');
+          window.LW.ui.showAlert('Already owned! Go to LOOKS → TRACERS to apply.', tr.name);
+          return;
+        }
+        openItemConfirmModal({
+          title: 'UNLOCK LASER TRACER',
+          name: tr.name + ' LASER',
+          desc: 'Fires ' + tr.name + ' colored laser beam in AR battle.',
+          price: tr.price,
+          previewHTML: '<div style="width:260px;height:6px;border-radius:3px;background:' + tr.color + ';box-shadow:0 0 16px ' + tr.glow + ';"></div>',
+          rewardObj: { type: 'TRACER', val: tr.id },
+          destName: 'LOOKS → TRACERS',
+          onSuccess: rerender
+        });
       };
     });
 
+    // 4. Skins -> Preview & Confirm Modal
     container.querySelectorAll('[data-sskin]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-sskin');
         const f = W.FINISHES_DATA.find(function (x) { return x.id === id; });
-        if (!f || st.unlockedFinishes.indexOf(f.id) !== -1) return;
-        buyItem({ type: 'SKIN', val: f.id }, f.price, f.name + ' Skin', 'LOOKS → FINISHES', rerender);
+        if (!f) return;
+        if (st.unlockedFinishes.indexOf(f.id) !== -1) {
+          sfxUI('tip');
+          window.LW.ui.showAlert('Already owned! Go to LOOKS → FINISHES to apply.', f.name);
+          return;
+        }
+        openItemConfirmModal({
+          title: 'UNLOCK GUN SKIN',
+          name: f.name + ' SKIN',
+          desc: f.desc,
+          price: f.price,
+          previewHTML: '<div style="width:260px;">' + W.getWeaponSVG('rattler', { finish: f.id, charm: null }) + '</div>',
+          rewardObj: { type: 'SKIN', val: f.id },
+          destName: 'LOOKS → FINISHES',
+          onSuccess: rerender
+        });
       };
     });
 
+    // 5. Charms -> Preview & Confirm Modal
     container.querySelectorAll('[data-scharm]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-scharm');
         const c = W.CHARMS_DATA.find(function (x) { return x.id === id; });
-        if (!c || st.unlockedCharms.indexOf(c.id) !== -1) return;
-        buyItem({ type: 'CHARM', val: c.id }, c.price, c.name + ' Charm', 'LOOKS → CHARMS', rerender);
+        if (!c) return;
+        if (st.unlockedCharms.indexOf(c.id) !== -1) {
+          sfxUI('tip');
+          window.LW.ui.showAlert('Already owned! Go to LOOKS → CHARMS to apply.', c.name);
+          return;
+        }
+        openItemConfirmModal({
+          title: 'UNLOCK CHARM',
+          name: c.name + ' CHARM',
+          desc: 'Hangs on the side of your equipped gun.',
+          price: c.price,
+          previewHTML: '<svg viewBox="-14 -2 28 26" width="64" height="60">' + W.getCharmMiniSVG(c.id) + '</svg>',
+          rewardObj: { type: 'CHARM', val: c.id },
+          destName: 'LOOKS → CHARMS',
+          onSuccess: rerender
+        });
       };
     });
 
+    // 6. Calling Cards -> Preview & Confirm Modal
     container.querySelectorAll('[data-scard]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-scard');
         const c = R && R.TAG_CARDS_LIST.find(function (x) { return x.id === id; });
-        if (!c || st.unlockedCards.indexOf(c.id) !== -1) return;
-        buyItem({ type: 'CARD', val: c.id }, c.price, c.name + ' Frame', 'RANKS → TAG CARDS', rerender);
+        if (!c) return;
+        if (st.unlockedCards.indexOf(c.id) !== -1) {
+          sfxUI('tip');
+          window.LW.ui.showAlert('Already owned! Go to RANKS → TAG CARDS to equip.', c.name);
+          return;
+        }
+        openItemConfirmModal({
+          title: 'UNLOCK TAG CARD FRAME',
+          name: c.name,
+          desc: 'Appears behind your name on battle tag banners.',
+          price: c.price,
+          previewHTML: '<div style="width:250px;height:95px;overflow:hidden;border:1px solid rgba(255,255,255,0.2);">' + c.art + '</div>',
+          rewardObj: { type: 'CARD', val: c.id },
+          destName: 'RANKS → TAG CARDS',
+          onSuccess: rerender
+        });
       };
     });
 
+    // 7. Tag Effects -> Preview & Confirm Modal
     container.querySelectorAll('[data-sfx]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-sfx');
         const e = R && R.TAG_EFFECTS_LIST.find(function (x) { return x.id === id; });
-        if (!e || st.unlockedEffects.indexOf(e.id) !== -1) return;
-        buyItem({ type: 'EFFECT', val: e.id }, e.price, e.name + ' Effect', 'RANKS → TAG EFFECTS', rerender);
+        if (!e) return;
+        if (st.unlockedEffects.indexOf(e.id) !== -1) {
+          sfxUI('tip');
+          window.LW.ui.showAlert('Already owned! Go to RANKS → TAG EFFECTS to equip.', e.name);
+          return;
+        }
+        openItemConfirmModal({
+          title: 'UNLOCK TAG EFFECT',
+          name: e.name + ' EFFECT',
+          desc: 'Animated live effect on your battle tag banner.',
+          price: e.price,
+          previewHTML: '<div style="width:250px;height:80px;position:relative;overflow:hidden;background:#07132a;display:flex;align-items:center;padding-left:12px;"><div style="width:110px;">' + W.getWeaponSVG(st.equippedWeapon) + '</div>' + e.fxOverlay + '</div>',
+          rewardObj: { type: 'EFFECT', val: e.id },
+          destName: 'RANKS → TAG EFFECTS',
+          onSuccess: rerender
+        });
       };
     });
 
