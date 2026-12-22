@@ -1,4 +1,4 @@
-/* lobby_v2.js - Home Lobby, 4-Mode Selector, Live PeerJS Squad Room & Multi-Player Voice Chat Manager */
+/* lobby_v2.js - Home Lobby, 4-Mode Selector (CLASH 3D routed to arena3d.js), Live PeerJS Squad Room & Multi-Player Voice Chat Manager */
 (function () {
   let activeTab = 'HOME';
   let expandedMode = null;
@@ -9,7 +9,7 @@
   let roomCode = '';
   let myTeam = 'ALPHA';
 
-  // Live PeerJS + Voice Chat Engine (shared seamlessly with combat_v2.js)
+  // Live PeerJS + Voice Chat Engine (shared seamlessly with combat_v2.js & arena3d.js)
   const net = {
     peer: null,
     conns: {},          // peerId -> DataConnection
@@ -79,7 +79,7 @@
         '<polygon points="96,24 128,40 120,78 96,92 72,78 64,40" fill="#6366f1" stroke="#facc15" stroke-width="3"/>' +
         '<polyline points="72,10 62,48 76,52 64,96" fill="none" stroke="#fef08a" stroke-width="3"/></svg>';
     }
-    // ONLINE AR Fighter silhouette
+    // CLASH 3D Fighter silhouette
     return '<svg viewBox="0 0 120 120" width="110" height="98">' +
       '<ellipse cx="60" cy="28" rx="14" ry="16" fill="#0f172a" stroke="#67e8f9" stroke-width="2.5"/>' +
       '<rect x="49" y="24" width="22" height="6" rx="2" fill="#22d3ee"/>' +
@@ -192,7 +192,6 @@
     net.localStream.getAudioTracks().forEach(function (tr) { tr.enabled = true; });
     sfxUI('toggle_on');
 
-    // Call all connected peers with our mic stream
     if (net.peer) {
       Object.keys(net.conns).forEach(function (pid) {
         if (!net.calls[pid]) {
@@ -216,7 +215,6 @@
       net.conns[pid] = conn;
       net.statusText = 'CONNECTED';
       conn.send({ type: 'hello', profile: getMyProfile() });
-      // Auto-dial audio if our mic is already active
       if (net.localStream && net.micOn && net.peer && !net.calls[pid]) {
         try {
           const call = net.peer.call(pid, net.localStream);
@@ -236,8 +234,13 @@
       } else if (data.type === 'team_update' && data.profile) {
         net.peersInfo[pid] = data.profile;
         notifyRoster();
-      } else if (data.type === 'start_match' && window.LW && window.LW.combat) {
-        window.LW.combat.start(data.mode || roomMode, { isHost: false });
+      } else if (data.type === 'start_match') {
+        const smMode = data.mode || roomMode;
+        if (smMode === 'ONLINE_AR' && window.LW && window.LW.arena3d) {
+          window.LW.arena3d.start({ isHost: false });
+        } else if (window.LW && window.LW.combat) {
+          window.LW.combat.start(smMode, { isHost: false });
+        }
       } else {
         for (let i = 0; i < net.onDataListeners.length; i++) {
           try { net.onDataListeners[i](pid, data); } catch (e) {}
@@ -380,6 +383,7 @@
     const rInfo = window.LW.getRankInfo();
     const isMain = activeTab === 'HOME' || activeTab === 'ARMORY' || activeTab === 'STANDINGS' || activeTab === 'STORE';
     const showBack = activeTab !== 'HOME';
+    const modeTitle = roomMode === 'ONLINE_AR' ? 'CLASH 3D' : roomMode;
 
     return (
       '<div class="lw-top-nav">' +
@@ -394,7 +398,7 @@
           '<div class="lw-nav-tab ' + (activeTab === 'STANDINGS' ? 'active' : '') + '" data-ntab="STANDINGS">' + esc(t('standings')) + '</div>' +
           '<div class="lw-nav-tab ' + (activeTab === 'STORE' ? 'active' : '') + '" data-ntab="STORE"><span class="lw-free-pill">' + esc(t('free')) + '</span>' + esc(t('store')) + '</div>' +
           '</div>'
-        : '<div class="font-hud" style="font-size:18px;font-weight:900;">' + esc(activeTab === 'MODES' ? t('choose_mode') : roomMode) + '</div>') +
+        : '<div class="font-hud" style="font-size:18px;font-weight:900;">' + esc(activeTab === 'MODES' ? t('choose_mode') : modeTitle) + '</div>') +
       '<div class="lw-top-right">' +
       '<div class="lw-coin-pill" id="lwn-coin-plus">' + coinBadge('') + '<span class="lw-coin-val" id="hud-coins">' + st.coins + '</span><span class="lw-coin-plus">+</span></div>' +
       '<button class="lw-gear-btn" id="lwn-gear">' + getGearSVG() + '</button>' +
@@ -464,7 +468,7 @@
       { id: 'SOLO', cls: 'lw-mode-solo', title: t('solo'), sub: 'AR DRONES' },
       { id: 'FFA', cls: 'lw-mode-ffa', title: t('ffa'), sub: 'NEARBY • VOICE' },
       { id: 'TEAMS', cls: 'lw-mode-teams', title: t('teams'), sub: '3v3 • VOICE' },
-      { id: 'ONLINE_AR', cls: 'lw-mode-online', title: t('online_ar'), sub: 'REMOTE AVATAR • VOICE' }
+      { id: 'ONLINE_AR', cls: 'lw-mode-online', title: 'CLASH 3D', sub: '2v2 TPP ARENA • VOICE' }
     ];
 
     const html = cards.map(function (c) {
@@ -486,7 +490,7 @@
 
     body.innerHTML =
       '<div class="lw-modes-row">' + html + '</div>' +
-      '<div style="text-align:center;font-size:11px;color:#94a3b8;font-weight:800;">VOICE CHAT ENABLED IN FREE FOR ALL, TEAMS &amp; ONLINE AR</div>';
+      '<div style="text-align:center;font-size:11px;color:#94a3b8;font-weight:800;">VOICE CHAT ENABLED IN FREE FOR ALL, TEAMS &amp; CLASH 3D</div>';
 
     body.querySelectorAll('[data-mode]').forEach(function (el) {
       el.onclick = function () {
@@ -524,7 +528,7 @@
 
   function renderSquadBody(body) {
     const W = window.LW.weapons;
-    const st = window.LW.state;
+    const isTeamMode = roomMode === 'TEAMS' || roomMode === 'ONLINE_AR';
     const peerIds = Object.keys(net.peersInfo);
     const allPlayers = [Object.assign({}, getMyProfile(), { isMe: true })];
     peerIds.forEach(function (pid) {
@@ -536,7 +540,7 @@
     for (let i = 0; i < maxSlots; i++) {
       const p = allPlayers[i];
       if (p) {
-        const isBravo = roomMode === 'TEAMS' && p.team === 'BRAVO';
+        const isBravo = isTeamMode && p.team === 'BRAVO';
         const muted = !p.isMe && !!net.mutedPeers[p.peerId];
         slotsHTML.push(
           '<div style="background:rgba(12,28,58,0.92);border:1.5px solid ' + (isBravo ? '#f43f5e' : '#38bdf8') + ';padding:8px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:4px;">' +
@@ -548,12 +552,12 @@
           '</div>' +
           '<div style="font-size:12px;font-weight:900;text-align:center;">' + esc(p.name) + '</div>' +
           '<div style="width:100%;max-height:54px;display:flex;align-items:center;justify-content:center;">' + W.getWeaponSVG(p.weapon || 'viper', { finish: p.finish || 'FACTORY' }) + '</div>' +
-          '<div style="font-size:9px;font-weight:900;color:' + (isBravo ? '#fb7185' : '#facc15') + ';">' + (p.isMe ? roomRole : 'PLAYER') + (roomMode === 'TEAMS' ? (' • ' + p.team) : '') + '</div></div>'
+          '<div style="font-size:9px;font-weight:900;color:' + (isBravo ? '#fb7185' : '#facc15') + ';">' + (p.isMe ? roomRole : 'PLAYER') + (isTeamMode ? (' • ' + p.team) : '') + '</div></div>'
         );
       } else {
         slotsHTML.push(
           '<div style="background:rgba(10,24,48,0.58);border:1px dashed rgba(148,163,184,0.3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;opacity:0.7;">' +
-          '<span style="font-size:22px;color:#38bdf8;">+</span><span style="font-size:10px;font-weight:800;">WAIT</span></div>'
+          '<span style="font-size:22px;color:#38bdf8;">+</span><span style="font-size:10px;font-weight:800;">' + (roomMode === 'ONLINE_AR' ? 'BOT / WAIT' : 'WAIT') + '</span></div>'
         );
       }
     }
@@ -564,11 +568,11 @@
       '<div style="font-size:12px;font-weight:900;color:#00e676;">• ' + esc(net.statusText) + ' • ' + allPlayers.length + '/' + maxSlots + '</div>' +
       '<div style="display:flex;gap:8px;">' +
       '<button class="' + (net.micOn ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsq-mic" style="padding:6px 12px;font-size:11px;">' + (net.micOn ? '🎙️ MIC ON' : '🔇 MIC OFF') + '</button>' +
-      (roomMode === 'TEAMS' ? '<button class="lw-btn-blue" id="lwsq-sw" style="padding:6px 12px;font-size:11px;">' + esc(t('switch_team')) + ' (' + myTeam + ')</button>' : '') +
+      (isTeamMode ? '<button class="lw-btn-blue" id="lwsq-sw" style="padding:6px 12px;font-size:11px;">' + esc(t('switch_team')) + ' (' + myTeam + ')</button>' : '') +
       '</div></div>' +
       '<div style="flex:1;display:grid;grid-template-columns:repeat(' + (maxSlots === 4 ? 4 : 6) + ',1fr);gap:8px;min-height:0;">' + slotsHTML.join('') + '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">' +
-      '<span style="font-size:11px;color:#94a3b8;font-weight:800;">' + (roomMode === 'ONLINE_AR' ? 'REMOTE VIRTUAL AVATAR • LIVE VOICE CHAT' : 'CAMERA MULTIPLAYER • LIVE VOICE CHAT') + '</span>' +
+      '<span style="font-size:11px;color:#94a3b8;font-weight:800;">' + (roomMode === 'ONLINE_AR' ? '3D CLASH SQUAD • TPP COVER • AI BOTS AUTO-FILL • VOICE CHAT' : 'CAMERA MULTIPLAYER • LIVE VOICE CHAT') + '</span>' +
       '<button class="lw-btn-green" id="lwsq-start" style="min-width:190px;padding:12px 28px;font-size:15px;">' + esc(t('ready') + ' / ' + t('start')) + '</button></div>';
 
     net.onRosterChange = function () {
@@ -598,7 +602,11 @@
     document.getElementById('lwsq-start').onclick = function () {
       sfxUI('play');
       broadcast({ type: 'start_match', mode: roomMode });
-      if (window.LW && window.LW.combat) window.LW.combat.start(roomMode, { isHost: roomRole === 'HOST' });
+      if (roomMode === 'ONLINE_AR' && window.LW && window.LW.arena3d) {
+        window.LW.arena3d.start({ isHost: roomRole === 'HOST' });
+      } else if (window.LW && window.LW.combat) {
+        window.LW.combat.start(roomMode, { isHost: roomRole === 'HOST' });
+      }
     };
   }
 
