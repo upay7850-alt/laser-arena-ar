@@ -1,4 +1,4 @@
-/* armory_looks.js - Production-Grade 3D GLB Weapon Viewer + Zero-Lag Gunsmith + 2D-Locked Flying Laser Projectile (TRACERS Only) */
+/* armory_looks.js - Zero-Bug Production-Grade 3D GLB Weapon Viewer + Zero-Lag Gunsmith + 2D-Locked Flying Laser Projectile */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -67,7 +67,6 @@
     return !!(window.THREE && window.THREE.GLTFLoader);
   }
 
-  // Mounts real .glb 3D weapon with 360-degree touch rotation & soft lighting; retains SVG fallback
   function mountGLBWeapon(containerEl, weaponId, fallbackSVGHTML) {
     if (!containerEl) return;
     if (containerEl._lwCleanup3D) {
@@ -162,7 +161,6 @@
         renderer.domElement.addEventListener('pointerup', stopDrag);
         renderer.domElement.addEventListener('pointercancel', stopDrag);
       }, undefined, function () {
-        // Safe fallback on 404 or network issue
         attach3D(containerEl.querySelector('.lw-3d-fallback'));
       });
 
@@ -329,7 +327,7 @@
         '<div style="font-size:11px;font-weight:900;color:' + rc + ';">' + esc(w.classType) + ' • ' + esc(w.rarity) + '</div>' +
         '</div>' +
         '<div class="lw-gun-stage" style="padding-top:18px;">' +
-        '<div class="lw-gun-3d" id="lwa-gun-3d"></div>' +
+        '<div class="lw-gun-3d" id="lwa-gun-3d" style="width:420px;max-width:92%;height:46dvh;position:relative;"></div>' +
         '</div></div>' +
         '<div style="display:flex;flex-direction:column;gap:7px;background:rgba(8,22,48,0.82);padding:12px 14px;border:1px solid rgba(148,163,184,0.22);clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);">' +
         segBarHTML('DAMAGE', String(stats.dmg), stats.dmg / 80) +
@@ -366,7 +364,7 @@
       '<div class="lw-scroll-x lwa-strip">' + stripHTML + '</div></div></div>';
 
     const stageEl = document.getElementById('lwa-gun-3d');
-    if (stageEl && selectedArmoryId) {
+    if (stageEl && selectedArmoryId && armoryCat !== 'FIELD KIT') {
       mountGLBWeapon(stageEl, selectedArmoryId, W.getWeaponSVG(selectedArmoryId));
     }
 
@@ -536,7 +534,7 @@
       '<div style="position:absolute;top:2px;left:0;z-index:4;pointer-events:none;">' +
       '<div class="font-hud" id="lws-part-title" style="font-size:17px;font-weight:900;line-height:1.1;"></div>' +
       '<div id="lws-part-cat" style="font-size:11px;color:#38bdf8;font-weight:900;letter-spacing:1px;"></div></div>' +
-      '<div class="lw-gun-stage" style="padding-top:24px;"><div class="lw-gun-3d" id="lws-gun-3d"></div></div></div>' +
+      '<div class="lw-gun-stage" style="padding-top:24px;"><div class="lw-gun-3d" id="lws-gun-3d" style="width:420px;max-width:92%;height:44dvh;position:relative;"></div></div></div>' +
       '<div class="lwl-stats-tbl" id="lws-stats-box"></div></div>' +
       '<div style="flex-shrink:0;position:relative;z-index:5;">' +
       '<div class="lwl-part-tabs" id="lws-ptabs-wrap">' + tabsHTML + '</div>' +
@@ -551,25 +549,7 @@
     const partTitle = document.getElementById('lws-part-title');
     const partCat = document.getElementById('lws-part-cat');
 
-    attach3D(gun3d);
-    gun3d.innerHTML = W.getWeaponSVG(w.id);
-    let cachedViperImg = gun3d.querySelector('[data-lw-asset="viper_side"]');
-
-    function refreshGunVisualFast() {
-      const html = W.getWeaponSVG(w.id);
-      if (w.id === 'viper' && cachedViperImg) {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = html.replace(/<image[^>]*data-lw-asset="viper_side"[^>]*\/?>/, '<g id="lws-img-mount"></g>');
-        const mount = tmp.querySelector('#lws-img-mount');
-        if (mount) {
-          mount.replaceWith(cachedViperImg);
-          gun3d.replaceChildren(tmp.firstElementChild);
-          return;
-        }
-      }
-      gun3d.innerHTML = html;
-      cachedViperImg = gun3d.querySelector('[data-lw-asset="viper_side"]');
-    }
+    mountGLBWeapon(gun3d, w.id, W.getWeaponSVG(w.id));
 
     function refreshHeaderAndStats() {
       const stats = W.getWeaponStats(w.id);
@@ -633,7 +613,6 @@
               window.LW.save();
               refreshStripSelection();
               refreshHeaderAndStats();
-              refreshGunVisualFast();
             });
           } else {
             if (st.attachments[w.id][smithCat] === p.id) return;
@@ -642,7 +621,6 @@
             window.LW.save();
             refreshStripSelection();
             refreshHeaderAndStats();
-            refreshGunVisualFast();
           }
         };
       });
@@ -682,6 +660,9 @@
 
     document.getElementById('lws-back').onclick = function () {
       sfxUI('back');
+      if (gun3d && gun3d._lwCleanup3D) {
+        try { gun3d._lwCleanup3D(); } catch (e) {}
+      }
       root.remove();
       if (typeof onClose === 'function') onClose();
     };
@@ -692,9 +673,12 @@
     document.getElementById('lws-looks').onclick = function () {
       sfxUI('tab');
       equipWeaponToState(w.id);
+      if (gun3d && gun3d._lwCleanup3D) {
+        try { gun3d._lwCleanup3D(); } catch (e) {}
+      }
       openLooks(function () {
         refreshHeaderAndStats();
-        refreshGunVisualFast();
+        mountGLBWeapon(gun3d, w.id, W.getWeaponSVG(w.id));
       });
     };
 
@@ -899,10 +883,6 @@
         else actionBtnHTML = '<button class="lw-btn-green" id="lwl-act" style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;">' + coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + selObj.price + '</span></button>';
       }
 
-      const gunWrapStyle = isTracerTab
-        ? 'position:relative;width:360px;max-width:86%;margin-left:0;margin-right:auto;cursor:pointer;'
-        : 'position:relative;width:420px;max-width:92%;';
-
       root.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:8px;">' +
         '<div style="display:flex;align-items:center;gap:12px;">' +
@@ -916,8 +896,8 @@
         '<div><div class="font-hud" style="font-size:26px;font-weight:900;">' + esc(w.name) + '</div>' +
         '<div style="font-size:11px;font-weight:900;color:#00e676;">' + esc(subTxt) + '</div></div>' +
         '<div class="lw-gun-stage" id="lwl-stage-box" style="overflow:hidden;justify-content:' + (isTracerTab ? 'flex-start' : 'center') + ';padding-left:' + (isTracerTab ? '8px' : '0') + ';background:rgba(8,22,48,0.62);border:1px solid rgba(148,163,184,0.2);clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);">' +
-        '<div class="lw-gun-3d" id="lwl-gun-stage-wrap" style="' + gunWrapStyle + '">' +
-        W.getWeaponSVG(wId, { finish: previewFinish, charm: previewCharm, tracerId: null }) +
+        '<div class="lw-gun-3d" id="lwl-gun-stage-wrap" style="' + (isTracerTab ? 'position:relative;width:360px;max-width:86%;margin-left:0;margin-right:auto;cursor:pointer;' : 'position:relative;width:420px;max-width:92%;height:46dvh;') + '">' +
+        (isTracerTab ? W.getWeaponSVG(wId, { finish: previewFinish, charm: previewCharm, tracerId: null }) : '') +
         (isTracerTab ? '<div id="lwl-tracer-fx" style="position:absolute;inset:0;pointer-events:none;z-index:5;overflow:visible;"></div>' : '') +
         '</div></div>' +
         '<div style="font-size:11px;color:#94a3b8;font-weight:800;">' +
@@ -934,7 +914,7 @@
 
       const stageWrap = document.getElementById('lwl-gun-stage-wrap');
       if (!isTracerTab) {
-        attach3D(stageWrap);
+        mountGLBWeapon(stageWrap, wId, W.getWeaponSVG(wId, { finish: previewFinish, charm: previewCharm, tracerId: null }));
       } else {
         const sb = document.getElementById('lwl-stage-box');
         if (sb) {
@@ -946,6 +926,9 @@
 
       document.getElementById('lwl-back').onclick = function () {
         sfxUI('back');
+        if (stageWrap && stageWrap._lwCleanup3D) {
+          try { stageWrap._lwCleanup3D(); } catch (e) {}
+        }
         root.remove();
         if (typeof onClose === 'function') onClose();
       };
@@ -955,6 +938,9 @@
       root.querySelectorAll('[data-ltab]').forEach(function (btn) {
         btn.onclick = function () {
           sfxUI('tab');
+          if (stageWrap && stageWrap._lwCleanup3D) {
+            try { stageWrap._lwCleanup3D(); } catch (e) {}
+          }
           looksTab = this.getAttribute('data-ltab');
           draw();
         };

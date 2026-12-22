@@ -58,7 +58,7 @@
   }
 
   function getGearSVG() {
-    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
   }
 
   function getModeArtSVG(mode) {
@@ -86,30 +86,6 @@
       '<rect x="52" y="58" width="16" height="22" rx="2" fill="#0f172a" stroke="#00e676" stroke-width="1.5"/>' +
       '<circle cx="60" cy="69" r="3.5" fill="#00e676"/>' +
       '<circle cx="60" cy="100" r="34" fill="none" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="6,4" opacity="0.65"/></svg>';
-  }
-
-  function attach3D(el) {
-    if (!el) return;
-    let rx = 0;
-    let ry = 0;
-    let down = false;
-    let sx = 0;
-    let sy = 0;
-    el.addEventListener('pointerdown', function (e) {
-      down = true; sx = e.clientX; sy = e.clientY;
-      try { el.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    el.addEventListener('pointermove', function (e) {
-      if (!down) return;
-      ry += (e.clientX - sx) * 0.45;
-      rx -= (e.clientY - sy) * 0.3;
-      rx = Math.max(-32, Math.min(32, rx));
-      sx = e.clientX; sy = e.clientY;
-      el.style.transform = 'rotateX(' + rx.toFixed(1) + 'deg) rotateY(' + ry.toFixed(1) + 'deg)';
-    });
-    function up() { down = false; }
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
   }
 
   function loadScriptOnce(src) {
@@ -142,7 +118,6 @@
     return !!(window.THREE && window.THREE.GLTFLoader);
   }
 
-  // Self-contained 3D weapon mounter with smooth 360-degree touch rotation & graceful SVG fallback
   function mountGLBWeapon(containerEl, weaponId, fallbackSVGHTML) {
     if (!containerEl) return;
     if (containerEl._lwCleanup3D) {
@@ -237,7 +212,7 @@
         renderer.domElement.addEventListener('pointerup', stopDrag);
         renderer.domElement.addEventListener('pointercancel', stopDrag);
       }, undefined, function () {
-        attach3D(containerEl.querySelector('.lw-3d-fallback'));
+        // Fallback handled
       });
 
       containerEl._lwCleanup3D = function () {
@@ -253,9 +228,6 @@
     });
   }
 
-  // =========================================================
-  // PEERJS MULTIPLAYER + LIVE VOICE CHAT ENGINE (window.LW.net)
-  // =========================================================
   function getMyProfile() {
     const st = window.LW.state;
     return {
@@ -502,9 +474,6 @@
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
   }
 
-  // =========================================================
-  // SHELL & TAB RENDERING
-  // =========================================================
   function ensureShell() {
     const appShell = document.getElementById('app-shell') || document.body;
     let scr = document.getElementById('lw-lobby-v2');

@@ -17,49 +17,6 @@
     return '<span class="lw-c-coin ' + (sz || '') + '">C</span>';
   }
 
-  function injectCSS() {
-    if (document.getElementById('lw-store-v2-css')) return;
-    const s = document.createElement('style');
-    s.id = 'lw-store-v2-css';
-    s.textContent = [
-      '.lws2-wrap { flex:1; min-height:0; overflow-y:auto; padding:6px 6px 26px 2px; display:flex; flex-direction:column; gap:16px; }',
-      '.lws2-sec-title { font-family:var(--lw-font-hud); font-size:13px; font-weight:900; letter-spacing:1.2px; color:#38bdf8; margin-bottom:8px; display:flex; align-items:center; gap:8px; }',
-      '.lws2-sec-title::before { content:""; width:4px; height:14px; background:#00e676; display:inline-block; }',
-      '.lws2-grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }',
-      '.lws2-grid-4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }',
-      '.lws2-grid-5 { display:grid; grid-template-columns:repeat(5,1fr); gap:9px; }',
-      '.lws2-card { background:rgba(13,31,62,0.9); border:1px solid rgba(148,163,184,0.26); padding:10px; display:flex; flex-direction:column; justify-content:space-between; gap:8px; cursor:pointer; clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); transition:border-color 0.14s, transform 0.12s; }',
-      '.lws2-card:active { transform:scale(0.97); border-color:#38bdf8; }',
-      '.lws2-price-bar { display:flex; align-items:center; justify-content:center; gap:6px; background:linear-gradient(180deg,#1d6fe8,#1249a8); color:#fff; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:6px 8px; clip-path:polygon(0 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%); }',
-      '.lws2-price-bar.owned { background:rgba(16,185,129,0.2); border:1px solid #00e676; color:#00e676; }'
-    ].join('\n');
-    document.head.appendChild(s);
-  }
-
-  function attach3D(el) {
-    if (!el) return;
-    let rx = 0;
-    let ry = 0;
-    let down = false;
-    let sx = 0;
-    let sy = 0;
-    el.addEventListener('pointerdown', function (e) {
-      down = true; sx = e.clientX; sy = e.clientY;
-      try { el.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    el.addEventListener('pointermove', function (e) {
-      if (!down) return;
-      ry += (e.clientX - sx) * 0.45;
-      rx -= (e.clientY - sy) * 0.3;
-      rx = Math.max(-32, Math.min(32, rx));
-      sx = e.clientX; sy = e.clientY;
-      el.style.transform = 'rotateX(' + rx.toFixed(1) + 'deg) rotateY(' + ry.toFixed(1) + 'deg)';
-    });
-    function up() { down = false; }
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-  }
-
   function loadScriptOnce(src) {
     return new Promise(function (resolve, reject) {
       const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
@@ -90,7 +47,6 @@
     return !!(window.THREE && window.THREE.GLTFLoader);
   }
 
-  // Smooth 3D weapon mounter for store preview modal with memory cleanup
   function mountGLBWeapon(containerEl, weaponId, fallbackSVGHTML) {
     if (!containerEl) return;
     if (containerEl._lwCleanup3D) {
@@ -185,7 +141,7 @@
         renderer.domElement.addEventListener('pointerup', stopDrag);
         renderer.domElement.addEventListener('pointercancel', stopDrag);
       }, undefined, function () {
-        attach3D(containerEl.querySelector('.lw-3d-fallback'));
+        // Fallback to SVG handled natively
       });
 
       containerEl._lwCleanup3D = function () {
@@ -199,6 +155,25 @@
         }
       };
     });
+  }
+
+  function injectCSS() {
+    if (document.getElementById('lw-store-v2-css')) return;
+    const s = document.createElement('style');
+    s.id = 'lw-store-v2-css';
+    s.textContent = [
+      '.lws2-wrap { flex:1; min-height:0; overflow-y:auto; padding:6px 6px 26px 2px; display:flex; flex-direction:column; gap:16px; }',
+      '.lws2-sec-title { font-family:var(--lw-font-hud); font-size:13px; font-weight:900; letter-spacing:1.2px; color:#38bdf8; margin-bottom:8px; display:flex; align-items:center; gap:8px; }',
+      '.lws2-sec-title::before { content:""; width:4px; height:14px; background:#00e676; display:inline-block; }',
+      '.lws2-grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }',
+      '.lws2-grid-4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }',
+      '.lws2-grid-5 { display:grid; grid-template-columns:repeat(5,1fr); gap:9px; }',
+      '.lws2-card { background:rgba(13,31,62,0.9); border:1px solid rgba(148,163,184,0.26); padding:10px; display:flex; flex-direction:column; justify-content:space-between; gap:8px; cursor:pointer; clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); transition:border-color 0.14s, transform 0.12s; }',
+      '.lws2-card:active { transform:scale(0.97); border-color:#38bdf8; }',
+      '.lws2-price-bar { display:flex; align-items:center; justify-content:center; gap:6px; background:linear-gradient(180deg,#1d6fe8,#1249a8); color:#fff; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:6px 8px; clip-path:polygon(0 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%); }',
+      '.lws2-price-bar.owned { background:rgba(16,185,129,0.2); border:1px solid #00e676; color:#00e676; }'
+    ].join('\n');
+    document.head.appendChild(s);
   }
 
   function attachElasticY(el) {
@@ -253,7 +228,6 @@
     if (typeof onAfter === 'function') onAfter();
   }
 
-  // 1. Weapon Preview & Confirmation Modal with 3D GLB Integration
   function openWeaponPreviewModal(w, onAfterBuy) {
     sfxUI('card');
     const old = document.getElementById('lw-st-prev-modal');
@@ -334,7 +308,6 @@
     };
   }
 
-  // 2. Universal Preview & Confirmation Modal for Gadgets, Skins, Tracers, Charms, Frames & FX
   function openItemConfirmModal(opts) {
     sfxUI('card');
     const old = document.getElementById('lw-st-item-modal');
@@ -379,7 +352,6 @@
     const W = window.LW.weapons;
     const R = window.LW.ranks;
 
-    // 1. ONLY LOCKED store-buyable Guns
     const lockedGuns = W.WEAPONS_DATA.filter(function (w) {
       return !w.free && !w.passOnly && st.unlockedWeapons.indexOf(w.id) === -1;
     });
@@ -400,7 +372,6 @@
         }).join('') + '</div>'
       : '<div style="background:rgba(16,185,129,0.12);border:1px solid #00e676;padding:12px;text-align:center;font-weight:800;color:#00e676;">ALL STORE GUNS UNLOCKED IN ARMORY ✓</div>';
 
-    // 2. FIELD KIT (Grenades)
     const gadgetsHTML = '<div class="lws2-grid-3">' + W.FIELD_KIT_DATA.map(function (g) {
       const owned = st.unlockedFieldKit.indexOf(g.id) !== -1;
       return (
@@ -411,7 +382,6 @@
       );
     }).join('') + '</div>';
 
-    // 3. STORE TRACERS
     const storeTracers = W.TRACERS_DATA.filter(function (tr) { return tr.price > 0; });
     const tracersHTML = '<div class="lws2-grid-4">' + storeTracers.map(function (tr) {
       const owned = st.unlockedTracers.indexOf(tr.id) !== -1;
@@ -424,7 +394,6 @@
       );
     }).join('') + '</div>';
 
-    // 4. STORE GUN SKINS
     const storeSkins = W.FINISHES_DATA.filter(function (f) { return f.price > 0; });
     const skinsHTML = '<div class="lws2-grid-3">' + storeSkins.map(function (f) {
       const owned = st.unlockedFinishes.indexOf(f.id) !== -1;
@@ -436,7 +405,6 @@
       );
     }).join('') + '</div>';
 
-    // 5. CHARMS
     const charmsHTML = '<div class="lws2-grid-4">' + W.CHARMS_DATA.map(function (c) {
       const owned = st.unlockedCharms.indexOf(c.id) !== -1;
       return (
@@ -447,7 +415,6 @@
       );
     }).join('') + '</div>';
 
-    // 6. CALLING CARDS & TAG EFFECTS
     const storeCards = R ? R.TAG_CARDS_LIST.filter(function (c) { return c.storeVisible; }) : [];
     const cardsHTML = '<div class="lws2-grid-4">' + storeCards.map(function (c) {
       const owned = st.unlockedCards.indexOf(c.id) !== -1;
@@ -483,7 +450,6 @@
 
     function rerender() { renderInto(container); }
 
-    // 1. Guns -> Gun Preview Modal
     container.querySelectorAll('[data-swep]').forEach(function (el) {
       el.onclick = function () {
         const w = W.findWeapon(this.getAttribute('data-swep'));
@@ -491,7 +457,6 @@
       };
     });
 
-    // 2. Gadgets -> Preview & Confirm Modal
     container.querySelectorAll('[data-sgad]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-sgad');
@@ -515,7 +480,6 @@
       };
     });
 
-    // 3. Tracers -> Preview & Confirm Modal
     container.querySelectorAll('[data-str]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-str');
@@ -539,7 +503,6 @@
       };
     });
 
-    // 4. Skins -> Preview & Confirm Modal
     container.querySelectorAll('[data-sskin]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-sskin');
@@ -563,7 +526,6 @@
       };
     });
 
-    // 5. Charms -> Preview & Confirm Modal
     container.querySelectorAll('[data-scharm]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-scharm');
@@ -587,7 +549,6 @@
       };
     });
 
-    // 6. Calling Cards -> Preview & Confirm Modal
     container.querySelectorAll('[data-scard]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-scard');
@@ -611,7 +572,6 @@
       };
     });
 
-    // 7. Tag Effects -> Preview & Confirm Modal
     container.querySelectorAll('[data-sfx]').forEach(function (el) {
       el.onclick = function () {
         const id = this.getAttribute('data-sfx');

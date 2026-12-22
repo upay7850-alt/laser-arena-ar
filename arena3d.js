@@ -201,14 +201,12 @@
     u.tex.needsUpdate = true;
   }
 
-  // Fallback procedural armor blocks if GLB soldier is loading/missing
   function createFallbackSoldierMesh(isBravo) {
     const THREE = window.THREE;
     const teamHex = isBravo ? 0xf43f5e : 0x38bdf8;
     const grp = new THREE.Group();
     const armorMat = new THREE.MeshStandardMaterial({ color: isBravo ? 0x2f1f26 : 0x1e293b, roughness: 0.45 });
     const suitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, emissive: teamHex, emissiveIntensity: 0.45 });
 
     const lLeg = new THREE.Group();
     lLeg.position.set(-0.17, 0.84, 0);
@@ -232,15 +230,7 @@
     head.position.set(0, 1.78, 0);
     grp.add(head);
 
-    const rArm = new THREE.Group();
-    rArm.position.set(0.36, 1.38, -0.05);
-    const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.58, 0.2), suitMat);
-    armMesh.position.set(0, -0.04, -0.26);
-    armMesh.rotation.x = Math.PI / 2;
-    rArm.add(armMesh);
-    grp.add(rArm);
-
-    return { body: grp, lLeg: lLeg, rLeg: rLeg, rArm: rArm };
+    return { body: grp, lLeg: lLeg, rLeg: rLeg };
   }
 
   function createSoldierModel(opts) {
@@ -271,7 +261,6 @@
     muzzleFlash.visible = false;
     root.add(muzzleFlash);
 
-    // Hitbox cylinder for shooting registration
     const hitbox = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.56, 2.0, 10),
       new THREE.MeshBasicMaterial({ visible: false })
@@ -286,7 +275,6 @@
       root.add(labelSprite);
     }
 
-    // Load custom .glb character model if available
     const glbFile = isBravo ? './soldier_bravo.glb' : './soldier_alpha.glb';
     const loader = new THREE.GLTFLoader();
     loader.load(glbFile, function (gltf) {
@@ -300,7 +288,6 @@
       model.position.y = 0.0;
       model.rotation.y = Math.PI;
 
-      // Hide fallback and add GLB model
       fallbackParts.body.visible = false;
       bodyGrp.add(model);
 
@@ -309,9 +296,17 @@
         const action = root.userData.mixer.clipAction(gltf.animations[0]);
         action.play();
       }
-    }, undefined, function () {
-      // Keeps procedural fallback if glb is missing
-    });
+    }, undefined, function () {});
+
+    // Also load equipped weapon 3D model attached to soldier hand if available
+    const wGlb = './' + (opts.weapon || 'viper') + '.glb';
+    loader.load(wGlb, function (gltf) {
+      const wModel = gltf.scene;
+      wModel.scale.setScalar(0.45);
+      wModel.position.set(0.28, 1.25, -0.32);
+      wModel.rotation.y = -Math.PI / 2;
+      root.add(wModel);
+    }, undefined, function () {});
 
     return {
       root: root,

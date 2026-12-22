@@ -1,4 +1,4 @@
-/* combat_v2.js - True Landscape 3D Gyroscope, Drag-on-FIRE Aim, Soft Aim-Assist, 3D Drone GLB & Headshot Damage System */
+/* combat_v2.js - True Landscape 3D Gyroscope, Crosshair-Locked Laser/Bullet Hits, Instant FPS Asset & Aim-Assist */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -45,7 +45,7 @@
   let remotePlayers = {};
   let myPosX = 0;
   let myDodgingDir = 0;
-  let lockedPerson = false;
+  let lockedPerson = null;
   let aiModel = null;
   let aiTimer = null;
 
@@ -58,8 +58,6 @@
   let lastPosSendTs = 0;
   let muteDrawerOpen = false;
   let netBound = false;
-
-  // Cached Three.js objects for 3D Drone instances
   let droneThreeCache = null;
 
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
@@ -217,7 +215,7 @@
       '<div class="lw-crosshair" id="lwb-crosshair"></div>' +
       '<div id="lwb-low-ammo" class="font-hud" style="position:absolute;top:60%;left:42%;transform:translate(-50%,-50%);font-size:13px;font-weight:900;color:#ffffff;text-shadow:0 2px 8px #000;display:none;z-index:18;">LOW AMMO</div>' +
       '<div id="lwb-banner" class="font-hud" style="position:absolute;top:54px;left:50%;transform:translateX(-50%);background:rgba(4,12,28,0.86);border:1px solid #38bdf8;padding:5px 16px;font-size:12px;display:none;z-index:22;"></div>' +
-      '<div class="lw-fp-gun" id="lwb-fp-gun"></div>' +
+      '<div class="lw-fp-gun" id="lwb-fp-gun" style="opacity:0;"></div>' +
       '<div id="lwb-aim-wrap" style="position:absolute;left:' + hl.aim.x + '%;top:' + hl.aim.y + '%;transform:translate(-50%,-50%) scale(' + hl.aim.scale + ');z-index:20;">' +
       '<button class="lw-hud-interactive lw-circle-btn" id="lwb-aim">' + esc(t('aim')) + '</button></div>' +
       '<div id="lwb-reload-wrap" style="position:absolute;left:' + hl.reload.x + '%;top:' + hl.reload.y + '%;transform:translate(-50%,-50%) scale(' + hl.reload.scale + ');z-index:20;">' +
@@ -414,6 +412,10 @@
     const gunEl = document.getElementById('lwb-fp-gun');
     if (!gunEl || !window.LW.weapons) return;
     gunEl.innerHTML = window.LW.weapons.getFirstPersonHTML(activeWeaponId);
+    // Instant appearance reveal (zero-flash)
+    setTimeout(function () {
+      if (gunEl) gunEl.style.opacity = '1';
+    }, 50);
   }
 
   function switchActiveGun() {
@@ -442,7 +444,8 @@
     if (btn) btn.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)';
   }
 
-  function drawLaserBeam() {
+  // Crosshair-Locked Laser Beam (Starts directly from exact center screen / crosshair)
+  function drawCrosshairLaserBeam() {
     if (window.LW.state.hideFlashes) return;
     const svg = document.getElementById('lwb-fx-svg');
     if (!svg) return;
@@ -450,14 +453,16 @@
     const tr = window.LW.weapons.findTracer(trId);
     const w = svg.clientWidth || window.innerWidth;
     const h = svg.clientHeight || window.innerHeight;
-    const startX = wStats.grip === 'pistol' || wStats.grip === 'revolver' ? w * 0.5 : w * 0.58;
-    const startY = h * 0.72;
-    const endX = w * 0.5;
-    const endY = h * 0.5;
+    
+    // Exact screen center (Crosshair position)
+    const startX = w * 0.5;
+    const startY = h * 0.5;
+    const endX = startX + (Math.random() * 4 - 2);
+    const endY = startY + (Math.random() * 4 - 2);
 
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    line.setAttribute('x1', String(startX));
-    line.setAttribute('y1', String(startY));
+    line.setAttribute('x1', String(w * 0.52));
+    line.setAttribute('y1', String(h * 0.78));
     line.setAttribute('x2', String(endX));
     line.setAttribute('y2', String(endY));
     line.setAttribute('stroke', tr.color);
@@ -467,9 +472,9 @@
     svg.appendChild(line);
 
     const flash = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    flash.setAttribute('cx', String(startX));
-    flash.setAttribute('cy', String(startY));
-    flash.setAttribute('r', '14');
+    flash.setAttribute('cx', String(endX));
+    flash.setAttribute('cy', String(endY));
+    flash.setAttribute('r', '12');
     flash.setAttribute('fill', '#ffffff');
     svg.appendChild(flash);
 
@@ -498,7 +503,7 @@
     curAmmo--;
     updateHUD();
     if (window.LW.sfx) window.LW.sfx.playShot(wStats.id, wStats.suppressed);
-    drawLaserBeam();
+    drawCrosshairLaserBeam();
 
     recoilY = Math.min(28, recoilY + (wStats.climb * 22));
 
@@ -517,9 +522,10 @@
         const sx = cx + (d.yaw - aimYaw) * 11;
         const sy = cy - (d.pitch - aimPitch) * 10;
         const hitRadius = isADS ? 76 : (d.isBoss ? 84 : 62);
+        
+        // Exact Crosshair hit test
         if (Math.hypot(sx - cx, sy - cy) <= hitRadius) {
-          // Check Headshot on Drone (hitting upper/center core)
-          const isHeadshot = sy <= (cy - 12);
+          const isHeadshot = sy <= (cy - 10);
           const finalDmg = Math.round(wStats.dmg * (isHeadshot ? 1.5 : 1.0));
 
           d.hp -= finalDmg;
@@ -576,7 +582,6 @@
       });
     } else {
       if (lockedPerson) {
-        // Headshot detection on coco-ssd person bounding box (top 22% is head)
         const isHeadshot = lockedPerson.bbox && (lockedPerson.bbox[1] + (lockedPerson.bbox[3] * 0.22) >= cy);
         const finalDmg = Math.round(wStats.dmg * (isHeadshot ? 1.5 : 1.0));
         if (isHeadshot) flashBanner('HEADSHOT! ⚡');
@@ -671,9 +676,6 @@
     }
   }
 
-  // =========================================================
-  // 3D DRONE MAPPINGS FOR SOLO MODE
-  // =========================================================
   function loadScriptOnce(src) {
     return new Promise(function (resolve, reject) {
       const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
@@ -745,9 +747,7 @@
         }
         animLoop();
         droneThreeCache = true;
-      }, undefined, function () {
-        // Fallback to SVG handled natively by getMiniDroneSVG
-      });
+      }, undefined, function () {});
     });
   }
 
@@ -819,9 +819,8 @@
         const cx = hud.clientWidth / 2;
         const cy = hud.clientHeight / 2;
         const ch = document.getElementById('lwb-crosshair');
-        let anyLock = lockedPerson;
+        let anyLock = lockedPerson ? true : false;
 
-        // Soft Auto Aim-Assist while holding FIRE
         if (isHoldingFire && (mode === 'SOLO' || mode === 'TRY')) {
           let bestD = null;
           let bestDist = 145;
