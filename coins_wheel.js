@@ -1,4 +1,4 @@
-/* coins_wheel.js - Dedicated C+ Panel: 5 Token/Ad Options + 7-Slice 6-Hour Spin Wheel */
+/* coins_wheel.js - Dedicated C+ Panel: 5 Token/Ad Options + 7-Slice Spin Wheel + Glowing Gift Code Redeemer */
 (function () {
   let isSpinning = false;
   let currentDeg = 0;
@@ -34,7 +34,10 @@
   }
 
   function sfxUI(k) {
-    if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k);
+    if (window.LW && window.LW.sfx) {
+      if (typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
+      window.LW.sfx.playUI(k);
+    }
   }
 
   function esc(s) {
@@ -99,7 +102,6 @@
         '</g>';
     }
 
-    // Center metallic hub + outer glowing ring
     return (
       '<svg id="lwcw-wheel-svg" viewBox="0 0 280 280" style="width:100%;height:100%;display:block;transform:rotate(' + currentDeg + 'deg);will-change:transform;">' +
       '<circle cx="140" cy="140" r="134" fill="#09152b" stroke="#38bdf8" stroke-width="3.5"/>' +
@@ -116,15 +118,23 @@
     const s = document.createElement('style');
     s.id = 'lw-coins-wheel-css';
     s.textContent = [
-      '#lw-cw-root { position:absolute; inset:0; z-index:42; display:flex; flex-direction:column; padding:12px 20px 14px; overflow:hidden; background:linear-gradient(145deg,#041028 0%,#0b2450 56%,#061329 100%); }',
-      '.lwcw-top { display:flex; justify-content:space-between; align-items:center; flex-shrink:0; margin-bottom:10px; position:relative; z-index:2; }',
-      '.lwcw-packs { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; flex-shrink:0; position:relative; z-index:2; margin-bottom:10px; }',
-      '.lwcw-pack { background:rgba(14,34,68,0.92); border:1px solid rgba(148,163,184,0.28); padding:9px 8px 8px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; gap:5px; clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%); }',
+      '#lw-cw-root { position:absolute; inset:0; z-index:42; display:flex; flex-direction:column; padding:10px 18px 12px; overflow:hidden; background:linear-gradient(145deg,#041028 0%,#0b2450 56%,#061329 100%); }',
+      '.lwcw-top { display:flex; justify-content:space-between; align-items:center; flex-shrink:0; margin-bottom:8px; position:relative; z-index:2; }',
+      '.lwcw-packs { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; flex-shrink:0; position:relative; z-index:2; margin-bottom:8px; }',
+      '.lwcw-pack { background:rgba(14,34,68,0.92); border:1px solid rgba(148,163,184,0.28); padding:7px 8px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; gap:4px; clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%); }',
       '.lwcw-pack.ad { border-color:rgba(0,230,118,0.65); background:linear-gradient(180deg,rgba(6,78,59,0.75),rgba(10,28,54,0.92)); }',
-      '.lwcw-wheel-zone { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; gap:26px; position:relative; z-index:2; }',
-      '.lwcw-wheel-wrap { position:relative; width:212px; height:212px; max-height:100%; aspect-ratio:1/1; flex-shrink:0; filter:drop-shadow(0 12px 28px rgba(0,0,0,0.68)); }',
-      '.lwcw-pointer { position:absolute; top:-8px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:11px solid transparent; border-right:11px solid transparent; border-top:20px solid #facc15; z-index:5; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.85)); }',
-      '.lwcw-info { max-width:250px; display:flex; flex-direction:column; gap:10px; background:rgba(12,28,56,0.86); border:1px solid rgba(56,189,248,0.3); padding:14px 16px; clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); }'
+      '.lwcw-wheel-zone { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; gap:20px; position:relative; z-index:2; }',
+      '.lwcw-wheel-wrap { position:relative; width:clamp(146px,38vmin,204px); height:clamp(146px,38vmin,204px); aspect-ratio:1/1; flex-shrink:0; filter:drop-shadow(0 12px 28px rgba(0,0,0,0.68)); }',
+      '.lwcw-pointer { position:absolute; top:-8px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:10px solid transparent; border-right:10px solid transparent; border-top:18px solid #facc15; z-index:5; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.85)); }',
+      '.lwcw-right-col { display:flex; flex-direction:column; gap:8px; width:318px; max-width:52%; max-height:100%; justify-content:center; }',
+      '.lwcw-info { display:flex; flex-direction:column; gap:5px; background:rgba(12,28,56,0.88); border:1px solid rgba(56,189,248,0.34); padding:10px 13px; clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); }',
+      '.lwcw-gift-card { display:flex; flex-direction:column; gap:6px; background:linear-gradient(135deg,rgba(14,36,74,0.96),rgba(19,25,62,0.94)); border:1.5px solid #38bdf8; box-shadow:0 0 18px rgba(56,189,248,0.28), inset 0 0 14px rgba(250,204,21,0.08); padding:9px 12px; border-radius:6px; }',
+      '.lwcw-gift-row { display:flex; align-items:stretch; gap:7px; }',
+      '.lwcw-gift-inp { flex:1; min-width:0; background:#041028; border:1.5px solid #22d3ee; border-radius:4px; color:#fef08a; font-family:Orbitron,Rajdhani,sans-serif; font-size:13px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; padding:7px 10px; outline:none; box-shadow:0 0 12px rgba(34,211,238,0.36), inset 0 0 8px rgba(56,189,248,0.16); user-select:text; -webkit-user-select:text; transition:border-color 0.15s, box-shadow 0.15s; }',
+      '.lwcw-gift-inp:focus { border-color:#facc15; box-shadow:0 0 16px rgba(250,204,21,0.55), inset 0 0 10px rgba(250,204,21,0.2); }',
+      '.lwcw-gift-inp::placeholder { color:rgba(148,163,184,0.72); font-size:11px; letter-spacing:0.8px; }',
+      '.lwcw-gift-btn { flex-shrink:0; border:1.5px solid #fde047; border-radius:4px; background:linear-gradient(135deg,#f59e0b 0%,#ec4899 52%,#8b5cf6 100%); color:#ffffff; font-family:Orbitron,Rajdhani,sans-serif; font-style:italic; font-size:11px; font-weight:900; letter-spacing:0.9px; padding:0 13px; cursor:pointer; text-shadow:0 1px 3px rgba(0,0,0,0.65); box-shadow:0 0 14px rgba(236,72,153,0.45); transition:transform 0.1s, filter 0.1s; }',
+      '.lwcw-gift-btn:active { transform:scale(0.94); filter:brightness(1.12); }'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -168,6 +178,14 @@
     nextTick();
   }
 
+  function syncCoinCounters() {
+    const curCoins = String(window.LW.getCoins());
+    const balEl = document.getElementById('lwcw-bal');
+    if (balEl) balEl.textContent = curCoins;
+    const hudEl = document.getElementById('hud-coins');
+    if (hudEl) hudEl.textContent = curCoins;
+  }
+
   function doSpin() {
     if (isSpinning || !window.LW.canFreeSpin()) {
       sfxUI('locked');
@@ -181,7 +199,6 @@
     const winIdx = pickWeightedSliceIndex();
     const winSlice = WHEEL_SLICES[winIdx];
 
-    // Exact center angle so top pointer (0 deg / 12 o'clock) lands inside winIdx
     const sliceCenter = winIdx * SLICE_DEG + SLICE_DEG / 2;
     const desiredMod = (360 - sliceCenter + 360) % 360;
     const jitter = (Math.random() - 0.5) * (SLICE_DEG * 0.42);
@@ -193,7 +210,6 @@
     const svgEl = document.getElementById('lwcw-wheel-svg');
     if (svgEl) {
       svgEl.style.transition = 'transform 4.1s cubic-bezier(0.12, 0.85, 0.14, 1)';
-      // Force reflow before updating transform
       void svgEl.getBoundingClientRect();
       svgEl.style.transform = 'rotate(' + targetDeg.toFixed(2) + 'deg)';
     }
@@ -207,9 +223,7 @@
       sfxUI('wheel_win');
 
       const res = window.LW.grantReward({ type: winSlice.type, val: winSlice.val });
-      const balEl = document.getElementById('lwcw-bal');
-      if (balEl) balEl.textContent = String(window.LW.getCoins());
-
+      syncCoinCounters();
       updateSpinTimerUI();
 
       let msg = '';
@@ -228,6 +242,39 @@
     }, 4200);
   }
 
+  function handleRedeemGift() {
+    const inp = document.getElementById('lwcw-gift-inp');
+    const msgEl = document.getElementById('lwcw-gift-msg');
+    if (!inp) return;
+
+    if (!window.LW || !window.LW.giftCodes || typeof window.LW.giftCodes.redeem !== 'function') {
+      sfxUI('locked');
+      if (msgEl) {
+        msgEl.style.color = '#f87171';
+        msgEl.textContent = 'Gift Code module load nahi hua!';
+      }
+      return;
+    }
+
+    const res = window.LW.giftCodes.redeem(inp.value);
+    if (res.ok) {
+      sfxUI('wheel_win');
+      inp.value = '';
+      syncCoinCounters();
+      if (msgEl) {
+        msgEl.style.color = '#00e676';
+        msgEl.textContent = '✓ ' + res.msg;
+      }
+      window.LW.ui.showAlert(res.msg, res.title || 'GIFT CLAIMED!');
+    } else {
+      sfxUI('locked');
+      if (msgEl) {
+        msgEl.style.color = '#f87171';
+        msgEl.textContent = '✕ ' + res.msg;
+      }
+    }
+  }
+
   function render() {
     injectCSS();
     const shell = document.getElementById('app-shell') || document.body;
@@ -244,9 +291,9 @@
         '<div class="lwcw-pack ' + (pk.isAd ? 'ad' : '') + '">' +
         '<div style="font-size:9px;font-weight:900;letter-spacing:0.8px;color:' + (pk.isAd ? '#00e676' : '#38bdf8') + ';">' + esc(pk.tag) + '</div>' +
         '<div style="display:flex;align-items:center;gap:5px;">' + coinBadge('sm') +
-        '<span class="font-hud" style="font-size:17px;font-weight:900;color:#fef08a;">' + esc(pk.amount) + '</span></div>' +
+        '<span class="font-hud" style="font-size:16px;font-weight:900;color:#fef08a;">' + esc(pk.amount) + '</span></div>' +
         '<div style="font-size:9px;color:#cbd5e1;font-weight:700;">' + esc(pk.sub) + '</div>' +
-        '<button class="' + (pk.isAd ? 'lw-btn-green' : 'lw-btn-blue') + '" data-pk="' + pk.id + '" style="width:100%;padding:6px 4px;font-size:11px;">' + esc(pk.btn) + '</button>' +
+        '<button class="' + (pk.isAd ? 'lw-btn-green' : 'lw-btn-blue') + '" data-pk="' + pk.id + '" style="width:100%;padding:5px 4px;font-size:10.5px;">' + esc(pk.btn) + '</button>' +
         '</div>'
       );
     }).join('');
@@ -256,7 +303,7 @@
       '<div class="lwcw-top">' +
       '<div style="display:flex;align-items:center;gap:12px;">' +
       '<button class="lw-back-btn" id="lwcw-back">&lt;</button>' +
-      '<div class="font-hud" style="font-size:20px;font-weight:900;">GET <span style="color:#facc15;">C</span> TOKENS</div>' +
+      '<div class="font-hud" style="font-size:19px;font-weight:900;">GET <span style="color:#facc15;">C</span> TOKENS</div>' +
       '</div>' +
       '<div class="lw-coin-pill">' + coinBadge('') + '<span class="lw-coin-val" id="lwcw-bal">' + st.coins + '</span></div>' +
       '</div>' +
@@ -266,17 +313,49 @@
       '<div class="lwcw-pointer"></div>' +
       buildWheelSVG() +
       '</div>' +
+      '<div class="lwcw-right-col">' +
       '<div class="lwcw-info">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-      '<span class="font-hud" style="font-size:15px;font-weight:900;">SPIN WHEEL</span>' +
+      '<span class="font-hud" style="font-size:14px;font-weight:900;">SPIN WHEEL</span>' +
       '<span style="background:#00a84f;color:#031f10;font-size:9px;font-weight:900;padding:1px 7px;">7 SLOTS</span></div>' +
-      '<div id="lwcw-spin-status" style="font-size:12px;font-weight:900;letter-spacing:0.8px;"></div>' +
-      '<div style="font-size:12px;color:#cbd5e1;font-weight:600;line-height:1.35;">Mostly 10 / 15 / 20 Golden C tokens. Rare chance: 2 Guns & 2 Gun Skins!</div>' +
-      '<button class="lw-btn-green" id="lwcw-spin-btn" style="width:100%;padding:11px;font-size:13px;">' + esc(t('spin_free')) + '</button>' +
+      '<div id="lwcw-spin-status" style="font-size:11px;font-weight:900;letter-spacing:0.8px;"></div>' +
+      '<div style="font-size:11px;color:#cbd5e1;font-weight:600;line-height:1.25;">10 / 15 / 20 C tokens. Rare: 2 Guns &amp; 2 Gun Skins!</div>' +
+      '<button class="lw-btn-green" id="lwcw-spin-btn" style="width:100%;padding:8px;font-size:12px;">' + esc(t('spin_free')) + '</button>' +
+      '</div>' +
+      '<div class="lwcw-gift-card" data-no-fs="1">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '<span class="font-hud" style="font-size:12px;font-weight:900;color:#fde047;">🎁 GIFT CODE</span>' +
+      '<span style="font-size:9px;font-weight:900;color:#67e8f9;letter-spacing:0.7px;">REDEEM REWARD</span></div>' +
+      '<div class="lwcw-gift-row">' +
+      '<input id="lwcw-gift-inp" class="lwcw-gift-inp" data-no-fs="1" maxlength="24" placeholder="ENTER GIFT CODE" autocomplete="off" spellcheck="false" />' +
+      '<button id="lwcw-gift-btn" class="lwcw-gift-btn" data-no-fs="1">CLAIM</button>' +
+      '</div>' +
+      '<div id="lwcw-gift-msg" style="font-size:10.5px;font-weight:800;min-height:13px;color:#94a3b8;">कोड डालकर CLAIM दबाएँ — सीधे C/स्किन/गन पाएं!</div>' +
+      '</div>' +
       '</div></div>';
 
     document.getElementById('lwcw-back').onclick = close;
     document.getElementById('lwcw-spin-btn').onclick = doSpin;
+
+    const giftInp = document.getElementById('lwcw-gift-inp');
+    const giftBtn = document.getElementById('lwcw-gift-btn');
+    if (giftBtn) giftBtn.onclick = handleRedeemGift;
+    if (giftInp) {
+      giftInp.addEventListener('focus', function () {
+        // Keep landscape orientation locked if OS allows it so keyboard stays horizontal
+        try {
+          if (document.fullscreenElement && screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(function () {});
+          }
+        } catch (e) {}
+      });
+      giftInp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleRedeemGift();
+        }
+      });
+    }
 
     const pkBtns = root.querySelectorAll('[data-pk]');
     for (let i = 0; i < pkBtns.length; i++) {

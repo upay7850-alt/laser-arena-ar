@@ -1,9 +1,11 @@
-/* lobby_v2.js - Laser Arena AR v3.4 (FRIENDS Tab w/ Profile & UID, Split ALPHA/BRAVO Lobby, AI Bots Toggle, WhatsApp Invite & Safe PeerJS Retry) */
+/* lobby_v2.js - Laser Arena AR v3.6 (Verified Room Code Join, Host-Only Start, Full Mesh Peers & Two-Way Voice Chat Fix) */
 (function () {
   let activeTab = 'HOME';
   let expandedMode = null;
   let activeHomeViewer = null;
   let peerWaitTimer = null;
+  let joinTimeoutTimer = null;
+  let autoplayUnlockBound = false;
 
   // Room & Multiplayer State
   let roomMode = 'TEAMS';
@@ -12,12 +14,22 @@
   let myTeam = 'ALPHA';
   let aiBotsEnabled = false; // Default OFF — only fills empty slots when Host turns ON!
 
-  // Live PeerJS + Voice Chat Engine
+  const ICE_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' }
+    ]
+  };
+
+  // Live PeerJS + Separate In/Out Voice Chat Engine
   const net = {
     peer: null,
     conns: {},
     peersInfo: {},
-    calls: {},
+    calls: {},     // Legacy alias
+    inCalls: {},   // Incoming audio calls (recv)
+    outCalls: {},  // Outgoing audio calls (send localStream)
     localStream: null,
     micOn: false,
     mutedPeers: {},
@@ -141,6 +153,7 @@
       name: st.name,
       role: roomRole,
       team: myTeam,
+      micOn: !!net.micOn,
       weapon: st.equippedWeapon,
       finish: window.LW.getGunFinish(st.equippedWeapon),
       card: st.equippedCard,
@@ -161,19 +174,59 @@
     if (typeof net.onRosterChange === 'function') net.onRosterChange();
   }
 
+  function resumeAllAudioEls() {
+    Object.keys(net.audioEls).forEach(function (pid) {
+      const el = net.audioEls[pid];
+      if (el && el.srcObject && el.paused) {
+        el.play().catch(function () {});
+      }
+    });
+  }
+
+  function ensureAutoplayUnlock() {
+    if (autoplayUnlockBound) return;
+    autoplayUnlockBound = true;
+    document.addEventListener('pointerdown', resumeAllAudioEls, { passive: true });
+  }
+
   function attachAudioStream(peerId, stream) {
+    if (!stream) return;
+    ensureAutoplayUnlock();
     let el = net.audioEls[peerId];
     if (!el) {
       el = document.createElement('audio');
       el.autoplay = true;
       el.playsInline = true;
+      el.volume = 1.0;
       el.style.display = 'none';
       document.body.appendChild(el);
       net.audioEls[peerId] = el;
     }
-    el.srcObject = stream;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
     el.muted = !!net.mutedPeers[peerId];
     el.play().catch(function () {});
+  }
+
+  // Always opens a fresh outgoing audio call for peerId if localStream is ready and not already sent
+  function ensureOutgoingCall(pid) {
+    if (!net.micOn || !net.localStream || !net.peer || !pid) return;
+    if (net.outCalls[pid] && net.outCalls[pid].open) return;
+    try {
+      const call = net.peer.call(pid, net.localStream, { metadata: { sender: net.peer.id } });
+      if (call) {
+        net.outCalls[pid] = call;
+        net.calls[pid] = call;
+        call.on('stream', function (rs) { attachAudioStream(pid, rs); });
+        call.on('close', function () {
+          if (net.outCalls[pid] === call) delete net.outCalls[pid];
+        });
+        call.on('error', function () {
+          if (net.outCalls[pid] === call) delete net.outCalls[pid];
+        });
+      }
+    } catch (e) {}
   }
 
   function setPeerMuted(peerId, muted) {
@@ -192,9 +245,11 @@
       net.micOn = false;
       net.localStream.getAudioTracks().forEach(function (tr) { tr.enabled = false; });
       sfxUI('toggle_off');
+      broadcast({ type: 'mic_state', micOn: false });
       notifyRoster();
       return false;
     }
+
     if (!net.localStream) {
       window.LW._inPermissionPrompt = true;
       try {
@@ -207,29 +262,27 @@
         });
       } catch (e) {
         sfxUI('locked');
-        window.LW.ui.showAlert('Microphone permission denied. Voice chat requires mic access.', 'VOICE CHAT');
+        window.LW.ui.showAlert('माइक्रोफोन की अनुमति नहीं मिली! वॉइस चैट के लिए Mic Allow करें।', 'VOICE CHAT');
         return false;
       } finally {
         setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
       }
     }
+
     net.micOn = true;
     net.localStream.getAudioTracks().forEach(function (tr) { tr.enabled = true; });
     sfxUI('toggle_on');
 
+    // Send outgoing audio call to ALL connected peers regardless of whether they called us earlier!
     if (net.peer) {
       Object.keys(net.conns).forEach(function (pid) {
-        if (!net.calls[pid]) {
-          try {
-            const call = net.peer.call(pid, net.localStream);
-            if (call) {
-              net.calls[pid] = call;
-              call.on('stream', function (rs) { attachAudioStream(pid, rs); });
-            }
-          } catch (e) {}
+        if (net.conns[pid] && net.conns[pid].open) {
+          ensureOutgoingCall(pid);
         }
       });
     }
+    broadcast({ type: 'mic_state', micOn: true });
+    resumeAllAudioEls();
     notifyRoster();
     return true;
   }
@@ -245,31 +298,108 @@
     }
   }
 
-  function wireDataConn(conn) {
+  function getRoomMaxSlots(mode) {
+    if (mode === 'TEAMS') return 6;
+    return 4; // FFA & ONLINE_AR (Clash 3D 2v2)
+  }
+
+  function pickBalancedJoinTeam(existingPeersInfo, mode) {
+    if (mode !== 'TEAMS' && mode !== 'ONLINE_AR') return 'ALPHA';
+    const cap = mode === 'ONLINE_AR' ? 2 : 3;
+    let a = myTeam === 'ALPHA' ? 0 : 0;
+    let b = 0;
+    // Host is always counted in existingPeersInfo on joiner side
+    Object.keys(existingPeersInfo).forEach(function (k) {
+      if (existingPeersInfo[k] && existingPeersInfo[k].team === 'BRAVO') b++;
+      else a++;
+    });
+    if (b < cap && b <= a) return 'BRAVO';
+    if (a < cap) return 'ALPHA';
+    return 'BRAVO';
+  }
+
+  function wireDataConn(conn, joinHooks) {
     const pid = conn.peer;
+
     conn.on('open', function () {
+      const existingPeers = Object.keys(net.conns);
       net.conns[pid] = conn;
       net.statusText = 'CONNECTED';
-      conn.send({ type: 'hello', profile: getMyProfile() });
+
       if (roomRole === 'HOST') {
-        conn.send({ type: 'ai_bots_update', aiBots: aiBotsEnabled });
-      }
-      if (net.localStream && net.micOn && net.peer && !net.calls[pid]) {
+        const maxSlots = getRoomMaxSlots(roomMode);
+        const curPlayers = 1 + Object.keys(net.peersInfo).length;
+        if (curPlayers >= maxSlots) {
+          try {
+            conn.send({ type: 'room_welcome', accepted: false, reason: 'ROOM_FULL', maxSlots: maxSlots });
+          } catch (e) {}
+          setTimeout(function () { try { conn.close(); } catch (e) {} }, 180);
+          return;
+        }
         try {
-          const call = net.peer.call(pid, net.localStream);
-          if (call) {
-            net.calls[pid] = call;
-            call.on('stream', function (rs) { attachAudioStream(pid, rs); });
-          }
+          conn.send({
+            type: 'room_welcome',
+            accepted: true,
+            mode: roomMode,
+            maxSlots: maxSlots,
+            aiBots: aiBotsEnabled,
+            existingPeers: existingPeers,
+            hostProfile: getMyProfile()
+          });
         } catch (e) {}
+      }
+
+      try { conn.send({ type: 'hello', profile: getMyProfile() }); } catch (e) {}
+
+      if (net.micOn && net.localStream) {
+        ensureOutgoingCall(pid);
       }
       notifyRoster();
     });
+
     conn.on('data', function (data) {
       if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'room_welcome' && joinHooks && !joinHooks.settled) {
+        if (!data.accepted) {
+          joinHooks.reject(data.reason === 'ROOM_FULL' ? 'यह रूम पहले से फुल है!' : 'रूम ने कनेक्शन अस्वीकार कर दिया।');
+          return;
+        }
+        if (data.mode && joinHooks.expectedMode && data.mode !== joinHooks.expectedMode) {
+          joinHooks.reject('यह कोड "' + data.mode + '" मोड का है, सही मोड चुनें!');
+          return;
+        }
+        aiBotsEnabled = !!data.aiBots;
+        if (data.hostProfile) {
+          net.peersInfo[pid] = data.hostProfile;
+        }
+        // Connect mesh to any other players already inside the room
+        if (Array.isArray(data.existingPeers) && net.peer) {
+          data.existingPeers.forEach(function (otherId) {
+            if (otherId && otherId !== net.peer.id && !net.conns[otherId]) {
+              try {
+                const mConn = net.peer.connect(otherId, { reliable: true });
+                wireDataConn(mConn, null);
+              } catch (e) {}
+            }
+          });
+        }
+        myTeam = pickBalancedJoinTeam(net.peersInfo, roomMode);
+        try { conn.send({ type: 'hello', profile: getMyProfile() }); } catch (e) {}
+        joinHooks.accept();
+        return;
+      }
+
       if ((data.type === 'hello' || data.type === 'team_update') && data.profile) {
         net.peersInfo[pid] = data.profile;
+        // Re-check outgoing audio call if our mic is already on
+        if (net.micOn && net.localStream) ensureOutgoingCall(pid);
         notifyRoster();
+      } else if (data.type === 'mic_state') {
+        if (net.peersInfo[pid]) {
+          net.peersInfo[pid].micOn = !!data.micOn;
+          notifyRoster();
+        }
       } else if (data.type === 'ai_bots_update') {
         aiBotsEnabled = !!data.aiBots;
         notifyRoster();
@@ -282,10 +412,22 @@
         }
       }
     });
+
+    conn.on('error', function () {
+      if (joinHooks && !joinHooks.settled) {
+        joinHooks.reject('रूम से कनेक्शन नहीं हो पाया। कोड दोबारा जाँचें।');
+      }
+    });
+
     conn.on('close', function () {
+      if (joinHooks && !joinHooks.settled) {
+        joinHooks.reject('रूम कनेक्शन बंद हो गया या कोड गलत है।');
+      }
       delete net.conns[pid];
       delete net.peersInfo[pid];
-      if (net.calls[pid]) { try { net.calls[pid].close(); } catch (e) {} delete net.calls[pid]; }
+      if (net.inCalls[pid]) { try { net.inCalls[pid].close(); } catch (e) {} delete net.inCalls[pid]; }
+      if (net.outCalls[pid]) { try { net.outCalls[pid].close(); } catch (e) {} delete net.outCalls[pid]; }
+      if (net.calls[pid]) delete net.calls[pid];
       if (net.audioEls[pid]) { net.audioEls[pid].remove(); delete net.audioEls[pid]; }
       notifyRoster();
     });
@@ -293,14 +435,21 @@
 
   function leaveRoom() {
     if (peerWaitTimer) { clearTimeout(peerWaitTimer); peerWaitTimer = null; }
+    if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
+
     Object.keys(net.conns).forEach(function (k) { try { net.conns[k].close(); } catch (e) {} });
-    Object.keys(net.calls).forEach(function (k) { try { net.calls[k].close(); } catch (e) {} });
+    Object.keys(net.inCalls).forEach(function (k) { try { net.inCalls[k].close(); } catch (e) {} });
+    Object.keys(net.outCalls).forEach(function (k) { try { net.outCalls[k].close(); } catch (e) {} });
     Object.keys(net.audioEls).forEach(function (k) { try { net.audioEls[k].remove(); } catch (e) {} });
+
     net.conns = {};
+    net.inCalls = {};
+    net.outCalls = {};
     net.calls = {};
     net.peersInfo = {};
     net.audioEls = {};
     net.mutedPeers = {};
+
     if (net.peer) {
       try { net.peer.destroy(); } catch (e) {}
       net.peer = null;
@@ -314,47 +463,62 @@
     net.onRosterChange = null;
   }
 
-  function connectPeerWithCode(mode, role, code, attempt) {
+  function attachCommonPeerCallHandler(peerObj) {
+    peerObj.on('connection', function (conn) {
+      wireDataConn(conn, null);
+    });
+    peerObj.on('call', function (call) {
+      // Answer incoming call cleanly as receive-only; our outgoing audio travels on net.outCalls
+      try { call.answer(); } catch (e) {}
+      net.inCalls[call.peer] = call;
+      call.on('stream', function (rs) { attachAudioStream(call.peer, rs); });
+      call.on('close', function () {
+        if (net.inCalls[call.peer] === call) delete net.inCalls[call.peer];
+      });
+      // If our mic is already ON, make sure we also send our stream back to this caller
+      if (net.micOn && net.localStream) {
+        ensureOutgoingCall(call.peer);
+      }
+    });
+  }
+
+  function createHostRoom(mode, code, attempt) {
     if (typeof window.Peer === 'undefined') {
       if ((attempt || 0) < 16) {
         net.statusText = 'LOADING NET...';
         notifyRoster();
         peerWaitTimer = setTimeout(function () {
           peerWaitTimer = null;
-          connectPeerWithCode(mode, role, code, (attempt || 0) + 1);
+          createHostRoom(mode, code, (attempt || 0) + 1);
         }, 250);
       } else {
-        net.statusText = 'OFFLINE / DEMO';
+        net.statusText = 'LOCAL SOLO';
         notifyRoster();
       }
       return;
     }
 
     const hostPeerId = 'LWAR2-' + code;
-    const myPeerId = role === 'HOST' ? hostPeerId : ('LWAR2-' + code + '-' + Math.floor(100 + Math.random() * 899));
-    net.statusText = 'CONNECTING...';
+    net.statusText = 'CREATING...';
     notifyRoster();
 
     try {
-      net.peer = new window.Peer(myPeerId);
+      net.peer = new window.Peer(hostPeerId, { config: ICE_CONFIG });
       net.peer.on('open', function () {
-        net.statusText = role === 'HOST' ? 'ROOM READY' : 'JOINING...';
-        if (role === 'JOIN') {
-          const conn = net.peer.connect(hostPeerId);
-          wireDataConn(conn);
-        }
+        net.statusText = 'ROOM READY';
         notifyRoster();
       });
-      net.peer.on('connection', function (conn) {
-        wireDataConn(conn);
-      });
-      net.peer.on('call', function (call) {
-        if (net.localStream) call.answer(net.localStream);
-        else call.answer();
-        net.calls[call.peer] = call;
-        call.on('stream', function (rs) { attachAudioStream(call.peer, rs); });
-      });
-      net.peer.on('error', function () {
+      attachCommonPeerCallHandler(net.peer);
+      net.peer.on('error', function (err) {
+        if (err && err.type === 'unavailable-id') {
+          // Rare code collision: auto-regenerate fresh code
+          const fresh = Math.random().toString(36).substring(2, 6).toUpperCase();
+          roomCode = fresh;
+          leaveRoom();
+          roomMode = mode; roomRole = 'HOST'; roomCode = fresh; myTeam = 'ALPHA';
+          createHostRoom(mode, fresh, 0);
+          return;
+        }
         net.statusText = 'LOCAL READY';
         notifyRoster();
       });
@@ -364,15 +528,91 @@
     }
   }
 
-  function initRoomPeer(mode, role, code) {
+  function initHostRoom(mode, code) {
     leaveRoom();
     roomMode = mode;
-    roomRole = role;
+    roomRole = 'HOST';
     roomCode = code;
-    // Default AI BOTS OFF; split initial teams so 1v1 puts Host on ALPHA & Joiner on BRAVO automatically
     aiBotsEnabled = false;
-    myTeam = role === 'JOIN' ? 'BRAVO' : 'ALPHA';
-    connectPeerWithCode(mode, role, code, 0);
+    myTeam = 'ALPHA';
+    createHostRoom(mode, code, 0);
+  }
+
+  // Strictly verifies that the Host room actually exists before allowing entry into SQUAD screen!
+  function verifyAndJoinRoom(mode, code, onSuccess, onFail) {
+    leaveRoom();
+    roomMode = mode;
+    roomRole = 'JOIN';
+    roomCode = code;
+    aiBotsEnabled = false;
+    myTeam = 'BRAVO';
+
+    let settled = false;
+    const hooks = {
+      expectedMode: mode,
+      get settled() { return settled; },
+      accept: function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(joinTimeoutTimer);
+        joinTimeoutTimer = null;
+        if (typeof onSuccess === 'function') onSuccess();
+      },
+      reject: function (reason) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(joinTimeoutTimer);
+        joinTimeoutTimer = null;
+        leaveRoom();
+        if (typeof onFail === 'function') onFail(reason || 'गलत रूम कोड! इस कोड का कोई रूम नहीं मिला।');
+      }
+    };
+
+    function attemptConnect(tries) {
+      if (settled) return;
+      if (typeof window.Peer === 'undefined') {
+        if (tries < 16) {
+          peerWaitTimer = setTimeout(function () {
+            peerWaitTimer = null;
+            attemptConnect(tries + 1);
+          }, 250);
+        } else {
+          hooks.reject('इंटरनेट / मल्टीप्लेयर नेटवर्क लोड नहीं हो पाया।');
+        }
+        return;
+      }
+
+      const hostPeerId = 'LWAR2-' + code;
+      const myPeerId = 'LWAR2-' + code + '-' + Math.floor(1000 + Math.random() * 8999);
+
+      joinTimeoutTimer = setTimeout(function () {
+        hooks.reject('रूम नहीं मिला (Timeout)! सही 4-अक्षर का रूम कोड जाँचें।');
+      }, 7500);
+
+      try {
+        net.peer = new window.Peer(myPeerId, { config: ICE_CONFIG });
+        attachCommonPeerCallHandler(net.peer);
+
+        net.peer.on('open', function () {
+          if (settled) return;
+          const conn = net.peer.connect(hostPeerId, { reliable: true });
+          wireDataConn(conn, hooks);
+        });
+
+        net.peer.on('error', function (err) {
+          if (settled) return;
+          if (err && err.type === 'peer-unavailable') {
+            hooks.reject('गलत रूम कोड (' + code + ')! ऐसा कोई रूम अभी खुला नहीं है।');
+          } else {
+            hooks.reject('रूम से जुड़ने में समस्या आई। कोड दोबारा जाँचें।');
+          }
+        });
+      } catch (e) {
+        hooks.reject('कनेक्शन शुरू नहीं हो सका।');
+      }
+    }
+
+    attemptConnect(0);
   }
 
   function openJoinCodeModal(mode) {
@@ -384,35 +624,74 @@
     wrap.id = 'lw-join-modal';
     wrap.className = 'lw-modal-overlay';
     wrap.innerHTML =
-      '<div class="lw-modal-box" style="max-width:410px;">' +
+      '<div class="lw-modal-box" style="max-width:420px;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
       '<span class="font-hud" style="color:#38bdf8;font-size:16px;font-weight:900;">' + esc(t('join_room')) + '</span>' +
       '<button class="lw-btn-danger" id="lwjm-x" style="padding:3px 10px;">✕</button></div>' +
       '<div style="font-size:13px;color:#cbd5e1;font-weight:700;margin-bottom:8px;">' + esc(t('enter_code')) + ':</div>' +
-      '<input id="lwjm-inp" class="lw-text-inp" maxlength="4" placeholder="ABCD" autocomplete="off" style="font-family:var(--lw-font-hud);font-size:24px;text-align:center;letter-spacing:8px;padding:10px;text-transform:uppercase;margin-bottom:14px;" />' +
+      '<input id="lwjm-inp" class="lw-text-inp" data-no-fs="1" maxlength="4" placeholder="ABCD" autocomplete="off" style="font-family:var(--lw-font-hud);font-size:24px;text-align:center;letter-spacing:8px;padding:10px;text-transform:uppercase;margin-bottom:8px;" />' +
+      '<div id="lwjm-err" style="font-size:12px;font-weight:800;color:#f87171;min-height:16px;margin-bottom:10px;text-align:center;"></div>' +
       '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
       '<button class="lw-btn-dark" id="lwjm-no">' + esc(t('cancel')) + '</button>' +
       '<button class="lw-btn-green" id="lwjm-go">' + esc(t('join_room')) + '</button></div></div>';
     document.body.appendChild(wrap);
 
     const inp = document.getElementById('lwjm-inp');
+    const errEl = document.getElementById('lwjm-err');
+    const goBtn = document.getElementById('lwjm-go');
+    const noBtn = document.getElementById('lwjm-no');
+    let joiningNow = false;
+
     setTimeout(function () { inp.focus(); }, 60);
 
     function submit() {
+      if (joiningNow) return;
       const code = inp.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
       if (code.length < 4) {
         sfxUI('locked');
+        errEl.style.color = '#f87171';
+        errEl.textContent = 'पूरा 4 अक्षर का कोड डालें!';
         return;
       }
-      sfxUI('continue');
-      wrap.remove();
-      initRoomPeer(mode, 'JOIN', code);
-      open('SQUAD');
+
+      joiningNow = true;
+      sfxUI('tip');
+      goBtn.disabled = true;
+      goBtn.textContent = 'CHECKING...';
+      errEl.style.color = '#38bdf8';
+      errEl.textContent = 'रूम कोड जाँचा जा रहा है...';
+
+      verifyAndJoinRoom(
+        mode,
+        code,
+        function onOk() {
+          joiningNow = false;
+          sfxUI('continue');
+          if (document.body.contains(wrap)) wrap.remove();
+          open('SQUAD');
+        },
+        function onFail(msg) {
+          joiningNow = false;
+          sfxUI('locked');
+          if (document.body.contains(wrap)) {
+            goBtn.disabled = false;
+            goBtn.textContent = t('join_room');
+            errEl.style.color = '#f87171';
+            errEl.textContent = msg;
+          }
+        }
+      );
     }
 
-    document.getElementById('lwjm-x').onclick = function () { sfxUI('close'); wrap.remove(); };
-    document.getElementById('lwjm-no').onclick = function () { sfxUI('close'); wrap.remove(); };
-    document.getElementById('lwjm-go').onclick = submit;
+    function cancelModal() {
+      if (joiningNow) leaveRoom();
+      sfxUI('close');
+      wrap.remove();
+    }
+
+    document.getElementById('lwjm-x').onclick = cancelModal;
+    noBtn.onclick = cancelModal;
+    goBtn.onclick = submit;
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
   }
 
@@ -555,7 +834,6 @@
 
     body.innerHTML =
       '<div class="lw-friends-wrap">' +
-      // SECTION 1: MY PROFILE (Username + Permanent UID + Stats)
       '<div class="lw-panel-card">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' +
       '<span class="font-hud" style="font-size:14px;color:#38bdf8;">मेरी प्रोफ़ाइल</span>' +
@@ -564,7 +842,7 @@
       '<div style="display:flex;flex-direction:column;gap:4px;">' +
       '<label style="font-size:10px;color:#94a3b8;font-weight:900;">USERNAME (सभी गेस्ट/गूगल के लिए)</label>' +
       '<div style="display:flex;gap:6px;">' +
-      '<input id="lwf-name-inp" class="lw-text-inp" maxlength="16" value="' + esc(st.name) + '" placeholder="अपना नाम लिखें" />' +
+      '<input id="lwf-name-inp" class="lw-text-inp" data-no-fs="1" maxlength="16" value="' + esc(st.name) + '" placeholder="अपना नाम लिखें" />' +
       '<button class="lw-btn-green" id="lwf-name-save" style="padding:6px 14px;font-size:11px;white-space:nowrap;">SAVE</button>' +
       '</div></div>' +
       '<div style="display:flex;flex-direction:column;gap:4px;">' +
@@ -582,15 +860,14 @@
       '</div>' +
       '<div id="lwf-prof-msg" style="font-size:11px;font-weight:800;color:#00e676;min-height:14px;"></div>' +
       '</div>' +
-      // SECTION 2: FRIENDS LIST & ADD BY UID
       '<div class="lw-panel-card">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' +
       '<span class="font-hud" style="font-size:14px;color:#00e676;">मेरे दोस्त (' + friends.length + ')</span>' +
       '<span style="font-size:10px;color:#facc15;font-weight:800;">GUEST ↔ GUEST READY</span>' +
       '</div>' +
       '<div style="display:grid;grid-template-columns:1fr 0.9fr auto;gap:6px;">' +
-      '<input id="lwf-add-uid" class="lw-text-inp" maxlength="12" placeholder="UID (जैसे LA-123456)" style="text-transform:uppercase;" />' +
-      '<input id="lwf-add-name" class="lw-text-inp" maxlength="16" placeholder="दोस्त का नाम (वैकल्पिक)" />' +
+      '<input id="lwf-add-uid" class="lw-text-inp" data-no-fs="1" maxlength="12" placeholder="UID (जैसे LA-123456)" style="text-transform:uppercase;" />' +
+      '<input id="lwf-add-name" class="lw-text-inp" data-no-fs="1" maxlength="16" placeholder="दोस्त का नाम (वैकल्पिक)" />' +
       '<button class="lw-btn-green" id="lwf-add-btn" style="padding:6px 14px;font-size:11px;white-space:nowrap;">+ ADD</button>' +
       '</div>' +
       '<div id="lwf-add-msg" style="font-size:11px;font-weight:800;color:#38bdf8;min-height:14px;"></div>' +
@@ -706,7 +983,7 @@
         const m = this.getAttribute('data-rm-create');
         sfxUI('continue');
         const code = Math.random().toString(36).substring(2, 6).toUpperCase();
-        initRoomPeer(m, 'HOST', code);
+        initHostRoom(m, code);
         open('SQUAD');
       };
     });
@@ -731,8 +1008,8 @@
         '<div style="width:100%;display:flex;justify-content:space-between;align-items:center;">' +
         '<span class="font-hud" style="font-size:11px;color:' + labelCol + ';">0' + slotNum + '</span>' +
         (p.isMe
-          ? '<span style="font-size:8.5px;color:#00e676;font-weight:900;">' + (net.micOn ? '🎙️ ON' : 'MIC OFF') + '</span>'
-          : '<button class="lw-btn-dark" data-mute="' + esc(p.peerId) + '" style="padding:1px 5px;font-size:10px;">' + (muted ? '🔇' : '🔊') + '</button>') +
+          ? '<span style="font-size:8.5px;color:' + (net.micOn ? '#00e676' : '#94a3b8') + ';font-weight:900;">' + (net.micOn ? '🎙️ ON' : 'MIC OFF') + '</span>'
+          : '<button class="lw-btn-dark" data-mute="' + esc(p.peerId) + '" style="padding:1px 5px;font-size:10px;">' + (muted ? '🔇' : (p.micOn ? '🎙️' : '🔊')) + '</button>') +
         '</div>' +
         '<div style="font-size:11px;font-weight:900;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(p.name) + '</div>' +
         '<div class="lw-sq-thumb" data-wthumb="' + esc(p.weapon || 'viper') + '" style="width:100%;flex:1;min-height:36px;display:flex;align-items:center;justify-content:center;overflow:hidden;"><div class="lw-thumb-shimmer"></div></div>' +
@@ -797,6 +1074,8 @@
       ? '2v2 • 5 ROUNDS (BO5) • NO RESPAWN'
       : (roomMode === 'TEAMS' ? '3v3 • 5 MIN • 3s RESPAWN • NO FF' : '4P FFA • 5 MIN • 3s RESPAWN');
 
+    const isHost = roomRole === 'HOST';
+
     body.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:6px;gap:6px;flex-wrap:nowrap;">' +
       '<div style="display:flex;gap:6px;align-items:center;">' +
@@ -813,11 +1092,13 @@
       '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
       '<button class="lw-ai-toggle-btn ' + (aiBotsEnabled ? 'on' : '') + '" id="lwsq-aibots">' +
       '<span>🤖</span><span>AI BOTS: ' + (aiBotsEnabled ? 'ON' : 'OFF') + '</span>' +
-      (roomRole !== 'HOST' ? '<span style="font-size:9px;opacity:0.7;">(HOST)</span>' : '') +
+      (!isHost ? '<span style="font-size:9px;opacity:0.7;">(HOST)</span>' : '') +
       '</button>' +
       '<span style="font-size:10px;color:#94a3b8;font-weight:800;white-space:nowrap;">' + esc(ruleSummary) + '</span>' +
       '</div>' +
-      '<button class="lw-btn-green" id="lwsq-start" style="min-width:176px;padding:11px 24px;font-size:14px;white-space:nowrap;">' + esc(t('ready') + ' / ' + t('start')) + '</button>' +
+      (isHost
+        ? '<button class="lw-btn-green" id="lwsq-start" style="min-width:176px;padding:11px 24px;font-size:14px;white-space:nowrap;">▶ ' + esc(t('start')) + '</button>'
+        : '<button class="lw-btn-dark" id="lwsq-start" disabled style="min-width:176px;padding:11px 18px;font-size:12px;color:#7dd3fc;white-space:nowrap;">⏳ WAITING FOR HOST...</button>') +
       '</div>';
 
     if (window.LW && window.LW.w3d) {
@@ -891,11 +1172,14 @@
       btn.onclick = function () { togglePeerMute(this.getAttribute('data-mute')); };
     });
 
-    document.getElementById('lwsq-start').onclick = function () {
-      sfxUI('play');
-      broadcast({ type: 'start_match', mode: roomMode, aiBots: aiBotsEnabled });
-      launchMatch(roomMode, aiBotsEnabled);
-    };
+    const startBtn = document.getElementById('lwsq-start');
+    if (startBtn && isHost) {
+      startBtn.onclick = function () {
+        sfxUI('play');
+        broadcast({ type: 'start_match', mode: roomMode, aiBots: aiBotsEnabled });
+        launchMatch(roomMode, aiBotsEnabled);
+      };
+    }
   }
 
   function consumePendingInvite() {
@@ -910,7 +1194,17 @@
     const allowed = ['FFA', 'TEAMS', 'ONLINE_AR'];
     const m = allowed.indexOf(inv.mode) !== -1 ? inv.mode : 'TEAMS';
     if (inv.code && inv.code.length === 4) {
-      initRoomPeer(m, 'JOIN', inv.code);
+      verifyAndJoinRoom(
+        m,
+        inv.code,
+        function () { open('SQUAD'); },
+        function (errMsg) {
+          if (window.LW && window.LW.ui) {
+            window.LW.ui.showAlert(errMsg, 'INVITE EXPIRED');
+          }
+          open('HOME');
+        }
+      );
       return true;
     }
     return false;
@@ -919,10 +1213,8 @@
   function open(tab) {
     cleanupHomeViewer();
 
-    if (!tab && consumePendingInvite()) {
-      activeTab = 'SQUAD';
-    } else if (tab === 'HOME' && consumePendingInvite()) {
-      activeTab = 'SQUAD';
+    if ((!tab || tab === 'HOME') && consumePendingInvite()) {
+      activeTab = 'MODES';
     } else {
       activeTab = tab || 'HOME';
     }

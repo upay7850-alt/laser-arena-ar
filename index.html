@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="preload" as="image" href="loading_bg.png" />
   <link rel="preload" as="image" href="lobby_bg.png" />
-  <link rel="stylesheet" href="style_v2.css?v=3.5" />
+  <link rel="stylesheet" href="style_v2.css?v=3.6" />
   <script>
     (function () {
       var p = 'https:' + '//';
@@ -33,26 +33,28 @@
     <div id="screen-fx"></div>
   </div>
 
-  <!-- Core State & Future Supabase / Play Console Adapter -->
-  <script src="core_state.js?v=3.5"></script>
-  <script src="backend_bridge.js?v=3.5"></script>
-  <script src="sfx_pack.js?v=3.5"></script>
-  <script src="translations_v2.js?v=3.5"></script>
-  <script src="weapons_v2.js?v=3.5"></script>
-  <script src="weapon3d.js?v=3.5"></script>
+  <!-- Core State, Gift Codes & Future Supabase / Play Console Adapter -->
+  <script src="core_state.js?v=3.6"></script>
+  <script src="backend_bridge.js?v=3.6"></script>
+  <script src="gift_codes.js?v=3.6"></script>
+  <script src="sfx_pack.js?v=3.6"></script>
+  <script src="translations_v2.js?v=3.6"></script>
+  <script src="weapons_v2.js?v=3.6"></script>
+  <script src="weapon3d.js?v=3.6"></script>
 
   <!-- UI, Progression & Game Modes -->
-  <script src="onboarding_v2.js?v=3.5"></script>
-  <script src="ranks_v2.js?v=3.5"></script>
-  <script src="light_pass.js?v=3.5"></script>
-  <script src="coins_wheel.js?v=3.5"></script>
-  <script src="store_v2.js?v=3.5"></script>
-  <script src="armory_looks.js?v=3.5"></script>
-  <script src="standings_v2.js?v=3.5"></script>
-  <script src="lobby_v2.js?v=3.5"></script>
-  <script src="combat_v2.js?v=3.5"></script>
-  <script src="arena3d.js?v=3.5"></script>
-  <script src="settings.js?v=3.5"></script>
+  <script src="onboarding_v2.js?v=3.6"></script>
+  <script src="ranks_v2.js?v=3.6"></script>
+  <script src="light_pass.js?v=3.6"></script>
+  <script src="coins_wheel.js?v=3.6"></script>
+  <script src="store_v2.js?v=3.6"></script>
+  <script src="armory_looks.js?v=3.6"></script>
+  <script src="standings_v2.js?v=3.6"></script>
+  <script src="lobby_v2.js?v=3.6"></script>
+  <script src="combat_v2.js?v=3.6"></script>
+  <script src="arena3d_core.js?v=3.6"></script>
+  <script src="arena3d.js?v=3.6"></script>
+  <script src="settings.js?v=3.6"></script>
 
   <!-- Boot, Safe Landscape Lock & Non-Blocking Background SDKs -->
   <script>
@@ -125,7 +127,6 @@
         bootGame();
       }
 
-      // Preload Three.js 3D engine & background multiplayer/AI SDKs without blocking boot
       window.addEventListener('load', function () {
         setTimeout(function () {
           if (window.LW && window.LW.w3d && typeof window.LW.w3d.preloadEngine === 'function') {
@@ -149,7 +150,7 @@
         }, 1200);
 
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('./sw.js?v=3.5').then(function (reg) {
+          navigator.serviceWorker.register('./sw.js?v=3.6').then(function (reg) {
             try { reg.update(); } catch (err) {}
           }).catch(function () {});
         }

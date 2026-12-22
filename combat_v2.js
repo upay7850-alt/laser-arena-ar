@@ -1,4 +1,4 @@
-/* combat_v2.js - Laser Arena AR v3.5 (Shared sfx_pack AudioContext for Drone Buzz, 2D FPS Hands + Recoil/Shake, Weapon-Range 3D Drones, FFA/TEAMS 5m 3s-Respawn & Scoreboard) */
+/* combat_v2.js - Laser Arena AR v3.6 (Exact Screen-Projected Barrel Muzzle for Pistol/Revolver/Rifle/Shotgun, Shared AudioContext Buzz & Voice Sync) */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -82,7 +82,6 @@
   let droneTemplate = null;
   const arLaserBolts = [];
 
-  // Drone Hover Buzz — shares sfx_pack.js AudioContext (NEVER opens a 2nd AudioContext!)
   let buzzCtx = null;
   let buzzOsc = null;
   let buzzGain = null;
@@ -122,6 +121,22 @@
         fire: Object.assign({}, def.fire, raw.fire || {})
       };
     } catch (e) { return def; }
+  }
+
+  // Exact barrel tip screen percentages matching 2D FPS hand images in style_v2.css
+  function getMuzzleScreenPct(grip) {
+    let x = 50;
+    let y = 45;
+    if (grip === 'revolver') { x = 50; y = 43.5; }
+    else if (grip === 'pistol') { x = 50; y = 45; }
+    else if (grip === 'shotgun') { x = 60.5; y = 54; }
+    else if (grip === 'rifle') { x = 61.5; y = 54.5; }
+
+    if (adsAlpha > 0.05) {
+      x += (50 - x) * 0.35 * adsAlpha;
+      y += (49 - y) * 0.25 * adsAlpha;
+    }
+    return { x: x, y: y };
   }
 
   function getDroneProfile(weaponId) {
@@ -164,9 +179,7 @@
       buzzFilter.connect(buzzGain);
       buzzGain.connect(dest);
       buzzOsc.start();
-    } catch (e) {
-      stopDroneBuzz();
-    }
+    } catch (e) { stopDroneBuzz(); }
   }
 
   function updateDroneBuzz(ts) {
@@ -209,18 +222,13 @@
     try { if (buzzOsc) buzzOsc.disconnect(); } catch (e) {}
     try { if (buzzFilter) buzzFilter.disconnect(); } catch (e) {}
     try { if (buzzGain) buzzGain.disconnect(); } catch (e) {}
-    // NEVER close buzzCtx — it is owned & managed by sfx_pack.js!
     buzzCtx = null; buzzOsc = null; buzzGain = null; buzzFilter = null;
   }
 
   function ensureScoreEntry(id, name, team) {
     if (!id) return null;
-    if (!scores[id]) {
-      scores[id] = { id: id, name: name || 'PLAYER', team: team || 'ALPHA', kills: 0, deaths: 0 };
-    } else {
-      if (name) scores[id].name = name;
-      if (team) scores[id].team = team;
-    }
+    if (!scores[id]) scores[id] = { id: id, name: name || 'PLAYER', team: team || 'ALPHA', kills: 0, deaths: 0 };
+    else { if (name) scores[id].name = name; if (team) scores[id].team = team; }
     return scores[id];
   }
 
@@ -260,12 +268,9 @@
       list.map(function (row, idx) {
         const isMe = row.id === myId;
         const col = mode === 'TEAMS' ? (row.team === 'BRAVO' ? '#fb7185' : '#38bdf8') : (idx === 0 ? '#facc15' : '#e2e8f0');
-        return (
-          '<div class="lw-kill-row" style="' + (isMe ? 'color:#00e676;' : '') + '">' +
+        return '<div class="lw-kill-row" style="' + (isMe ? 'color:#00e676;' : '') + '">' +
           '<span style="color:' + col + ';">#' + (idx + 1) + ' ' + esc(row.name) + (isMe ? ' (YOU)' : '') + '</span>' +
-          '<span>' + row.kills + ' K / ' + row.deaths + ' D</span>' +
-          '</div>'
-        );
+          '<span>' + row.kills + ' K / ' + row.deaths + ' D</span></div>';
       }).join('');
     box.style.display = 'block';
   }
@@ -336,7 +341,7 @@
     if (!anchor || !motion || !window.LW || !window.LW.weapons) return;
 
     const hand = window.LW.weapons.getFPSHandData(weaponId);
-    anchor.className = 'lw-fps-anchor grip-' + hand.grip;
+    anchor.className = 'lw-fps-anchor grip-' + hand.grip + ' gun-' + String(weaponId || '').toLowerCase();
 
     const imgOpacity = hand.isReady ? '1' : '0';
     const imgStyle = 'opacity:' + imgOpacity + ';' + (hand.filterCSS && hand.filterCSS !== 'none' ? ('filter:' + hand.filterCSS + ' drop-shadow(0 12px 24px rgba(0,0,0,0.72));') : '');
@@ -346,16 +351,16 @@
       '<div class="lw-fps-fallback" id="lwb-fps-fallback" data-lw-fallback="' + esc(hand.key) + '" style="display:' + (hand.isError ? 'flex' : 'none') + ';">' + hand.fallbackHTML + '</div>';
 
     if (spark) {
-      if (hand.grip === 'shotgun') { spark.style.top = '48%'; spark.style.left = '53%'; }
-      else if (hand.grip === 'rifle') { spark.style.top = '49%'; spark.style.left = '54%'; }
-      else { spark.style.top = '45%'; spark.style.left = '50%'; }
+      const pct = getMuzzleScreenPct(hand.grip);
+      spark.style.left = pct.x + '%';
+      spark.style.top = pct.y + '%';
     }
   }
 
   function triggerRecoilFX() {
     const grip = (wStats && wStats.grip) || 'pistol';
     if (grip === 'shotgun') {
-      recoilKickY = 38; recoilKickX = 22; recoilRot = 7.8; recoilScale = 0.085; pumpDip = 1.0;
+      recoilKickY = 34; recoilKickX = 18; recoilRot = 6.8; recoilScale = 0.075; pumpDip = 1.0;
       const hud = document.getElementById('lw-battle-hud');
       if (hud && !(window.LW.state && window.LW.state.hideFlashes)) {
         hud.classList.remove('lw-shake'); void hud.offsetWidth; hud.classList.add('lw-shake');
@@ -363,18 +368,18 @@
         shakeTimer = setTimeout(function () { if (hud) hud.classList.remove('lw-shake'); }, 180);
       }
     } else if (grip === 'revolver') {
-      recoilKickY = 26; recoilKickX = 0; recoilRot = 5.4; recoilScale = 0.055;
+      recoilKickY = 24; recoilKickX = 0; recoilRot = 4.6; recoilScale = 0.05;
     } else if (grip === 'pistol') {
-      recoilKickY = 16; recoilKickX = 0; recoilRot = 3.1; recoilScale = 0.032;
+      recoilKickY = 15; recoilKickX = 0; recoilRot = 2.8; recoilScale = 0.03;
     } else {
-      recoilKickY = Math.min(24, recoilKickY + 11);
-      recoilKickX = Math.min(18, recoilKickX + 9);
-      recoilRot = Math.min(5.0, recoilRot + 2.3);
-      recoilScale = Math.min(0.05, recoilScale + 0.022);
+      recoilKickY = Math.min(22, recoilKickY + 10);
+      recoilKickX = Math.min(16, recoilKickX + 8);
+      recoilRot = Math.min(4.5, recoilRot + 2.1);
+      recoilScale = Math.min(0.045, recoilScale + 0.02);
     }
 
     if (wStats && !wStats.suppressed && !(window.LW.state && window.LW.state.hideFlashes)) {
-      sparkTimer = grip === 'shotgun' ? 0.075 : 0.045;
+      sparkTimer = grip === 'shotgun' ? 0.07 : 0.042;
     }
   }
 
@@ -394,25 +399,28 @@
     adsAlpha += ((isADS ? 1.0 : 0.0) - adsAlpha) * Math.min(1, dt * 14);
 
     const breathScale = 1 - adsAlpha * 0.65;
-    const bobX = Math.sin(ts * 0.0021) * 3.2 * breathScale;
-    const bobY = Math.cos(ts * 0.0042) * 2.8 * breathScale;
+    const bobX = Math.sin(ts * 0.0021) * 3.0 * breathScale;
+    const bobY = Math.cos(ts * 0.0042) * 2.5 * breathScale;
 
     const isSideGrip = wStats.grip === 'rifle' || wStats.grip === 'shotgun';
-    const adsX = isSideGrip ? (-38 * adsAlpha) : 0;
-    const adsY = isSideGrip ? (-18 * adsAlpha) : (-16 * adsAlpha);
-    const pumpY = (wStats.grip === 'shotgun' && pumpDip > 0.08) ? Math.sin(pumpDip * Math.PI) * 18 : 0;
+    const adsX = isSideGrip ? (-34 * adsAlpha) : 0;
+    const adsY = isSideGrip ? (-16 * adsAlpha) : (-14 * adsAlpha);
+    const pumpY = (wStats.grip === 'shotgun' && pumpDip > 0.08) ? Math.sin(pumpDip * Math.PI) * 16 : 0;
     const reloadY = reloadAlpha * 145;
     const reloadRot = reloadAlpha * (isSideGrip ? -18 : -22);
 
     motion.style.transform =
-      'translate3d(' + (bobX + recoilKickX + adsX).toFixed(1) + 'px,' + (bobY + recoilKickY + pumpY + adsY + reloadY).toFixed(1) + 'px,0) rotate(' + (recoilRot + reloadRot).toFixed(2) + 'deg) scale(' + (1 + recoilScale + adsAlpha * 0.09).toFixed(3) + ')';
+      'translate3d(' + (bobX + recoilKickX + adsX).toFixed(1) + 'px,' + (bobY + recoilKickY + pumpY + adsY + reloadY).toFixed(1) + 'px,0) rotate(' + (recoilRot + reloadRot).toFixed(2) + 'deg) scale(' + (1 + recoilScale + adsAlpha * 0.08).toFixed(3) + ')';
 
     if (spark) {
+      const pct = getMuzzleScreenPct(wStats.grip);
+      spark.style.left = pct.x.toFixed(1) + '%';
+      spark.style.top = pct.y.toFixed(1) + '%';
       if (sparkTimer > 0) {
         sparkTimer -= dt;
-        const p = Math.max(0, sparkTimer / 0.075);
-        spark.style.opacity = String(Math.min(1, p * 1.4));
-        spark.style.transform = 'translate(-50%,-50%) scale(' + (0.65 + (1 - p) * 0.85).toFixed(2) + ')';
+        const p = Math.max(0, sparkTimer / 0.07);
+        spark.style.opacity = String(Math.min(1, p * 1.35));
+        spark.style.transform = 'translate(-50%,-50%) scale(' + (0.6 + (1 - p) * 0.65).toFixed(2) + ')';
       } else {
         spark.style.opacity = '0';
       }
@@ -486,6 +494,7 @@
     const hasSecondGun = !isTryMode && st.equippedPrimary && st.equippedSecondary && st.equippedPrimary !== st.equippedSecondary;
     const hasGadget = !!st.equippedFieldKit && !isTryMode;
     const showVoice = isVoiceMode();
+    const micAlreadyOn = !!(window.LW.net && window.LW.net.micOn);
     const hl = getHudLayout();
 
     hud.innerHTML =
@@ -504,7 +513,7 @@
       '<div id="lwb-timer" class="font-hud" style="background:rgba(6,16,36,0.82);padding:4px 10px;font-size:11px;">05:00</div>' +
       (isRespawnMode() ? '<button class="lw-hud-interactive lw-btn-dark" id="lwb-score-btn" style="padding:4px 9px;font-size:11px;">📊</button>' : '') +
       (showVoice
-        ? '<button class="lw-hud-interactive lw-btn-dark" id="lwb-mic" style="padding:4px 9px;font-size:11px;">🔇</button>' +
+        ? '<button class="lw-hud-interactive lw-btn-dark" id="lwb-mic" style="padding:4px 9px;font-size:11px;border-color:' + (micAlreadyOn ? '#00e676' : 'rgba(148,163,184,0.34)') + ';">' + (micAlreadyOn ? '🎙️' : '🔇') + '</button>' +
           '<button class="lw-hud-interactive lw-btn-dark" id="lwb-players-btn" style="padding:4px 9px;font-size:11px;">👥</button>'
         : '') +
       '</div>' +
@@ -682,9 +691,8 @@
       else if (mode === 'TEAMS') {
         const tot = getTeamKillTotals();
         badge.innerHTML = '<span style="color:#38bdf8;">A ' + tot.alpha + '</span> - <span style="color:#fb7185;">' + tot.bravo + ' B</span>';
-      } else if (mode === 'FFA') {
-        badge.textContent = 'KILLS: ' + kills;
-      } else badge.textContent = mode.replace('_', ' ');
+      } else if (mode === 'FFA') badge.textContent = 'KILLS: ' + kills;
+      else badge.textContent = mode.replace('_', ' ');
     }
 
     const tm = document.getElementById('lwb-timer');
@@ -693,7 +701,6 @@
       const s = String(Math.max(0, matchTimeSec) % 60).padStart(2, '0');
       tm.textContent = m + ':' + s;
     }
-
     if (scoreDrawerOpen) renderScoreboardDrawer();
   }
 
@@ -735,6 +742,7 @@
     if (btn) btn.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)';
   }
 
+  // Exact screen-to-world unprojection so laser beam ALWAYS originates right at the 2D gun barrel tip!
   function spawnAR3DLaserBeam(targetWorldPoint) {
     if (window.LW.state.hideFlashes || !arScene || !arCamera || !window.THREE) return;
     const THREE = window.THREE;
@@ -742,15 +750,21 @@
     const tr = window.LW.weapons.findTracer(trId);
     const colHex = parseInt(String(tr.color || '#fde68a').replace('#', ''), 16);
 
-    arScene.updateMatrixWorld(true);
-    const isSideGrip = wStats && (wStats.grip === 'rifle' || wStats.grip === 'shotgun');
-    const muzzlePos = new THREE.Vector3(isSideGrip ? 0.08 : 0.0, -0.14, -0.62).applyMatrix4(arCamera.matrixWorld);
-    const endPos = targetWorldPoint ? targetWorldPoint.clone() : new THREE.Vector3(0, 0, -18).applyMatrix4(arCamera.matrixWorld);
+    arCamera.updateMatrixWorld(true);
+    const pct = getMuzzleScreenPct(wStats ? wStats.grip : 'pistol');
+    const ndcX = (pct.x / 100) * 2 - 1;
+    const ndcY = -(pct.y / 100) * 2 + 1;
+
+    const unproj = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(arCamera);
+    const rayDir = unproj.sub(arCamera.position).normalize();
+    const muzzlePos = arCamera.position.clone().addScaledVector(rayDir, 0.85);
+
+    const endPos = targetWorldPoint ? targetWorldPoint.clone() : new THREE.Vector3(0, 0, -24).applyMatrix4(arCamera.matrixWorld);
     const dir = endPos.clone().sub(muzzlePos);
     const len = dir.length();
     if (len < 0.1) return;
 
-    const boltGeo = new THREE.CylinderGeometry(0.015, 0.015, Math.min(len, 8.0), 8);
+    const boltGeo = new THREE.CylinderGeometry(0.014, 0.014, Math.min(len, 8.0), 8);
     boltGeo.rotateX(Math.PI / 2);
     const bolt = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.96 }));
     bolt.position.copy(muzzlePos).addScaledVector(dir.normalize(), Math.min(len * 0.5, 4.0));

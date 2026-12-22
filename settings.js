@@ -1,18 +1,29 @@
-/* settings.js - Laser Arena AR Pro Settings + Claw HUD Customizer + Clash 3D Camera Customizer + Supabase/CC-BY Credits */
+/* settings.js - Laser Arena AR Pro Settings + Full 8-Control HUD Customizer (SVG Icons) + Clash 3D Camera Customizer */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
 
   const DEFAULT_HUD = {
-    aim: { x: 8, y: 83, scale: 1 },
-    reload: { x: 20, y: 84, scale: 1 },
-    fire: { x: 92, y: 83, scale: 1 }
+    aim:       { x: 7.5,  y: 83, scale: 1 },
+    reload:    { x: 18.5, y: 84, scale: 1 },
+    fire:      { x: 92,   y: 82, scale: 1 },
+    sprint:    { x: 12,   y: 44, scale: 1 },
+    crouch:    { x: 79,   y: 87, scale: 1 },
+    switchBtn: { x: 79,   y: 72, scale: 1 },
+    chat:      { x: 19,   y: 12, scale: 1 },
+    joy:       { x: 11,   y: 62, scale: 1 }
+  };
+
+  const HUD_KEYS = ['aim', 'reload', 'fire', 'sprint', 'crouch', 'switchBtn', 'chat', 'joy'];
+  const HUD_LABELS = {
+    aim: 'AIM', reload: 'RELOAD', fire: 'FIRE', sprint: 'SPRINT',
+    crouch: 'CROUCH', switchBtn: 'SWITCH', chat: 'CHAT', joy: 'JOYSTICK'
   };
 
   const DEFAULT_ARENA_CAM = {
-    dist: 2.65,
-    height: 1.72,
-    shoulder: 0.68,
+    dist: 2.25,
+    height: 1.62,
+    shoulder: 0.58,
     pitchBias: 0.04
   };
 
@@ -32,30 +43,16 @@
   ];
 
   const FALLBACK_LANGS = [
-    { code: 'hi', label: 'हिंदी' },
-    { code: 'en', label: 'English' },
-    { code: 'es', label: 'Español' },
-    { code: 'pt', label: 'Português (Brasil)' },
-    { code: 'tr', label: 'Türkçe' },
-    { code: 'th', label: 'ไทย' },
-    { code: 'id', label: 'Bahasa Indonesia' },
-    { code: 'ar', label: 'العربية' },
-    { code: 'ja', label: '日本語' },
-    { code: 'ru', label: 'Русский' },
-    { code: 'de', label: 'Deutsch' },
-    { code: 'fr', label: 'Français' },
-    { code: 'it', label: 'Italiano' },
-    { code: 'zh-CN', label: '简体中文' },
-    { code: 'zh-TW', label: '繁體中文' }
+    { code: 'hi', label: 'हिंदी' }, { code: 'en', label: 'English' }, { code: 'es', label: 'Español' },
+    { code: 'pt', label: 'Português (Brasil)' }, { code: 'tr', label: 'Türkçe' }, { code: 'th', label: 'ไทย' },
+    { code: 'id', label: 'Bahasa Indonesia' }, { code: 'ar', label: 'العربية' }, { code: 'ja', label: '日本語' },
+    { code: 'ru', label: 'Русский' }, { code: 'de', label: 'Deutsch' }, { code: 'fr', label: 'Français' },
+    { code: 'it', label: 'Italiano' }, { code: 'zh-CN', label: '简体中文' }, { code: 'zh-TW', label: '繁體中文' }
   ];
 
   function getLangList() {
-    if (window.LW && window.LW.i18n && Array.isArray(window.LW.i18n.LANGUAGES)) {
-      return window.LW.i18n.LANGUAGES;
-    }
-    if (typeof LANGUAGES !== 'undefined' && Array.isArray(LANGUAGES) && LANGUAGES.length > 0) {
-      return LANGUAGES;
-    }
+    if (window.LW && window.LW.i18n && Array.isArray(window.LW.i18n.LANGUAGES)) return window.LW.i18n.LANGUAGES;
+    if (typeof LANGUAGES !== 'undefined' && Array.isArray(LANGUAGES) && LANGUAGES.length > 0) return LANGUAGES;
     return FALLBACK_LANGS;
   }
 
@@ -70,11 +67,7 @@
   }
 
   function escHtml(str) {
-    return String(str == null ? '' : str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function getInitialUsername() {
@@ -82,17 +75,21 @@
     try { return localStorage.getItem('lw_username') || 'Guest6484'; } catch (e) { return 'Guest6484'; }
   }
 
+  function cloneDefaultHud() {
+    return JSON.parse(JSON.stringify(DEFAULT_HUD));
+  }
+
   function loadHudLayout() {
     try {
       const raw = JSON.parse(localStorage.getItem(HUD_KEY) || 'null');
-      if (!raw || typeof raw !== 'object') return JSON.parse(JSON.stringify(DEFAULT_HUD));
-      return {
-        aim: Object.assign({}, DEFAULT_HUD.aim, raw.aim || {}),
-        reload: Object.assign({}, DEFAULT_HUD.reload, raw.reload || {}),
-        fire: Object.assign({}, DEFAULT_HUD.fire, raw.fire || {})
-      };
+      if (!raw || typeof raw !== 'object') return cloneDefaultHud();
+      const out = {};
+      HUD_KEYS.forEach(function (k) {
+        out[k] = Object.assign({}, DEFAULT_HUD[k], raw[k] || {});
+      });
+      return out;
     } catch (e) {
-      return JSON.parse(JSON.stringify(DEFAULT_HUD));
+      return cloneDefaultHud();
     }
   }
 
@@ -163,9 +160,7 @@
       m.flickReload = st.flickReload;
       m.notifications = st.notifications;
       m.bugReports = st.bugReports;
-      if (typeof window.LW.save === 'function') {
-        window.LW.save();
-      }
+      if (typeof window.LW.save === 'function') window.LW.save();
     }
 
     const chkSound = document.getElementById('chk-pause-sound');
@@ -226,7 +221,7 @@
       '.lws-lang-btn { background: rgba(16,33,62,0.88); border: 1.5px solid rgba(255,255,255,0.16); color: #e2e8f0; font-family: "Rajdhani", sans-serif; font-size: 14px; font-weight: 800; padding: 10px 8px; cursor: pointer; text-align: center; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }',
       '.lws-lang-btn.active { background: rgba(0,168,79,0.28); border-color: #00e676; color: #ffffff; box-shadow: inset 3px 0 0 #00e676; }',
       '#lws-hud-editor { position: fixed; inset: 0; z-index: 100005; background: radial-gradient(circle at 50% 50%, #0d244e 0%, #040d1f 100%); display: flex; flex-direction: column; overflow: hidden; user-select: none; touch-action: none; }',
-      '.lws-hud-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: rgba(6,16,36,0.92); border-bottom: 1.5px solid rgba(56,189,248,0.4); z-index: 10; flex-shrink: 0; flex-wrap: wrap; }',
+      '.lws-hud-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; background: rgba(6,16,36,0.92); border-bottom: 1.5px solid rgba(56,189,248,0.4); z-index: 10; flex-shrink: 0; flex-wrap: wrap; }',
       '.lws-hud-stage { position: relative; flex: 1; overflow: hidden; background: repeating-linear-gradient(0deg, rgba(56,189,248,0.06) 0 1px, transparent 1px 36px), repeating-linear-gradient(90deg, rgba(56,189,248,0.06) 0 1px, transparent 1px 36px); }',
       '.lws-hud-drag { position: absolute; cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center; }',
       '.lws-hud-drag.sel { outline: 2px dashed #00e676; outline-offset: 6px; filter: drop-shadow(0 0 10px rgba(0,230,118,0.55)); }'
@@ -239,27 +234,17 @@
 
   function attachFullElastic(scrollEl, targetEl) {
     if (!scrollEl || !targetEl) return;
-    let startY = 0;
-    let pullY = 0;
-    let isPulling = false;
-
+    let startY = 0, pullY = 0, isPulling = false;
     scrollEl.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1) return;
-      startY = e.touches[0].clientY;
-      pullY = 0;
-      isPulling = false;
-      targetEl.style.transition = 'none';
+      startY = e.touches[0].clientY; pullY = 0; isPulling = false; targetEl.style.transition = 'none';
     }, { passive: true });
-
     scrollEl.addEventListener('touchmove', function (e) {
       if (e.touches.length !== 1) return;
-      const currentY = e.touches[0].clientY;
-      const deltaY = currentY - startY;
-
+      const deltaY = e.touches[0].clientY - startY;
       const atTop = scrollEl.scrollTop <= 0;
       const atBottom = Math.ceil(scrollEl.scrollTop + scrollEl.clientHeight) >= scrollEl.scrollHeight;
       const noScrollNeeded = scrollEl.scrollHeight <= scrollEl.clientHeight;
-
       if (noScrollNeeded || (atTop && deltaY > 0) || (atBottom && deltaY < 0)) {
         isPulling = true;
         const sign = deltaY < 0 ? -1 : 1;
@@ -267,20 +252,15 @@
         pullY = sign * (absDelta * 0.42) / (1 + absDelta * 0.0025);
         targetEl.style.transform = 'translate3d(0, ' + pullY + 'px, 0)';
       } else if (isPulling) {
-        pullY = 0;
-        targetEl.style.transform = 'translate3d(0, 0, 0)';
-        isPulling = false;
+        pullY = 0; targetEl.style.transform = 'translate3d(0, 0, 0)'; isPulling = false;
       }
     }, { passive: true });
-
     function snapBack() {
       if (!isPulling && pullY === 0) return;
       targetEl.style.transition = 'transform 0.48s cubic-bezier(0.22, 1.35, 0.36, 1)';
       targetEl.style.transform = 'translate3d(0, 0, 0)';
-      pullY = 0;
-      isPulling = false;
+      pullY = 0; isPulling = false;
     }
-
     scrollEl.addEventListener('touchend', snapBack, { passive: true });
     scrollEl.addEventListener('touchcancel', snapBack, { passive: true });
   }
@@ -310,12 +290,15 @@
   }
 
   // =========================================================
-  // 1. CLAW / HUD BUTTON CUSTOMIZER (Portrait-Rotation Safe!)
+  // 1. FULL 8-CONTROL HUD CUSTOMIZER (All Clash 3D + AR SVG Buttons)
   // =========================================================
   function openHudCustomizer() {
     closeModalById('lws-hud-editor');
     let draft = loadHudLayout();
     let selKey = 'fire';
+
+    const iconRound = 'width:48px;height:48px;border-radius:50%;background:rgba(12,20,36,0.72);border:2px solid rgba(255,255,255,0.82);display:flex;align-items:center;justify-content:center;color:#fff;';
+    const circleBtn = 'width:76px;height:76px;border-radius:50%;background:rgba(12,22,42,0.58);border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;';
 
     const wrap = document.createElement('div');
     wrap.id = 'lws-hud-editor';
@@ -327,7 +310,7 @@
       '<button class="lws-btn-dark" id="lwh-p-claw3" style="min-width:auto;padding:4px 8px;font-size:10px;">3-CLAW</button>',
       '<button class="lws-btn-dark" id="lwh-p-claw4" style="min-width:auto;padding:4px 8px;font-size:10px;">4-CLAW</button>',
       '</div>',
-      '<div style="display:flex;align-items:center;gap:8px;flex:1;max-width:240px;">',
+      '<div style="display:flex;align-items:center;gap:8px;flex:1;max-width:230px;">',
       '<span style="font-size:12px;font-weight:900;color:#38bdf8;">SIZE</span>',
       '<input id="lwh-size" type="range" min="65" max="170" value="100" style="flex:1;accent-color:#00e676;cursor:pointer;" />',
       '<span id="lwh-size-val" style="font-size:12px;font-weight:900;min-width:38px;">100%</span>',
@@ -336,14 +319,19 @@
       '<button class="lws-btn-dark" id="lwh-reset" style="min-width:auto;padding:6px 10px;font-size:11px;">RESET</button>',
       '<button class="lws-btn-dark" id="lwh-cancel" style="min-width:auto;padding:6px 10px;font-size:11px;">CANCEL</button>',
       '<button class="lws-btn-green" id="lwh-save" style="min-width:auto;padding:6px 14px;font-size:11px;">SAVE</button>',
-      '</div>',
-      '</div>',
+      '</div></div>',
       '<div class="lws-hud-stage" id="lwh-stage">',
-      '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border:1.5px dashed rgba(255,255,255,0.45);border-radius:50%;pointer-events:none;"></div>',
-      '<div style="position:absolute;top:8px;left:50%;transform:translateX(-50%);font-size:11px;color:#7dd3fc;font-weight:800;pointer-events:none;">TAP &amp; DRAG ANY BUTTON • USE SLIDER FOR SIZE</div>',
-      '<div class="lws-hud-drag" id="lwh-btn-aim" data-hbtn="aim"><div style="width:78px;height:78px;border-radius:50%;background:rgba(12,22,42,0.55);border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-family:Orbitron,sans-serif;font-style:italic;font-size:12px;font-weight:800;">AIM</div></div>',
-      '<div class="lws-hud-drag" id="lwh-btn-reload" data-hbtn="reload"><div style="background:rgba(20,40,72,0.92);border:1.5px solid rgba(148,163,184,0.65);padding:9px 14px;font-weight:800;font-size:12px;letter-spacing:1px;clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%);">RELOAD</div></div>',
-      '<div class="lws-hud-drag" id="lwh-btn-fire" data-hbtn="fire"><div style="width:78px;height:78px;border-radius:50%;background:rgba(0,168,79,0.28);border:2.5px solid #00e676;display:flex;align-items:center;justify-content:center;font-family:Orbitron,sans-serif;font-style:italic;font-size:12px;font-weight:800;">FIRE</div></div>',
+      '<div style="position:absolute;top:44%;left:51%;transform:translate(-50%,-50%);width:18px;height:18px;border:1.5px dashed rgba(255,255,255,0.45);border-radius:50%;pointer-events:none;"></div>',
+      '<div style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-size:10.5px;color:#7dd3fc;font-weight:800;pointer-events:none;">DRAG ANY ICON OR JOYSTICK • RESIZE WITH SLIDER</div>',
+
+      '<div class="lws-hud-drag" id="lwh-btn-joy"><div style="width:118px;height:118px;border-radius:50%;background:rgba(10,18,32,0.55);border:2px solid rgba(255,255,255,0.55);position:relative;"><div style="position:absolute;top:50%;left:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,0.48);border:2px solid #fff;"></div></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-sprint"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="14" cy="4.5" r="2"/><path d="M10 9l3-1 3 3-3 3 3 6"/><path d="M10 9l-3 3"/><path d="M11 14l-4 5"/><path d="M4 10h3M3 14h3"/></svg></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-crouch"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="5.5" r="2"/><path d="M9 10h6l2 4-4 2v4"/><path d="M9 10l-2 5 4 2"/></svg></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-switchBtn"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 3l4 4-4 4"/><path d="M20 7H8"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h12"/></svg></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-chat"><div style="display:flex;align-items:center;gap:6px;background:rgba(10,16,28,0.85);border:1px solid rgba(148,163,184,0.5);border-radius:6px;padding:5px 10px;font-size:11px;font-weight:800;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>CHAT</span></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-aim"><div style="' + circleBtn + '"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-reload"><div style="' + iconRound + 'width:52px;height:52px;"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-fire"><div style="' + circleBtn + 'background:rgba(0,168,79,0.28);border-color:#00e676;"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 20v-7l2-5V3h4v5l2 5v7H8zm2-9h4v7h-4v-7z"/></svg></div></div>',
       '</div>'
     ].join('');
 
@@ -355,7 +343,7 @@
     const selLbl = document.getElementById('lwh-sel-lbl');
 
     function applyVisuals() {
-      ['aim', 'reload', 'fire'].forEach(function (k) {
+      HUD_KEYS.forEach(function (k) {
         const el = document.getElementById('lwh-btn-' + k);
         if (!el) return;
         const cfg = draft[k];
@@ -367,19 +355,17 @@
       const pct = Math.round(draft[selKey].scale * 100);
       slider.value = String(pct);
       sizeLbl.textContent = pct + '%';
-      selLbl.textContent = selKey.toUpperCase();
+      selLbl.textContent = HUD_LABELS[selKey] || selKey.toUpperCase();
     }
 
     let draggingKey = null;
-    ['aim', 'reload', 'fire'].forEach(function (k) {
+    HUD_KEYS.forEach(function (k) {
       const el = document.getElementById('lwh-btn-' + k);
+      if (!el) return;
       el.addEventListener('pointerdown', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        selKey = k;
-        draggingKey = k;
-        playMenuTap('tip');
-        applyVisuals();
+        e.preventDefault(); e.stopPropagation();
+        selKey = k; draggingKey = k;
+        playMenuTap('tip'); applyVisuals();
       });
     });
 
@@ -387,13 +373,11 @@
       if (!draggingKey) return;
       const r = stage.getBoundingClientRect();
       if (!r.width || !r.height) return;
-
       const rot = window.innerHeight > window.innerWidth;
       const xp = rot ? (((e.clientY - r.top) / r.height) * 100) : (((e.clientX - r.left) / r.width) * 100);
       const yp = rot ? (((r.right - e.clientX) / r.width) * 100) : (((e.clientY - r.top) / r.height) * 100);
-
-      draft[draggingKey].x = Math.max(6, Math.min(94, xp));
-      draft[draggingKey].y = Math.max(12, Math.min(92, yp));
+      draft[draggingKey].x = Math.max(5, Math.min(95, xp));
+      draft[draggingKey].y = Math.max(10, Math.min(92, yp));
       applyVisuals();
     });
 
@@ -407,42 +391,40 @@
     };
 
     document.getElementById('lwh-p-thumb').onclick = function () {
-      playMenuTap('tip');
-      draft = JSON.parse(JSON.stringify(DEFAULT_HUD));
-      applyVisuals();
+      playMenuTap('tip'); draft = cloneDefaultHud(); applyVisuals();
     };
     document.getElementById('lwh-p-claw3').onclick = function () {
       playMenuTap('tip');
-      draft = {
+      draft = Object.assign(cloneDefaultHud(), {
         fire: { x: 14, y: 24, scale: 1.15 },
         aim: { x: 88, y: 74, scale: 1.0 },
-        reload: { x: 76, y: 86, scale: 1.0 }
-      };
+        reload: { x: 76, y: 86, scale: 1.0 },
+        joy: { x: 13, y: 72, scale: 1.0 },
+        sprint: { x: 13, y: 48, scale: 1.0 }
+      });
       applyVisuals();
     };
     document.getElementById('lwh-p-claw4').onclick = function () {
       playMenuTap('tip');
-      draft = {
+      draft = Object.assign(cloneDefaultHud(), {
         fire: { x: 14, y: 24, scale: 1.18 },
         aim: { x: 86, y: 24, scale: 1.12 },
-        reload: { x: 86, y: 84, scale: 1.0 }
-      };
+        reload: { x: 86, y: 84, scale: 1.0 },
+        joy: { x: 13, y: 72, scale: 1.0 },
+        sprint: { x: 13, y: 48, scale: 1.0 }
+      });
       applyVisuals();
     };
 
     document.getElementById('lwh-reset').onclick = function () {
-      playMenuTap('toggle_off');
-      draft = JSON.parse(JSON.stringify(DEFAULT_HUD));
-      applyVisuals();
+      playMenuTap('toggle_off'); draft = cloneDefaultHud(); applyVisuals();
     };
-
     document.getElementById('lwh-cancel').onclick = function () {
       playMenuTap('btn');
       window.removeEventListener('pointerup', stopDrag);
       window.removeEventListener('pointercancel', stopDrag);
       wrap.remove();
     };
-
     document.getElementById('lwh-save').onclick = function () {
       playMenuTap('toggle_on');
       try { localStorage.setItem(HUD_KEY, JSON.stringify(draft)); } catch (e) {}
@@ -459,7 +441,7 @@
   }
 
   // =========================================================
-  // 2. NEW: CLASH 3D TPP CAMERA CUSTOMIZER (Back-Only Zoom / Height / Shoulder)
+  // 2. CLASH 3D TPP CAMERA CUSTOMIZER
   // =========================================================
   function openArenaCamCustomizer() {
     closeModalById('lws-cam-modal');
@@ -476,31 +458,22 @@
       '<div id="lwcam-prev" style="height:175px;background:radial-gradient(circle,#1e3a6d 0%,#061329 100%);border:1px solid rgba(56,189,248,0.4);position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:center;">',
       '<div id="lwcam-prev-lbl" style="position:absolute;top:6px;left:6px;right:6px;text-align:center;font-size:10px;font-weight:900;color:#00e676;"></div>',
       '<svg id="lwcam-svg" viewBox="0 0 120 180" style="width:120px;height:165px;transition:transform 0.14s ease-out;">',
-      '<circle cx="60" cy="42" r="16" fill="#f97316" stroke="#fff" stroke-width="2"/>',
-      '<path d="M36,64 L84,64 L78,122 L42,122 Z" fill="#ea580c" stroke="#fff" stroke-width="2"/>',
-      '<rect x="44" y="122" width="12" height="44" fill="#1e293b"/>',
-      '<rect x="64" y="122" width="12" height="44" fill="#1e293b"/>',
-      '</svg>',
-      '</div>',
+      '<circle cx="60" cy="42" r="16" fill="#38bdf8" stroke="#fff" stroke-width="2"/>',
+      '<path d="M36,64 L84,64 L78,122 L42,122 Z" fill="#0284c7" stroke="#fff" stroke-width="2"/>',
+      '<rect x="44" y="122" width="12" height="44" fill="#1e293b"/><rect x="64" y="122" width="12" height="44" fill="#1e293b"/></svg></div>',
       '<div style="display:flex;flex-direction:column;gap:10px;">',
-      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:2px;"><span>DISTANCE (PASS / DOOR)</span><span id="lwcam-d-val" style="color:#38bdf8;"></span></div>',
-      '<input id="lwcam-d" type="range" min="130" max="460" value="265" style="width:100%;accent-color:#00e676;" /></div>',
-      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:2px;"><span>HEIGHT (UPAR / NICHE)</span><span id="lwcam-h-val" style="color:#38bdf8;"></span></div>',
-      '<input id="lwcam-h" type="range" min="128" max="230" value="172" style="width:100%;accent-color:#00e676;" /></div>',
-      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:2px;"><span>SHOULDER SIDE</span><span id="lwcam-s-val" style="color:#38bdf8;"></span></div>',
-      '<input id="lwcam-s" type="range" min="25" max="105" value="68" style="width:100%;accent-color:#00e676;" /></div>',
+      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:2px;"><span>DISTANCE</span><span id="lwcam-d-val" style="color:#38bdf8;"></span></div><input id="lwcam-d" type="range" min="135" max="420" value="225" style="width:100%;accent-color:#00e676;" /></div>',
+      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:2px;"><span>HEIGHT</span><span id="lwcam-h-val" style="color:#38bdf8;"></span></div><input id="lwcam-h" type="range" min="135" max="220" value="162" style="width:100%;accent-color:#00e676;" /></div>',
+      '<div><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:2px;"><span>SHOULDER SIDE</span><span id="lwcam-s-val" style="color:#38bdf8;"></span></div><input id="lwcam-s" type="range" min="25" max="100" value="58" style="width:100%;accent-color:#00e676;" /></div>',
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">',
       '<button class="lws-btn-dark" id="lwcam-p-back" style="min-width:auto;flex:1;padding:6px 8px;font-size:11px;">CLOSE BACK</button>',
       '<button class="lws-btn-dark" id="lwcam-p-tac" style="min-width:auto;flex:1;padding:6px 8px;font-size:11px;">TACTICAL</button>',
       '<button class="lws-btn-dark" id="lwcam-p-wide" style="min-width:auto;flex:1;padding:6px 8px;font-size:11px;">WIDE</button>',
-      '</div>',
-      '</div>',
-      '</div>',
+      '</div></div></div>',
       '<div style="display:flex;gap:10px;justify-content:flex-end;">',
       '<button class="lws-btn-dark" id="lwcam-cancel" style="min-width:110px;padding:9px 14px;">CANCEL</button>',
       '<button class="lws-btn-green" id="lwcam-save" style="min-width:130px;padding:9px 18px;">SAVE CAMERA</button>',
-      '</div>',
-      '</div>'
+      '</div></div>'
     ].join('');
 
     document.body.appendChild(modal);
@@ -521,34 +494,20 @@
       dLbl.textContent = draft.dist.toFixed(2) + ' M';
       hLbl.textContent = draft.height.toFixed(2) + ' M';
       sLbl.textContent = draft.shoulder.toFixed(2) + ' M';
-
-      // Visual framing simulation inside preview box
-      const zoomScale = 2.65 / draft.dist;
-      const shiftY = (draft.height - 1.65) * 42;
+      const zoomScale = 2.25 / draft.dist;
+      const shiftY = (draft.height - 1.60) * 42;
       const shiftX = -(draft.shoulder - 0.5) * 28;
       prevSvg.style.transform = 'translate(' + shiftX.toFixed(1) + 'px,' + shiftY.toFixed(1) + 'px) scale(' + Math.max(0.65, Math.min(2.15, zoomScale)).toFixed(2) + ')';
-      prevLbl.textContent = draft.dist <= 1.85 ? 'ONLY BACK / CLOSE' : (draft.dist >= 3.4 ? 'FULL BODY WIDE' : 'TACTICAL SHOULDER');
+      prevLbl.textContent = draft.dist <= 1.85 ? 'CLOSE BACK' : (draft.dist >= 3.1 ? 'FULL BODY WIDE' : 'TACTICAL DEFAULT');
     }
 
     dIn.oninput = function () { draft.dist = Number(this.value) / 100; syncUI(); };
     hIn.oninput = function () { draft.height = Number(this.value) / 100; syncUI(); };
     sIn.oninput = function () { draft.shoulder = Number(this.value) / 100; syncUI(); };
 
-    document.getElementById('lwcam-p-back').onclick = function () {
-      playMenuTap('tip');
-      draft = { dist: 1.50, height: 1.68, shoulder: 0.60, pitchBias: 0.04 };
-      syncUI();
-    };
-    document.getElementById('lwcam-p-tac').onclick = function () {
-      playMenuTap('tip');
-      draft = Object.assign({}, DEFAULT_ARENA_CAM);
-      syncUI();
-    };
-    document.getElementById('lwcam-p-wide').onclick = function () {
-      playMenuTap('tip');
-      draft = { dist: 3.85, height: 1.92, shoulder: 0.80, pitchBias: 0.04 };
-      syncUI();
-    };
+    document.getElementById('lwcam-p-back').onclick = function () { playMenuTap('tip'); draft = { dist: 1.55, height: 1.56, shoulder: 0.54, pitchBias: 0.04 }; syncUI(); };
+    document.getElementById('lwcam-p-tac').onclick = function () { playMenuTap('tip'); draft = Object.assign({}, DEFAULT_ARENA_CAM); syncUI(); };
+    document.getElementById('lwcam-p-wide').onclick = function () { playMenuTap('tip'); draft = { dist: 3.45, height: 1.85, shoulder: 0.72, pitchBias: 0.04 }; syncUI(); };
 
     function close() { playMenuTap('btn'); closeModalById('lws-cam-modal'); }
     document.getElementById('lwcam-x').onclick = close;
@@ -561,7 +520,6 @@
       }
       closeModalById('lws-cam-modal');
     };
-
     syncUI();
   }
 
@@ -574,12 +532,11 @@
       '<div class="lws-modal-box" style="max-width:420px;">',
       '<div class="lws-modal-head"><span class="lws-modal-title">EDIT USERNAME</span><button class="lws-modal-x" id="lws-name-x">✕</button></div>',
       '<div style="font-size:13px;color:#cbd5e1;font-weight:700;margin-bottom:8px;">Enter your callsign (max 16 characters):</div>',
-      '<input type="text" id="lws-name-inp" class="lws-name-input" maxlength="16" autocomplete="off" spellcheck="false" />',
+      '<input type="text" id="lws-name-inp" class="lws-name-input" data-no-fs="1" maxlength="16" autocomplete="off" spellcheck="false" />',
       '<div style="display:flex;gap:10px;justify-content:flex-end;">',
       '<button class="lws-btn-dark" style="min-width:110px;padding:8px 14px;" id="lws-name-cancel">CANCEL</button>',
       '<button class="lws-btn-green" style="min-width:120px;padding:8px 16px;" id="lws-name-save">SAVE</button>',
-      '</div>',
-      '</div>'
+      '</div></div>'
     ].join('');
     document.body.appendChild(modal);
 
@@ -590,15 +547,11 @@
     function commitName() {
       playMenuTap('toggle_on');
       const val = inp.value.trim().slice(0, 16);
-      if (val) {
-        st.username = val;
-        saveState();
-      }
+      if (val) { st.username = val; saveState(); }
       closeModalById('lws-edit-name-modal');
       setTimeout(keepLandscapeFullscreen, 120);
       renderFullSettings();
     }
-
     function cancelName() {
       playMenuTap('btn');
       closeModalById('lws-edit-name-modal');
@@ -608,9 +561,7 @@
     document.getElementById('lws-name-x').onclick = cancelName;
     document.getElementById('lws-name-cancel').onclick = cancelName;
     document.getElementById('lws-name-save').onclick = commitName;
-    inp.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') commitName();
-    });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') commitName(); });
   }
 
   function openLanguageModal() {
@@ -618,8 +569,7 @@
     const langs = getLangList();
     const curCode = getSavedLangCode();
     const gridHtml = langs.map(function (l) {
-      const isAct = l.code === curCode;
-      return '<button class="lws-lang-btn ' + (isAct ? 'active' : '') + '" onclick="window._lwsPickLang(\'' + l.code + '\')">' + escHtml(l.label) + '</button>';
+      return '<button class="lws-lang-btn ' + (l.code === curCode ? 'active' : '') + '" onclick="window._lwsPickLang(\'' + l.code + '\')">' + escHtml(l.label) + '</button>';
     }).join('');
 
     const modal = document.createElement('div');
@@ -628,15 +578,10 @@
     modal.innerHTML = [
       '<div class="lws-modal-box" style="max-width:600px;">',
       '<div class="lws-modal-head"><span class="lws-modal-title">LANGUAGE (' + langs.length + ')</span><button class="lws-modal-x" id="lws-lang-x">✕</button></div>',
-      '<div class="lws-lang-grid">' + gridHtml + '</div>',
-      '</div>'
+      '<div class="lws-lang-grid">' + gridHtml + '</div></div>'
     ].join('');
     document.body.appendChild(modal);
-
-    document.getElementById('lws-lang-x').onclick = function () {
-      playMenuTap('btn');
-      closeModalById('lws-lang-modal');
-    };
+    document.getElementById('lws-lang-x').onclick = function () { playMenuTap('btn'); closeModalById('lws-lang-modal'); };
   }
 
   function openDeleteConfirmModal() {
@@ -651,8 +596,7 @@
       '<div style="display:flex;gap:10px;justify-content:flex-end;">',
       '<button class="lws-btn-dark" style="min-width:110px;padding:8px 14px;" id="lws-del-no">CANCEL</button>',
       '<button class="lws-btn-dark" style="min-width:120px;padding:8px 16px;background:#dc2626;border-color:#f87171;color:#fff;" id="lws-del-yes">DELETE</button>',
-      '</div>',
-      '</div>'
+      '</div></div>'
     ].join('');
     document.body.appendChild(modal);
 
@@ -660,23 +604,17 @@
     document.getElementById('lws-del-no').onclick = function () { playMenuTap('btn'); closeModalById('lws-del-modal'); };
     document.getElementById('lws-del-yes').onclick = function () {
       playMenuTap('toggle_off');
-      if (window.LW && typeof window.LW.resetAllData === 'function') {
-        window.LW.resetAllData();
-      } else {
-        try { localStorage.clear(); } catch (e) {}
-        location.reload();
-      }
+      if (window.LW && typeof window.LW.resetAllData === 'function') window.LW.resetAllData();
+      else { try { localStorage.clear(); } catch (e) {} location.reload(); }
     };
   }
 
   function renderCreditsHTML() {
     return MODEL_CREDITS.map(function (c) {
-      return (
-        '<div style="background:rgba(12,28,54,0.72);border:1px solid rgba(148,163,184,0.22);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">' +
+      return '<div style="background:rgba(12,28,54,0.72);border:1px solid rgba(148,163,184,0.22);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">' +
         '<div><div style="font-size:13px;font-weight:800;color:#38bdf8;">' + escHtml(c.item) + '</div>' +
         '<div style="font-size:11px;color:#cbd5e1;">"' + escHtml(c.title) + '" by <b style="color:#fff;">' + escHtml(c.author) + '</b></div></div>' +
-        '<span style="font-size:10px;font-weight:900;color:#00e676;background:rgba(0,230,118,0.14);padding:2px 8px;">' + escHtml(c.lic) + '</span></div>'
-      );
+        '<span style="font-size:10px;font-weight:900;color:#00e676;background:rgba(0,230,118,0.14);padding:2px 8px;">' + escHtml(c.lic) + '</span></div>';
     }).join('');
   }
 
@@ -709,21 +647,18 @@
         '<div class="lws-sec-lbl">AUDIO</div>',
         '<div class="lws-card"><div><div class="lws-card-title">SOUND</div><div class="lws-card-sub">Game and menu sound.</div></div>' + toggleHtml('sound') + '</div>',
         '<div class="lws-sec-lbl">CONTROLS &amp; CAMERA</div>',
-        '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, RELOAD and AIM buttons.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
-        '<div class="lws-card"><div><div class="lws-card-title">CLASH 3D CAMERA (TPP)</div><div class="lws-card-sub">Adjust camera distance (only back view), height &amp; shoulder.</div></div><button class="lws-btn-green" onclick="window._lwsOpenCam()">ADJUST CAMERA</button></div>',
+        '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, AIM, RELOAD, SPRINT, CROUCH, SWITCH, CHAT &amp; JOYSTICK.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
+        '<div class="lws-card"><div><div class="lws-card-title">CLASH 3D CAMERA (TPP)</div><div class="lws-card-sub">Adjust camera distance, height &amp; shoulder.</div></div><button class="lws-btn-green" onclick="window._lwsOpenCam()">ADJUST CAMERA</button></div>',
         '<div class="lws-card"><div><div class="lws-card-title">FLICK TO RELOAD</div><div class="lws-card-sub">Snap the phone down to reload.</div></div>' + toggleHtml('flickReload') + '</div>'
       ].join('');
     }
     if (activeSubTab === 'ALERTS') {
-      return [
-        '<div class="lws-sec-lbl">DELIVERY</div>',
-        '<div class="lws-card"><div class="lws-card-title">NOTIFICATIONS</div>' + toggleHtml('notifications') + '</div>'
-      ].join('');
+      return ['<div class="lws-sec-lbl">DELIVERY</div>', '<div class="lws-card"><div class="lws-card-title">NOTIFICATIONS</div>' + toggleHtml('notifications') + '</div>'].join('');
     }
     if (activeSubTab === 'PRIVACY') {
       return [
         '<div class="lws-sec-lbl">DIAGNOSTICS</div>',
-        '<div class="lws-card"><div><div class="lws-card-title">BUG REPORTS</div><div class="lws-card-sub">Gameplay, device and sensor data to fix bugs and improve the game. Never camera images.</div></div>' + toggleHtml('bugReports') + '</div>',
+        '<div class="lws-card"><div><div class="lws-card-title">BUG REPORTS</div><div class="lws-card-sub">Gameplay, device and sensor data to fix bugs. Never camera images.</div></div>' + toggleHtml('bugReports') + '</div>',
         '<div style="flex-shrink:0;"><button class="lws-btn-dark" style="min-width:240px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Local bug report data cleared.\')">DELETE BUG REPORT DATA</button></div>',
         '<div class="lws-sec-lbl">POLICY &amp; ADS</div>',
         '<div class="lws-btn-row"><button class="lws-btn-dark" style="min-width:210px;" onclick="window._lwsBtnTap();window.open(\'privacy.html\',\'_blank\')">PRIVACY POLICY</button><button class="lws-btn-dark" style="min-width:210px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Personalized ads are currently disabled.\')">AD PRIVACY OPTIONS</button></div>',
@@ -758,7 +693,7 @@
     }).join('');
 
     root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.0 • LASER ARENA AR • SEASON 1</div></div>',
+      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.6 • LASER ARENA AR • SEASON 1</div></div>',
       '<div class="lws-main" id="lws-elastic-display">',
       '<div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div>',
       '<div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div>',
@@ -768,19 +703,12 @@
     const mainDisplay = document.getElementById('lws-elastic-display');
     const sidebar = document.getElementById('lws-sidebar-panel');
     const panel = document.getElementById('lws-scroll-panel');
-
     if (panel) panel.scrollTop = 0;
-
     attachFullElastic(panel, mainDisplay);
     attachFullElastic(sidebar, mainDisplay);
   }
 
-  function openSettings() {
-    syncFromMasterState();
-    playMenuTap('btn');
-    activeSubTab = 'ACCOUNT';
-    renderFullSettings();
-  }
+  function openSettings() { syncFromMasterState(); playMenuTap('btn'); activeSubTab = 'ACCOUNT'; renderFullSettings(); }
 
   function closeSettings() {
     playMenuTap('btn');
@@ -791,22 +719,14 @@
     closeModalById('lws-cam-modal');
     const root = document.getElementById('lw-settings-root');
     if (root) root.remove();
-    if (window.LW && window.LW.lobby && typeof window.LW.lobby.open === 'function') {
-      window.LW.lobby.open('HOME');
-    } else if (typeof window._origSwitchLobbyTab === 'function') {
-      window._origSwitchLobbyTab('HOME');
-    }
+    if (window.LW && window.LW.lobby && typeof window.LW.lobby.open === 'function') window.LW.lobby.open('HOME');
+    else if (typeof window._origSwitchLobbyTab === 'function') window._origSwitchLobbyTab('HOME');
   }
 
   window._lwsBtnTap = function () { playMenuTap('btn'); };
   window._lwsNotice = function (msg) { showNotice(msg, 'SETTINGS'); };
   window._lwsTab = function (t) { playMenuTap('tab'); activeSubTab = t; renderFullSettings(); };
-  window._lwsToggle = function (k) {
-    st[k] = !st[k];
-    saveState();
-    playMenuTap(st[k] ? 'toggle_on' : 'toggle_off');
-    renderFullSettings();
-  };
+  window._lwsToggle = function (k) { st[k] = !st[k]; saveState(); playMenuTap(st[k] ? 'toggle_on' : 'toggle_off'); renderFullSettings(); };
   window._lwsOpenHud = function () { playMenuTap('btn'); openHudCustomizer(); };
   window._lwsOpenCam = function () { playMenuTap('btn'); openArenaCamCustomizer(); };
   window._lwsEditName = function () { playMenuTap('btn'); openEditNameModal(); };
@@ -814,9 +734,7 @@
   window._lwsDeleteAccount = function () { playMenuTap('btn'); openDeleteConfirmModal(); };
   window._lwsSignOut = function () {
     playMenuTap('btn');
-    if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') {
-      window.LW.backend.signOut();
-    }
+    if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') window.LW.backend.signOut();
     showNotice('Signed out of session.', 'SESSION');
     renderFullSettings();
   };
@@ -828,30 +746,15 @@
     }
     showNotice('Google Account Linking will activate once Supabase keys are added in backend_bridge.js!', 'GOOGLE LINK');
   };
-
   window._lwsPickLang = function (code) {
-    st.langCode = code;
-    st.language = getLangLabelByCode(code);
-    if (window.LW && window.LW.i18n && typeof window.LW.i18n.setLanguage === 'function') {
-      window.LW.i18n.setLanguage(code);
-    } else if (typeof window.setLanguage === 'function') {
-      window.setLanguage(code);
-    } else {
-      try { localStorage.setItem('lwar2_lang', code); } catch (e) {}
-    }
-    saveState();
-    playMenuTap('toggle_on');
-    closeModalById('lws-lang-modal');
-    renderFullSettings();
+    st.langCode = code; st.language = getLangLabelByCode(code);
+    if (window.LW && window.LW.i18n && typeof window.LW.i18n.setLanguage === 'function') window.LW.i18n.setLanguage(code);
+    else if (typeof window.setLanguage === 'function') window.setLanguage(code);
+    else { try { localStorage.setItem('lwar2_lang', code); } catch (e) {} }
+    saveState(); playMenuTap('toggle_on'); closeModalById('lws-lang-modal'); renderFullSettings();
   };
-
   window._lwsClose = closeSettings;
 
   window.LW = window.LW || {};
-  window.LW.settings = {
-    open: openSettings,
-    close: closeSettings,
-    openHudCustomizer: openHudCustomizer,
-    openArenaCamCustomizer: openArenaCamCustomizer
-  };
+  window.LW.settings = { open: openSettings, close: closeSettings, openHudCustomizer: openHudCustomizer, openArenaCamCustomizer: openArenaCamCustomizer };
 })();
