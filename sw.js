@@ -1,5 +1,5 @@
-/* sw.js - Laser Arena AR v3.0 Service Worker (Play Store TWA & Supabase Safe + Fast 3D GLB Cache) */
-const CACHE_NAME = 'laser-arena-v3.0';
+/* sw.js - Laser Arena AR v3.1 Service Worker (Play Store TWA & Supabase Safe + Fast 3D GLB Cache) */
+const CACHE_NAME = 'laser-arena-v3.1';
 
 const CORE_ASSETS = [
   './',
@@ -11,24 +11,24 @@ const CORE_ASSETS = [
   './lobby_bg.png',
   './loading_bg.png',
   './light_pass_badge.png',
-  './style_v2.css?v=3.0',
-  './core_state.js?v=3.0',
-  './backend_bridge.js?v=3.0',
-  './sfx_pack.js?v=3.0',
-  './translations_v2.js?v=3.0',
-  './weapons_v2.js?v=3.0',
-  './weapon3d.js?v=3.0',
-  './onboarding_v2.js?v=3.0',
-  './ranks_v2.js?v=3.0',
-  './light_pass.js?v=3.0',
-  './coins_wheel.js?v=3.0',
-  './store_v2.js?v=3.0',
-  './armory_looks.js?v=3.0',
-  './standings_v2.js?v=3.0',
-  './lobby_v2.js?v=3.0',
-  './combat_v2.js?v=3.0',
-  './arena3d.js?v=3.0',
-  './settings.js?v=3.0'
+  './style_v2.css?v=3.1',
+  './core_state.js?v=3.1',
+  './backend_bridge.js?v=3.1',
+  './sfx_pack.js?v=3.1',
+  './translations_v2.js?v=3.1',
+  './weapons_v2.js?v=3.1',
+  './weapon3d.js?v=3.1',
+  './onboarding_v2.js?v=3.1',
+  './ranks_v2.js?v=3.1',
+  './light_pass.js?v=3.1',
+  './coins_wheel.js?v=3.1',
+  './store_v2.js?v=3.1',
+  './armory_looks.js?v=3.1',
+  './standings_v2.js?v=3.1',
+  './lobby_v2.js?v=3.1',
+  './combat_v2.js?v=3.1',
+  './arena3d.js?v=3.1',
+  './settings.js?v=3.1'
 ];
 
 self.addEventListener('install', function (e) {

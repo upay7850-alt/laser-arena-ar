@@ -1,6 +1,8 @@
-/* weapon3d.js - Unified Zero-Bug 3D GLB Engine, Procedural 3D Attachments (Silencer/Optics/Charms), Studio PMREM Lighting & Store 3D Thumbnails */
+/* weapon3d.js - Laser Arena AR v3.1 (Auto-Upright MP5/Gepard Fix, Realistic Gunmetal Lighting, DRACOLoader Support, Clean Guns Without Clunky Visual Attachments) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
+  const SHOW_PROCEDURAL_ATTACHMENTS = false; // Abilities & silenced sound stay 100% active; external primitive meshes hidden for clean realism
+
   let enginePromise = null;
   const gltfCache = {};
   const gltfLoading = {};
@@ -8,6 +10,7 @@
   const thumbQueue = [];
   let thumbWorkerActive = false;
   let thumbRenderer = null;
+  let dracoLoaderInstance = null;
 
   function loadScriptOnce(src) {
     return new Promise(function (resolve, reject) {
@@ -23,14 +26,8 @@
       s.src = src;
       s.async = true;
       s.setAttribute('data-lw-dyn', src);
-      s.onload = function () {
-        s.setAttribute('data-loaded', '1');
-        resolve();
-      };
-      s.onerror = function (err) {
-        s.setAttribute('data-error', '1');
-        reject(err);
-      };
+      s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
+      s.onerror = function (err) { s.setAttribute('data-error', '1'); reject(err); };
       document.head.appendChild(s);
     });
   }
@@ -49,6 +46,9 @@
         if (window.THREE && !window.THREE.GLTFLoader) {
           await loadScriptOnce(THREE_CDN + '/examples/js/loaders/GLTFLoader.js');
         }
+        if (window.THREE && !window.THREE.DRACOLoader) {
+          await loadScriptOnce(THREE_CDN + '/examples/js/loaders/DRACOLoader.js').catch(function () {});
+        }
         if (window.THREE && !window.THREE.SkeletonUtils) {
           await loadScriptOnce(THREE_CDN + '/examples/js/utils/SkeletonUtils.js').catch(function () {});
         }
@@ -66,6 +66,21 @@
     ensureEngine();
   }
 
+  function getGLTFLoader() {
+    const THREE = window.THREE;
+    const loader = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      try {
+        if (!dracoLoaderInstance) {
+          dracoLoaderInstance = new THREE.DRACOLoader();
+          dracoLoaderInstance.setDecoderPath(THREE_CDN + '/examples/js/libs/draco/');
+        }
+        loader.setDRACOLoader(dracoLoaderInstance);
+      } catch (e) {}
+    }
+    return loader;
+  }
+
   function loadGLBSingle(url) {
     if (gltfCache[url]) return Promise.resolve(gltfCache[url]);
     if (gltfLoading[url]) return gltfLoading[url];
@@ -73,14 +88,15 @@
     gltfLoading[url] = ensureEngine().then(function (ok) {
       if (!ok) throw new Error('Three.js not loaded');
       return new Promise(function (resolve, reject) {
-        const loader = new window.THREE.GLTFLoader();
+        const loader = getGLTFLoader();
         loader.load(url, function (gltf) {
           gltfCache[url] = gltf;
           delete gltfLoading[url];
           resolve(gltf);
         }, undefined, function (err) {
           delete gltfLoading[url];
-          reject(err || new Error('GLB load error: ' + url));
+          const msg = (err && err.message) ? err.message : ('Load failed: ' + url);
+          reject(new Error(msg));
         });
       });
     });
@@ -91,11 +107,15 @@
   async function loadGLB(url, fallbackUrl) {
     try {
       return await loadGLBSingle(url);
-    } catch (e) {
+    } catch (e1) {
       if (fallbackUrl) {
-        return await loadGLBSingle(fallbackUrl);
+        try {
+          return await loadGLBSingle(fallbackUrl);
+        } catch (e2) {
+          throw e2;
+        }
       }
-      throw e;
+      throw e1;
     }
   }
 
@@ -107,15 +127,15 @@
     };
   }
 
-  // Creates a bright procedural Studio Softbox Reflection Map so metallic PBR guns shine clearly
-  function createStudioEnvironment(renderer, scene) {
+  // Balanced studio environment so dark guns stay sleek gunmetal (NOT washed-out chalk white)
+  function createStudioEnvironment(renderer, scene, exposure) {
     const THREE = window.THREE;
     if (!renderer || !scene || !THREE.PMREMGenerator) return null;
 
     try {
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.38;
+      renderer.toneMappingExposure = exposure || 1.02;
 
       const c = document.createElement('canvas');
       c.width = 512;
@@ -123,23 +143,19 @@
       const ctx = c.getContext('2d');
 
       const sky = ctx.createLinearGradient(0, 0, 0, 256);
-      sky.addColorStop(0, '#ffffff');
-      sky.addColorStop(0.28, '#dbeafe');
-      sky.addColorStop(0.55, '#64748b');
-      sky.addColorStop(0.82, '#334155');
-      sky.addColorStop(1, '#1e293b');
+      sky.addColorStop(0, '#cbd5e1');
+      sky.addColorStop(0.35, '#64748b');
+      sky.addColorStop(0.65, '#334155');
+      sky.addColorStop(1, '#0f172a');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, 512, 256);
 
-      // Studio softbox highlights for crisp metallic bevel reflections
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(40, 18, 170, 52);
-      ctx.fillRect(295, 22, 165, 48);
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillRect(10, 95, 110, 44);
-      ctx.fillRect(390, 95, 110, 44);
       ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(185, 105, 140, 32);
+      ctx.fillRect(60, 24, 140, 32);
+      ctx.fillRect(310, 28, 130, 30);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(14, 108, 70, 24);
+      ctx.fillRect(425, 108, 70, 24);
 
       const tex = new THREE.CanvasTexture(c);
       tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -161,24 +177,22 @@
   function addStudioLights(scene, intensityScale) {
     const THREE = window.THREE;
     const k = intensityScale || 1;
-    const amb = new THREE.AmbientLight(0xffffff, 0.95 * k);
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 1.15 * k);
+    const amb = new THREE.AmbientLight(0xffffff, 0.45 * k);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.58 * k);
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.85 * k);
+    const key = new THREE.DirectionalLight(0xffffff, 1.15 * k);
     key.position.set(5, 7, 6);
 
-    const fill = new THREE.DirectionalLight(0xbae6fd, 1.1 * k);
+    const fill = new THREE.DirectionalLight(0x93c5fd, 0.52 * k);
     fill.position.set(-6, 3, 5);
 
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 1.15 * k);
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.65 * k);
     rim.position.set(0, 4, -6);
 
-    const frontBounce = new THREE.DirectionalLight(0xffffff, 0.75 * k);
-    frontBounce.position.set(0, -3, 6);
-
-    scene.add(amb, hemi, key, fill, rim, frontBounce);
+    scene.add(amb, hemi, key, fill, rim);
   }
 
+  // Preserves natural gunmetal colors & textures without over-brightening into white
   function brightenModel(root) {
     if (!root) return;
     root.traverse(function (node) {
@@ -186,25 +200,19 @@
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       const cloned = mats.map(function (m) {
         const cm = m.clone();
-        if (typeof cm.metalness === 'number') {
-          cm.metalness = Math.min(cm.metalness, 0.56);
+        if (typeof cm.envMapIntensity === 'number') {
+          cm.envMapIntensity = 0.62;
         }
-        if (typeof cm.roughness === 'number') {
-          cm.roughness = Math.max(cm.roughness, 0.24);
-        }
-        if (cm.color) {
-          const lum = cm.color.r * 0.299 + cm.color.g * 0.587 + cm.color.b * 0.114;
-          if (!cm.map && lum < 0.09) {
-            cm.color.setHex(0x2d3748);
-          } else if (lum < 0.15) {
-            cm.color.offsetHSL(0, 0, 0.08);
-          }
-        }
-        if (cm.emissive && !cm.emissiveMap) {
-          const eLum = cm.emissive.r + cm.emissive.g + cm.emissive.b;
-          if (eLum < 0.02) {
-            cm.emissive.setHex(0x0b1526);
-            cm.emissiveIntensity = 0.32;
+        if (cm.map) {
+          // Textured guns keep original rich albedo — only prevent mirror-black metalness
+          if (typeof cm.metalness === 'number') cm.metalness = Math.min(cm.metalness, 0.68);
+          if (typeof cm.roughness === 'number') cm.roughness = Math.max(cm.roughness, 0.28);
+        } else {
+          if (typeof cm.metalness === 'number') cm.metalness = Math.min(cm.metalness, 0.55);
+          if (typeof cm.roughness === 'number') cm.roughness = Math.max(cm.roughness, 0.32);
+          if (cm.color) {
+            const lum = cm.color.r * 0.299 + cm.color.g * 0.587 + cm.color.b * 0.114;
+            if (lum < 0.06) cm.color.setHex(0x222933);
           }
         }
         cm.needsUpdate = true;
@@ -224,7 +232,7 @@
     if (finishId === 'MASTERY') {
       ctx.fillStyle = '#18181b';
       ctx.fillRect(0, 0, 256, 256);
-      ctx.strokeStyle = '#f8fafc';
+      ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 22;
       for (let i = -256; i < 512; i += 52) {
         ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 256, 256); ctx.stroke();
@@ -243,14 +251,14 @@
           ctx.fillRect(x, y, 16, 16);
         }
       }
-      ctx.fillStyle = 'rgba(239,68,68,0.4)';
+      ctx.fillStyle = 'rgba(239,68,68,0.45)';
       ctx.fillRect(0, 120, 256, 12);
     } else if (finishId === 'ARCTIC_SHIFT') {
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(0, 0, 256, 256);
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = '#0ea5e9';
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(140, 0); ctx.lineTo(75, 130); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#334155';
       ctx.beginPath(); ctx.moveTo(140, 256); ctx.lineTo(256, 110); ctx.lineTo(256, 256); ctx.closePath(); ctx.fill();
     } else if (finishId === 'LAVA_CORE') {
       ctx.fillStyle = '#1c1917';
@@ -311,12 +319,12 @@
     const tex = makeFinishTexture(finishId);
     const tintMap = {
       MASTERY: 0xe0f2fe,
-      CARBON_WEAVE: 0x94a3b8,
-      ARCTIC_SHIFT: 0xf1f5f9,
-      LAVA_CORE: 0xfb923c,
-      SURVEY: 0xa3e635,
-      SCOUT_CAMO: 0x4ade80,
-      RECON_MATTE: 0x22d3ee,
+      CARBON_WEAVE: 0x64748b,
+      ARCTIC_SHIFT: 0xe2e8f0,
+      LAVA_CORE: 0xf97316,
+      SURVEY: 0x84cc16,
+      SCOUT_CAMO: 0x22c55e,
+      RECON_MATTE: 0x06b6d4,
       GLOWTIDE: 0x2dd4bf
     };
     const tint = tintMap[finishId] || 0xffffff;
@@ -326,13 +334,11 @@
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       mats.forEach(function (m) {
         if (m.color) m.color.setHex(tint);
-        if (tex && !m.map) {
-          m.map = tex;
-        }
+        if (tex && !m.map) m.map = tex;
         if (finishId === 'GLOWTIDE' || finishId === 'LAVA_CORE') {
           if (m.emissive) {
             m.emissive.setHex(finishId === 'GLOWTIDE' ? 0x0d9488 : 0x9a3412);
-            m.emissiveIntensity = 0.45;
+            m.emissiveIntensity = 0.35;
           }
         }
         m.needsUpdate = true;
@@ -342,55 +348,83 @@
     return tex;
   }
 
-  // Analyzes actual 3D geometry so the weapon always points +Z (barrel forward, +Y up)
-  // and extracts real barrel muzzle & top rail coordinates!
-  function analyzeAndStandardizeWeapon(rawScene, targetLength) {
+  // Nested-group standardization: avoids ALL Euler axis gimbal bugs!
+  // Guarantees: barrel along +Z, height upright along +Y (fixes lying-sideways gepard.glb!), thin width along X
+  function analyzeAndStandardizeWeapon(rawScene, targetLength, weaponId) {
     const THREE = window.THREE;
-    const normWrap = new THREE.Group();
     const inner = rawScene.clone(true);
     brightenModel(inner);
-    normWrap.add(inner);
 
-    inner.updateMatrixWorld(true);
-    let box = new THREE.Box3().setFromObject(inner);
+    // Step 1: Align longest axis (barrel length) onto Z
+    const gLen = new THREE.Group();
+    gLen.add(inner);
+    gLen.updateMatrixWorld(true);
+    let box = new THREE.Box3().setFromObject(gLen);
     let size = box.getSize(new THREE.Vector3());
 
-    // Step 1: Ensure longest horizontal dimension lies along Z
-    if (size.x > size.z * 1.12) {
-      inner.rotation.y = Math.PI / 2;
-      inner.updateMatrixWorld(true);
-      box = new THREE.Box3().setFromObject(inner);
-      size = box.getSize(new THREE.Vector3());
+    if (size.x >= size.y && size.x > size.z * 1.1) {
+      gLen.rotation.y = Math.PI / 2;
+    } else if (size.y > size.x && size.y > size.z * 1.1) {
+      gLen.rotation.x = Math.PI / 2;
     }
 
-    // Step 2: Detect which Z end (+Z vs -Z) is the barrel muzzle vs grip/stock!
-    // At the muzzle end, vertices sit higher and have a much narrower vertical span than the stock/grip end.
-    const posMinZ = box.min.z;
-    const posMaxZ = box.max.z;
-    const zSpan = Math.max(0.001, posMaxZ - posMinZ);
-    const sliceDepth = zSpan * 0.22;
+    // Step 2: Ensure gun stands UPRIGHT (fixes models exported lying flat on their side like gepard.glb!)
+    const gRoll = new THREE.Group();
+    gRoll.add(gLen);
+    gRoll.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(gRoll);
+    size = box.getSize(new THREE.Vector3());
 
-    let minEndSumY = 0, minEndCnt = 0, minEndMinY = Infinity, minEndMaxY = -Infinity;
-    let maxEndSumY = 0, maxEndCnt = 0, maxEndMinY = Infinity, maxEndMaxY = -Infinity;
+    if (size.x > size.y * 1.15) {
+      gRoll.rotation.z = Math.PI / 2;
+      gRoll.updateMatrixWorld(true);
+    }
+
+    // Step 2b: Check if upside-down (on real guns, heavy receiver/barrel sits above center Y, grip/mag drops below)
     const vTmp = new THREE.Vector3();
+    box = new THREE.Box3().setFromObject(gRoll);
+    const midY = (box.min.y + box.max.y) * 0.5;
+    let sumY = 0, cntY = 0;
+    inner.traverse(function (node) {
+      if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
+      const pos = node.geometry.attributes.position;
+      const step = Math.max(1, Math.floor(pos.count / 900));
+      for (let i = 0; i < pos.count; i += step) {
+        vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+        sumY += vTmp.y;
+        cntY++;
+      }
+    });
+    if (cntY > 0 && (sumY / cntY) < midY) {
+      gRoll.rotation.z += Math.PI;
+      gRoll.updateMatrixWorld(true);
+    }
+
+    // Step 3: Ensure barrel muzzle faces +Z (stock/grip end is taller vertically than slim barrel tip)
+    const gFlip = new THREE.Group();
+    gFlip.add(gRoll);
+    gFlip.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(gFlip);
+    size = box.getSize(new THREE.Vector3());
+    const sliceDepth = Math.max(0.001, size.z) * 0.22;
+    let minEndMinY = Infinity, minEndMaxY = -Infinity, minEndCnt = 0;
+    let maxEndMinY = Infinity, maxEndMaxY = -Infinity, maxEndCnt = 0;
 
     inner.traverse(function (node) {
       if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
       const pos = node.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(pos.count / 1200));
+      const step = Math.max(1, Math.floor(pos.count / 900));
       for (let i = 0; i < pos.count; i += step) {
         vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
-        if (vTmp.z <= posMinZ + sliceDepth) {
-          minEndSumY += vTmp.y;
-          minEndCnt++;
+        if (vTmp.z <= box.min.z + sliceDepth) {
           if (vTmp.y < minEndMinY) minEndMinY = vTmp.y;
           if (vTmp.y > minEndMaxY) minEndMaxY = vTmp.y;
+          minEndCnt++;
         }
-        if (vTmp.z >= posMaxZ - sliceDepth) {
-          maxEndSumY += vTmp.y;
-          maxEndCnt++;
+        if (vTmp.z >= box.max.z - sliceDepth) {
           if (vTmp.y < maxEndMinY) maxEndMinY = vTmp.y;
           if (vTmp.y > maxEndMaxY) maxEndMaxY = vTmp.y;
+          maxEndCnt++;
         }
       }
     });
@@ -398,38 +432,35 @@
     if (minEndCnt > 0 && maxEndCnt > 0) {
       const minSpanY = minEndMaxY - minEndMinY;
       const maxSpanY = maxEndMaxY - maxEndMinY;
-      const minAvgY = minEndSumY / minEndCnt;
-      const maxAvgY = maxEndSumY / maxEndCnt;
-      // If the -Z end has a thinner barrel span (or sits notably higher), flip 180° so muzzle is at +Z
-      if (minSpanY < maxSpanY * 0.85 || (Math.abs(minSpanY - maxSpanY) < size.y * 0.08 && minAvgY > maxAvgY)) {
-        inner.rotation.y += Math.PI;
-        inner.updateMatrixWorld(true);
+      if (minSpanY < maxSpanY * 0.88) {
+        gFlip.rotation.y = Math.PI;
+        gFlip.updateMatrixWorld(true);
       }
     }
 
-    // Step 3: Center & Scale safely (translate inner BEFORE scaling normWrap)
-    box = new THREE.Box3().setFromObject(inner);
+    // Step 4: Center at (0,0,0) BEFORE scaling normWrap
+    box = new THREE.Box3().setFromObject(gFlip);
     const center = box.getCenter(new THREE.Vector3());
     size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
     const scale = (targetLength || 2.15) / maxDim;
 
-    inner.position.sub(center);
+    gFlip.position.sub(center);
+    const normWrap = new THREE.Group();
+    normWrap.add(gFlip);
     normWrap.scale.setScalar(scale);
     normWrap.updateMatrixWorld(true);
 
-    // Step 4: Measure real normalized anchors (muzzle tip, top rail, under rail, charm side)
+    // Measure muzzle tip coordinates cleanly for tracer/laser spawn
     const normBox = new THREE.Box3().setFromObject(normWrap);
     const normSize = normBox.getSize(new THREE.Vector3());
-
     let tipSumX = 0, tipSumY = 0, tipCnt = 0;
-    let railMaxY = normBox.max.y * 0.82;
     const tipZThresh = normBox.max.z - normSize.z * 0.1;
 
     inner.traverse(function (node) {
       if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
       const pos = node.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(pos.count / 1200));
+      const step = Math.max(1, Math.floor(pos.count / 900));
       for (let i = 0; i < pos.count; i += step) {
         vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
         if (vTmp.z >= tipZThresh && vTmp.y > normBox.min.y + normSize.y * 0.35) {
@@ -437,247 +468,60 @@
           tipSumY += vTmp.y;
           tipCnt++;
         }
-        if (Math.abs(vTmp.z) <= normSize.z * 0.25 && vTmp.y > railMaxY) {
-          railMaxY = vTmp.y;
-        }
       }
     });
 
-    const muzzleX = tipCnt > 0 ? (tipSumX / tipCnt) : 0;
-    const muzzleY = tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.max.y - normSize.y * 0.28);
-
-    // Unscale anchors back into normWrap local coordinates so children added to normWrap match automatically
     const invS = 1 / scale;
+    const muzzleX = (tipCnt > 0 ? (tipSumX / tipCnt) : 0) * invS;
+    const muzzleY = (tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.max.y - normSize.y * 0.28)) * invS;
+    const muzzleZ = normBox.max.z * invS;
+
+    const muzzleAnchor = new THREE.Object3D();
+    muzzleAnchor.position.set(muzzleX, muzzleY, muzzleZ);
+    normWrap.add(muzzleAnchor);
+
+    // Optional clean 3D Charm (NO clunky procedural muzzle/silencer/optic blocks on guns)
     const anchors = {
-      muzzle: new THREE.Vector3(muzzleX * invS, muzzleY * invS, normBox.max.z * invS),
-      optic: new THREE.Vector3(0, (railMaxY + normSize.y * 0.01) * invS, (normSize.z * 0.04) * invS),
-      tactical: new THREE.Vector3((normSize.x * 0.38) * invS, (muzzleY - normSize.y * 0.11) * invS, (normBox.max.z * 0.62) * invS),
-      grip: new THREE.Vector3(0, (muzzleY - normSize.y * 0.16) * invS, (normBox.max.z * 0.38) * invS),
-      mag: new THREE.Vector3(0, (normBox.min.y + normSize.y * 0.04) * invS, (-normSize.z * 0.08) * invS),
-      charm: new THREE.Vector3((normSize.x * 0.56) * invS, (muzzleY - normSize.y * 0.14) * invS, (-normSize.z * 0.16) * invS),
-      localScaleUnit: invS,
-      normSize: normSize
+      muzzle: new THREE.Vector3(muzzleX, muzzleY, muzzleZ),
+      charm: new THREE.Vector3((normSize.x * 0.54) * invS, (muzzleY - normSize.y * 0.14) * invS, (-normSize.z * 0.14) * invS),
+      u: invS
     };
 
     return {
       normWrap: normWrap,
+      muzzleAnchor: muzzleAnchor,
       anchors: anchors
     };
   }
 
-  // Procedural 3D Attachments attached directly inside the 3D Weapon Group (rotates in true 3D!)
-  function build3DAttachments(normWrap, anchors, weaponId, parts, charmId) {
+  function buildOptionalCharm(normWrap, anchors, charmId) {
+    if (!charmId) return null;
     const THREE = window.THREE;
-    const attachRoot = new THREE.Group();
-    const u = anchors.localScaleUnit;
-    const isPistol = weaponId === 'viper' || weaponId === 'onyx';
-    const p = parts || {};
-
-    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.62 });
-    const matteBlack = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.4 });
-    const brightSteel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.68 });
-    const lensMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 });
-
-    // 1. MUZZLE (Silencer / Compensator / Flash Hider)
-    let muzzleTipExtension = 0;
-    const muz = p.MUZZLE || 'std_muzzle';
-    if (muz === 'suppressor') {
-      const len = (isPistol ? 0.52 : 0.48) * u;
-      const rad = (isPistol ? 0.072 : 0.056) * u;
-      const sup = new THREE.Group();
-
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, len, 18), matteBlack);
-      body.rotation.x = Math.PI / 2;
-      body.position.z = len * 0.46;
-      sup.add(body);
-
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.12, rad * 1.12, len * 0.14, 18), darkMetal);
-      collar.rotation.x = Math.PI / 2;
-      collar.position.z = len * 0.05;
-      sup.add(collar);
-
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.04, rad * 1.04, len * 0.06, 18), brightSteel);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.z = len * 0.78;
-      sup.add(ring);
-
-      const bore = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.45, rad * 0.45, 0.02 * u, 12), new THREE.MeshBasicMaterial({ color: 0x020617 }));
-      bore.rotation.x = Math.PI / 2;
-      bore.position.z = len * 0.93;
-      sup.add(bore);
-
-      sup.position.copy(anchors.muzzle);
-      attachRoot.add(sup);
-      muzzleTipExtension = len * 0.94;
-    } else if (muz === 'comp') {
-      const len = 0.22 * u;
-      const cw = 0.10 * u;
-      const ch = 0.12 * u;
-      const comp = new THREE.Group();
-      const blk = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, len), darkMetal);
-      blk.position.z = len * 0.45;
-      comp.add(blk);
-      const slot = new THREE.Mesh(new THREE.BoxGeometry(cw * 1.06, ch * 0.35, len * 0.55), new THREE.MeshBasicMaterial({ color: 0x020617 }));
-      slot.position.z = len * 0.48;
-      comp.add(slot);
-      comp.position.copy(anchors.muzzle);
-      attachRoot.add(comp);
-      muzzleTipExtension = len * 0.92;
-    } else if (muz === 'flash_hider') {
-      const len = 0.18 * u;
-      const rad = 0.048 * u;
-      const fh = new THREE.Group();
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 0.9, len, 10), brightSteel);
-      cyl.rotation.x = Math.PI / 2;
-      cyl.position.z = len * 0.45;
-      fh.add(cyl);
-      fh.position.copy(anchors.muzzle);
-      attachRoot.add(fh);
-      muzzleTipExtension = len * 0.9;
-    }
-
-    // 2. OPTIC (Red Dot / Holo / 2x / 4x / 6x Scope)
-    const optic = p.OPTIC || 'irons';
-    if (optic !== 'irons') {
-      const op = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.11 * u, 0.04 * u, 0.22 * u), matteBlack);
-      base.position.y = 0.02 * u;
-      op.add(base);
-
-      if (optic === 'scope2x' || optic === 'scope4x' || optic === 'sniper6x') {
-        const sLen = (optic === 'sniper6x' ? 0.72 : (optic === 'scope4x' ? 0.56 : 0.42)) * u;
-        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * u, 0.055 * u, sLen, 16), darkMetal);
-        tube.rotation.x = Math.PI / 2;
-        tube.position.y = 0.11 * u;
-        op.add(tube);
-
-        const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * u, 0.058 * u, sLen * 0.24, 16), darkMetal);
-        bell.rotation.x = Math.PI / 2;
-        bell.position.set(0, 0.11 * u, sLen * 0.44);
-        op.add(bell);
-
-        const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * u, 0.07 * u, 0.015 * u, 16), lensMat);
-        glass.rotation.x = Math.PI / 2;
-        glass.position.set(0, 0.11 * u, sLen * 0.56);
-        op.add(glass);
-
-        const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.032 * u, 0.032 * u, 0.045 * u, 12), brightSteel);
-        turret.position.set(0, 0.175 * u, 0);
-        op.add(turret);
-      } else {
-        const hood = new THREE.Mesh(new THREE.BoxGeometry(0.12 * u, 0.10 * u, 0.17 * u), darkMetal);
-        hood.position.y = 0.08 * u;
-        op.add(hood);
-
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.095 * u, 0.07 * u, 0.012 * u), lensMat);
-        glass.position.set(0, 0.08 * u, 0.07 * u);
-        op.add(glass);
-
-        const dotCol = optic === 'greenlight' ? 0x00e676 : 0xef4444;
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.014 * u, 8, 8), new THREE.MeshBasicMaterial({ color: dotCol }));
-        dot.position.set(0, 0.082 * u, 0.01 * u);
-        op.add(dot);
-      }
-      op.position.copy(anchors.optic);
-      attachRoot.add(op);
-    }
-
-    // 3. TACTICAL (Red/Green Laser or Tac Light)
-    const tac = p.TACTICAL || 'no_tac';
-    if (tac !== 'no_tac') {
-      const tg = new THREE.Group();
-      const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(0.075 * u, 0.075 * u, 0.22 * u), matteBlack);
-      tg.add(boxMesh);
-
-      if (tac === 'tac_light') {
-        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * u, 0.04 * u, 0.03 * u, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-        lamp.rotation.x = Math.PI / 2;
-        lamp.position.z = 0.12 * u;
-        tg.add(lamp);
-      } else {
-        const lc = tac === 'green_laser' ? 0x00e676 : 0xef4444;
-        const beamLen = 0.65 * u;
-        const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.008 * u, 0.008 * u, beamLen, 6),
-          new THREE.MeshBasicMaterial({ color: lc, transparent: true, opacity: 0.72 })
-        );
-        beam.rotation.x = Math.PI / 2;
-        beam.position.z = 0.12 * u + beamLen * 0.5;
-        tg.add(beam);
-      }
-      tg.position.copy(anchors.tactical);
-      attachRoot.add(tg);
-    }
-
-    // 4. GRIP (Foregrip / Angled Grip — non-pistols)
-    const grp = p.GRIP || 'std_grip';
-    if (!isPistol && grp !== 'std_grip') {
-      const gg = new THREE.Group();
-      if (grp === 'foregrip') {
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.048 * u, 0.042 * u, 0.24 * u, 12), matteBlack);
-        stem.position.y = -0.12 * u;
-        gg.add(stem);
-      } else {
-        const ang = new THREE.Mesh(new THREE.BoxGeometry(0.08 * u, 0.09 * u, 0.24 * u), matteBlack);
-        ang.rotation.x = 0.35;
-        ang.position.y = -0.05 * u;
-        gg.add(ang);
-      }
-      gg.position.copy(anchors.grip);
-      attachRoot.add(gg);
-    }
-
-    // 5. MAGAZINE (Extended / Fast Mag)
-    const mag = p.MAGAZINE || 'std_mag';
-    if (mag === 'ext_mag' || mag === 'fast_mag') {
-      const mg = new THREE.Mesh(
-        new THREE.BoxGeometry(0.075 * u, (mag === 'ext_mag' ? 0.16 : 0.07) * u, 0.12 * u),
-        mag === 'fast_mag' ? brightSteel : matteBlack
-      );
-      mg.position.copy(anchors.mag);
-      mg.position.y -= 0.06 * u;
-      attachRoot.add(mg);
-    }
-
-    // 6. CHARM (3D Hanging Charm)
-    let charmPivot = null;
-    if (charmId) {
-      const charmColors = {
-        DOG_TAG: 0x94a3b8, HEX_NUT: 0x64748b, DICE: 0xf8fafc,
-        BULLET: 0xd97706, STAR: 0x38bdf8, BOLT: 0x22d3ee,
-        PROP: 0x2dd4bf, CROWN: 0xfacc15
-      };
-      const cc = charmColors[charmId] || 0x38bdf8;
-      charmPivot = new THREE.Group();
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.008 * u, 0.008 * u, 0.08 * u, 6), brightSteel);
-      chain.position.y = -0.04 * u;
-      charmPivot.add(chain);
-
-      const charmBody = new THREE.Mesh(
-        charmId === 'DICE' ? new THREE.BoxGeometry(0.075 * u, 0.075 * u, 0.075 * u)
-          : new THREE.OctahedronGeometry(0.055 * u, 0),
-        new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 0.25, roughness: 0.25, metalness: 0.5 })
-      );
-      charmBody.position.y = -0.105 * u;
-      charmPivot.add(charmBody);
-
-      charmPivot.position.copy(anchors.charm);
-      attachRoot.add(charmPivot);
-    }
-
-    normWrap.add(attachRoot);
-
-    // Muzzle Anchor positioned cleanly at the very front of the barrel OR attached suppressor!
-    const muzzleAnchor = new THREE.Object3D();
-    muzzleAnchor.position.copy(anchors.muzzle);
-    muzzleAnchor.position.z += muzzleTipExtension;
-    normWrap.add(muzzleAnchor);
-
-    return {
-      attachRoot: attachRoot,
-      muzzleAnchor: muzzleAnchor,
-      charmPivot: charmPivot
+    const u = anchors.u;
+    const charmColors = {
+      DOG_TAG: 0x94a3b8, HEX_NUT: 0x64748b, DICE: 0xf8fafc,
+      BULLET: 0xd97706, STAR: 0x38bdf8, BOLT: 0x22d3ee,
+      PROP: 0x2dd4bf, CROWN: 0xfacc15
     };
+    const cc = charmColors[charmId] || 0x38bdf8;
+    const charmPivot = new THREE.Group();
+    const chain = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008 * u, 0.008 * u, 0.08 * u, 6),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.7 })
+    );
+    chain.position.y = -0.04 * u;
+    charmPivot.add(chain);
+
+    const body = new THREE.Mesh(
+      charmId === 'DICE' ? new THREE.BoxGeometry(0.075 * u, 0.075 * u, 0.075 * u)
+        : new THREE.OctahedronGeometry(0.055 * u, 0),
+      new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 0.25, roughness: 0.3, metalness: 0.5 })
+    );
+    body.position.y = -0.105 * u;
+    charmPivot.add(body);
+    charmPivot.position.copy(anchors.charm);
+    normWrap.add(charmPivot);
+    return charmPivot;
   }
 
   async function buildWeaponRig(weaponId, opts) {
@@ -685,19 +529,18 @@
     const ok = await ensureEngine();
     if (!ok) return null;
 
-    const THREE = window.THREE;
     const paths = getWeaponGLBPath(weaponId);
     const gltf = await loadGLB(paths.primary, paths.fallback);
 
-    const std = analyzeAndStandardizeWeapon(gltf.scene, o.targetLength || 2.15);
+    const std = analyzeAndStandardizeWeapon(gltf.scene, o.targetLength || 2.15, weaponId);
     const finishTex = applyFinishToModel(std.normWrap, o.finish || 'FACTORY');
-    const att = build3DAttachments(std.normWrap, std.anchors, weaponId, o.parts, o.charm);
+    const charmPivot = SHOW_PROCEDURAL_ATTACHMENTS ? buildOptionalCharm(std.normWrap, std.anchors, o.charm) : buildOptionalCharm(std.normWrap, std.anchors, o.charm);
 
     return {
       group: std.normWrap,
       anchors: std.anchors,
-      muzzleAnchor: att.muzzleAnchor,
-      charmPivot: att.charmPivot,
+      muzzleAnchor: std.muzzleAnchor,
+      charmPivot: charmPivot,
       dispose: function () {
         if (finishTex) { try { finishTex.dispose(); } catch (e) {} }
         std.normWrap.traverse(function (n) {
@@ -713,7 +556,6 @@
     };
   }
 
-  // Fits camera distance mathematically so EVERY gun fills the frame cleanly!
   function fitCameraToObject(camera, obj, padding) {
     const THREE = window.THREE;
     obj.updateMatrixWorld(true);
@@ -732,19 +574,15 @@
     camera.lookAt(center);
   }
 
-  // =========================================================
-  // INTERACTIVE 3D VIEWER (Home, Store Popup, Armory, Gunsmith, Looks, Inspect)
-  // =========================================================
   function mountViewer(containerEl, opts) {
     const o = opts || {};
     if (!containerEl) return null;
-
     if (containerEl._lwCleanup3D) {
       try { containerEl._lwCleanup3D(); } catch (e) {}
     }
 
     containerEl.innerHTML =
-      '<div class="lw-3d-loader" id="lw-3dl-' + Date.now() + '">' +
+      '<div class="lw-3d-loader">' +
       '<div class="lw-3d-spinner"></div>' +
       '<div class="lw-3d-loader-txt">LOADING 3D...</div></div>';
 
@@ -779,7 +617,10 @@
     async function loadCurrentWeapon() {
       const myTicket = ++loadTicket;
       const loaderEl = containerEl.querySelector('.lw-3d-loader');
-      if (loaderEl) loaderEl.style.display = 'flex';
+      if (loaderEl) {
+        loaderEl.innerHTML = '<div class="lw-3d-spinner"></div><div class="lw-3d-loader-txt">LOADING 3D...</div>';
+        loaderEl.style.display = 'flex';
+      }
 
       const ok = await ensureEngine();
       if (!ok || !isAlive || myTicket !== loadTicket) return;
@@ -796,45 +637,35 @@
           return;
         }
 
-        envRT = createStudioEnvironment(renderer, scene);
+        envRT = createStudioEnvironment(renderer, scene, 1.02);
         addStudioLights(scene, 1.0);
 
         pivot = new THREE.Group();
         pivot.rotation.y = o.initialYaw !== undefined ? o.initialYaw : -Math.PI / 2.25;
-        pivot.rotation.x = o.initialPitch !== undefined ? o.initialPitch : 0.07;
+        pivot.rotation.x = o.initialPitch !== undefined ? o.initialPitch : 0.06;
         scene.add(pivot);
 
         renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;';
         containerEl.appendChild(renderer.domElement);
 
-        let down = false;
-        let sx = 0, sy = 0;
-        let moved = false;
-
+        let down = false, sx = 0, sy = 0, moved = false;
         renderer.domElement.addEventListener('pointerdown', function (e) {
-          down = true;
-          moved = false;
-          sx = e.clientX;
-          sy = e.clientY;
+          down = true; moved = false; sx = e.clientX; sy = e.clientY;
           try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
         });
         renderer.domElement.addEventListener('pointermove', function (e) {
           if (!down || !pivot) return;
-          const isCssRotated = window.innerHeight > window.innerWidth;
-          const rDx = e.clientX - sx;
-          const rDy = e.clientY - sy;
-          const dx = isCssRotated ? rDy : rDx;
-          const dy = isCssRotated ? -rDx : rDy;
+          const rot = window.innerHeight > window.innerWidth;
+          const rDx = e.clientX - sx, rDy = e.clientY - sy;
+          const dx = rot ? rDy : rDx;
+          const dy = rot ? -rDx : rDy;
           if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
           pivot.rotation.y += dx * 0.014;
           pivot.rotation.x = Math.max(-0.65, Math.min(0.65, pivot.rotation.x + dy * 0.01));
-          sx = e.clientX;
-          sy = e.clientY;
+          sx = e.clientX; sy = e.clientY;
         });
         function endDrag() {
-          if (down && !moved && typeof o.onTap === 'function') {
-            o.onTap();
-          }
+          if (down && !moved && typeof o.onTap === 'function') o.onTap();
           down = false;
         }
         renderer.domElement.addEventListener('pointerup', endDrag);
@@ -842,9 +673,7 @@
 
         if (typeof ResizeObserver !== 'undefined') {
           resizeObs = new ResizeObserver(function () {
-            if (updateSize() && activeRig) {
-              fitCameraToObject(camera, pivot, o.fillPadding || 1.18);
-            }
+            if (updateSize() && activeRig) fitCameraToObject(camera, pivot, o.fillPadding || 1.18);
           });
           resizeObs.observe(containerEl);
         }
@@ -855,15 +684,10 @@
           const dt = Math.min(0.05, (ts - lastT) / 1000 || 0.016);
           lastT = ts;
 
-          if (o.autoSpin && !down && pivot) {
-            pivot.rotation.y += dt * 0.35;
-          }
           if (activeRig && activeRig.charmPivot) {
             activeRig.charmPivot.rotation.z = Math.sin(ts * 0.004) * 0.14;
           }
-          if (pivot) {
-            pivot.position.z += (0 - pivot.position.z) * Math.min(1, dt * 14);
-          }
+          if (pivot) pivot.position.z += (0 - pivot.position.z) * Math.min(1, dt * 14);
 
           for (let i = activeBeams.length - 1; i >= 0; i--) {
             const b = activeBeams[i];
@@ -879,9 +703,7 @@
             }
           }
 
-          if (updateSize()) {
-            renderer.render(scene, camera);
-          }
+          if (updateSize()) renderer.render(scene, camera);
           animId = requestAnimationFrame(loop);
         }
         animId = requestAnimationFrame(loop);
@@ -899,13 +721,11 @@
           if (rig) rig.dispose();
           return;
         }
-
         if (activeRig) {
           pivot.remove(activeRig.group);
           activeRig.dispose();
           activeRig = null;
         }
-
         activeRig = rig;
         pivot.add(activeRig.group);
 
@@ -917,8 +737,9 @@
           if (typeof o.onReady === 'function') o.onReady();
         });
       } catch (err) {
+        const reason = err && err.message ? String(err.message).slice(0, 80) : 'Check GLB file';
         if (loaderEl) {
-          loaderEl.innerHTML = '<div class="lw-3d-loader-txt" style="color:#f87171;">MODEL LOAD FAILED</div>';
+          loaderEl.innerHTML = '<div class="lw-3d-loader-txt" style="color:#f87171;text-align:center;padding:0 12px;">MODEL LOAD FAILED<br><span style="font-size:9px;color:#cbd5e1;font-family:sans-serif;">' + reason + '</span></div>';
         }
       }
     }
@@ -938,8 +759,6 @@
         if (!isAlive || !scene || !activeRig || !window.THREE) return;
         const THREE = window.THREE;
         const col = colorHexStr ? parseInt(String(colorHexStr).replace('#', ''), 16) : 0x38bdf8;
-
-        // Slight realistic recoil kick backward along weapon axis
         pivot.position.z -= 0.08;
 
         const muzzlePos = new THREE.Vector3();
@@ -949,14 +768,14 @@
         fwdDir.applyQuaternion(pivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
 
         const flash = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 10, 10),
-          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })
+          new THREE.SphereGeometry(0.065, 8, 8),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 })
         );
         flash.position.copy(muzzlePos);
         scene.add(flash);
-        activeBeams.push({ mesh: flash, dir: new THREE.Vector3(0, 0, 0), life: 0.12, maxLife: 0.12 });
+        activeBeams.push({ mesh: flash, dir: new THREE.Vector3(0, 0, 0), life: 0.1, maxLife: 0.1 });
 
-        const boltGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8);
+        const boltGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 8);
         boltGeo.rotateX(Math.PI / 2);
         const bolt = new THREE.Mesh(
           boltGeo,
@@ -985,9 +804,7 @@
         if (envRT && envRT.dispose) { try { envRT.dispose(); } catch (e) {} }
         if (renderer) {
           try { renderer.dispose(); } catch (e) {}
-          if (renderer.domElement && renderer.domElement.parentNode) {
-            renderer.domElement.remove();
-          }
+          if (renderer.domElement && renderer.domElement.parentNode) renderer.domElement.remove();
           renderer = null;
         }
       }
@@ -997,10 +814,6 @@
     return controller;
   }
 
-  // =========================================================
-  // SINGLE OFFSCREEN 3D THUMBNAIL GENERATOR FOR STORE CARDS
-  // (Uses 1 lightweight offscreen renderer sequentially, cached in memory)
-  // =========================================================
   async function processThumbQueue() {
     if (thumbWorkerActive) return;
     thumbWorkerActive = true;
@@ -1025,8 +838,8 @@
     }
 
     const scene = new THREE.Scene();
-    const envRT = createStudioEnvironment(thumbRenderer, scene);
-    addStudioLights(scene, 1.05);
+    const envRT = createStudioEnvironment(thumbRenderer, scene, 1.02);
+    addStudioLights(scene, 1.0);
     const camera = new THREE.PerspectiveCamera(34, 280 / 160, 0.1, 40);
 
     while (thumbQueue.length > 0) {
@@ -1039,7 +852,7 @@
         const rig = await buildWeaponRig(task.weaponId, { finish: 'FACTORY', targetLength: 2.1 });
         const piv = new THREE.Group();
         piv.rotation.y = -Math.PI / 2.25;
-        piv.rotation.x = 0.08;
+        piv.rotation.x = 0.06;
         piv.add(rig.group);
         scene.add(piv);
 
