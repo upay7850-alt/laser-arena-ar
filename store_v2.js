@@ -1,4 +1,4 @@
-/* store_v2.js - Pure Golden-C Store with Universal Preview & Confirmation Modal for ALL Items */
+/* store_v2.js - Production-Grade Golden-C Store with 3D GLB Weapon Preview + Universal Purchase Modals */
 (function () {
   function t(k) {
     return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k;
@@ -34,6 +34,171 @@
       '.lws2-price-bar.owned { background:rgba(16,185,129,0.2); border:1px solid #00e676; color:#00e676; }'
     ].join('\n');
     document.head.appendChild(s);
+  }
+
+  function attach3D(el) {
+    if (!el) return;
+    let rx = 0;
+    let ry = 0;
+    let down = false;
+    let sx = 0;
+    let sy = 0;
+    el.addEventListener('pointerdown', function (e) {
+      down = true; sx = e.clientX; sy = e.clientY;
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!down) return;
+      ry += (e.clientX - sx) * 0.45;
+      rx -= (e.clientY - sy) * 0.3;
+      rx = Math.max(-32, Math.min(32, rx));
+      sx = e.clientX; sy = e.clientY;
+      el.style.transform = 'rotateX(' + rx.toFixed(1) + 'deg) rotateY(' + ry.toFixed(1) + 'deg)';
+    });
+    function up() { down = false; }
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise(function (resolve, reject) {
+      const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
+      if (existing) {
+        if (existing.getAttribute('data-loaded') === '1') return resolve();
+        existing.addEventListener('load', resolve, { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.setAttribute('data-lw-dyn', src);
+      s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function ensureThreeLoaded() {
+    const p = 'https:' + '//';
+    const threeUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
+    const gltfUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';
+    if (!window.THREE) await loadScriptOnce(threeUrl);
+    if (window.THREE && !window.THREE.GLTFLoader) {
+      await loadScriptOnce(gltfUrl).catch(function () {});
+    }
+    return !!(window.THREE && window.THREE.GLTFLoader);
+  }
+
+  // Smooth 3D weapon mounter for store preview modal with memory cleanup
+  function mountGLBWeapon(containerEl, weaponId, fallbackSVGHTML) {
+    if (!containerEl) return;
+    if (containerEl._lwCleanup3D) {
+      try { containerEl._lwCleanup3D(); } catch (e) {}
+    }
+
+    containerEl.innerHTML =
+      '<div class="lw-3d-fallback" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">' +
+      fallbackSVGHTML + '</div>';
+
+    ensureThreeLoaded().then(function (ok) {
+      if (!ok || !document.body.contains(containerEl)) return;
+      const THREE = window.THREE;
+      const glbPath = './' + weaponId + '.glb';
+
+      const w = containerEl.clientWidth || 320;
+      const h = containerEl.clientHeight || 140;
+      if (w <= 0 || h <= 0) return;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
+      camera.position.set(0, 0, 3.4);
+
+      let renderer = null;
+      try {
+        renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+        renderer.setSize(w, h);
+      } catch (err) {
+        return;
+      }
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+      keyLight.position.set(5, 8, 6);
+      scene.add(keyLight);
+      const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+      fillLight.position.set(-6, -3, -4);
+      scene.add(fillLight);
+
+      const pivot = new THREE.Group();
+      scene.add(pivot);
+
+      let animId = null;
+      let isAlive = true;
+
+      function renderFrame() {
+        if (!isAlive) return;
+        renderer.render(scene, camera);
+        animId = requestAnimationFrame(renderFrame);
+      }
+
+      const loader = new THREE.GLTFLoader();
+      loader.load(glbPath, function (gltf) {
+        if (!isAlive || !document.body.contains(containerEl)) return;
+        const model = gltf.scene;
+
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const targetScale = 2.05 / maxDim;
+
+        model.position.sub(center);
+        model.scale.set(targetScale, targetScale, targetScale);
+        pivot.add(model);
+
+        pivot.rotation.y = -Math.PI / 2.3;
+        pivot.rotation.x = 0.08;
+
+        const fb = containerEl.querySelector('.lw-3d-fallback');
+        if (fb) fb.style.display = 'none';
+
+        renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;';
+        containerEl.appendChild(renderer.domElement);
+        renderFrame();
+
+        let down = false;
+        let sx = 0, sy = 0;
+        renderer.domElement.addEventListener('pointerdown', function (e) {
+          down = true;
+          sx = e.clientX; sy = e.clientY;
+          try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+        renderer.domElement.addEventListener('pointermove', function (e) {
+          if (!down) return;
+          pivot.rotation.y += (e.clientX - sx) * 0.014;
+          pivot.rotation.x = Math.max(-0.6, Math.min(0.6, pivot.rotation.x + (e.clientY - sy) * 0.01));
+          sx = e.clientX; sy = e.clientY;
+        });
+        function stopDrag() { down = false; }
+        renderer.domElement.addEventListener('pointerup', stopDrag);
+        renderer.domElement.addEventListener('pointercancel', stopDrag);
+      }, undefined, function () {
+        attach3D(containerEl.querySelector('.lw-3d-fallback'));
+      });
+
+      containerEl._lwCleanup3D = function () {
+        isAlive = false;
+        if (animId) cancelAnimationFrame(animId);
+        if (renderer) {
+          try { renderer.dispose(); } catch (e) {}
+          if (renderer.domElement && renderer.domElement.parentNode) {
+            renderer.domElement.remove();
+          }
+        }
+      };
+    });
   }
 
   function attachElasticY(el) {
@@ -88,11 +253,17 @@
     if (typeof onAfter === 'function') onAfter();
   }
 
-  // 1. Weapon Preview & Confirmation Modal
+  // 1. Weapon Preview & Confirmation Modal with 3D GLB Integration
   function openWeaponPreviewModal(w, onAfterBuy) {
     sfxUI('card');
     const old = document.getElementById('lw-st-prev-modal');
-    if (old) old.remove();
+    if (old) {
+      const oldStage = old.querySelector('#lwsp-gun-stage');
+      if (oldStage && oldStage._lwCleanup3D) {
+        try { oldStage._lwCleanup3D(); } catch (e) {}
+      }
+      old.remove();
+    }
 
     const st = window.LW.state;
     const W = window.LW.weapons;
@@ -109,8 +280,8 @@
       '<span style="margin-left:8px;background:' + rCol + ';color:#fff;font-size:10px;font-weight:900;padding:2px 8px;">' + esc(w.rarity) + '</span></div>' +
       '<button class="lw-btn-danger" id="lwsp-x" style="padding:4px 12px;">✕</button></div>' +
       '<div style="display:flex;align-items:center;justify-content:center;padding:8px 0;position:relative;">' +
-      '<div style="width:320px;max-width:90%;filter:drop-shadow(0 14px 24px rgba(0,0,0,0.75));">' + W.getWeaponSVG(w.id, { finish: 'FACTORY' }) + '</div>' +
-      '<button class="lw-btn-dark" id="lwsp-try" style="position:absolute;right:4px;bottom:8px;padding:7px 14px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;">▶ ' + esc(t('try_in_ar')) + '</button>' +
+      '<div id="lwsp-gun-stage" style="width:340px;max-width:92%;height:150px;position:relative;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 14px 24px rgba(0,0,0,0.75));"></div>' +
+      '<button class="lw-btn-dark" id="lwsp-try" style="position:absolute;right:4px;bottom:8px;padding:7px 14px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;z-index:5;">▶ ' + esc(t('try_in_ar')) + '</button>' +
       '</div>' +
       '<div style="font-size:13px;color:#cbd5e1;font-weight:700;margin-bottom:10px;">' + esc(w.storeDesc) + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;font-size:11px;font-weight:800;text-align:center;">' +
@@ -127,11 +298,26 @@
 
     document.body.appendChild(wrap);
 
-    function close() { sfxUI('close'); wrap.remove(); }
-    document.getElementById('lwsp-x').onclick = close;
-    document.getElementById('lwsp-cancel').onclick = close;
+    const stageEl = document.getElementById('lwsp-gun-stage');
+    if (stageEl) {
+      mountGLBWeapon(stageEl, w.id, W.getWeaponSVG(w.id, { finish: 'FACTORY' }));
+    }
+
+    function cleanupAndClose() {
+      sfxUI('close');
+      if (stageEl && stageEl._lwCleanup3D) {
+        try { stageEl._lwCleanup3D(); } catch (e) {}
+      }
+      wrap.remove();
+    }
+
+    document.getElementById('lwsp-x').onclick = cleanupAndClose;
+    document.getElementById('lwsp-cancel').onclick = cleanupAndClose;
     document.getElementById('lwsp-try').onclick = function () {
       sfxUI('play');
+      if (stageEl && stageEl._lwCleanup3D) {
+        try { stageEl._lwCleanup3D(); } catch (e) {}
+      }
       wrap.remove();
       if (window.LW && window.LW.combat && typeof window.LW.combat.start === 'function') {
         window.LW.combat.start('TRY', { weaponId: w.id });
@@ -139,13 +325,16 @@
     };
     document.getElementById('lwsp-buy').onclick = function () {
       buyItem({ type: 'WEAPON', val: w.id }, w.price, w.name, 'ARMORY', function () {
+        if (stageEl && stageEl._lwCleanup3D) {
+          try { stageEl._lwCleanup3D(); } catch (e) {}
+        }
         wrap.remove();
         if (typeof onAfterBuy === 'function') onAfterBuy();
       });
     };
   }
 
-  // 2. Universal Preview & Confirmation Modal for Gadgets, Skins, Tracers, Charms, Frames & FX!
+  // 2. Universal Preview & Confirmation Modal for Gadgets, Skins, Tracers, Charms, Frames & FX
   function openItemConfirmModal(opts) {
     sfxUI('card');
     const old = document.getElementById('lw-st-item-modal');

@@ -1,4 +1,4 @@
-/* combat_v2.js - True Landscape 3D Gyroscope, Drag-on-FIRE Aim + Soft Aim-Assist + Custom HUD Layout */
+/* combat_v2.js - True Landscape 3D Gyroscope, Drag-on-FIRE Aim, Soft Aim-Assist, 3D Drone GLB & Headshot Damage System */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -34,7 +34,6 @@
   let dragSX = 0;
   let dragSY = 0;
 
-  // Fire button drag-to-aim tracking
   let firePtrId = null;
   let fireSX = 0;
   let fireSY = 0;
@@ -59,6 +58,9 @@
   let lastPosSendTs = 0;
   let muteDrawerOpen = false;
   let netBound = false;
+
+  // Cached Three.js objects for 3D Drone instances
+  let droneThreeCache = null;
 
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -87,6 +89,36 @@
     } catch (e) {
       return def;
     }
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise(function (resolve, reject) {
+      const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
+      if (existing) {
+        if (existing.getAttribute('data-loaded') === '1') return resolve();
+        existing.addEventListener('load', resolve, { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.setAttribute('data-lw-dyn', src);
+      s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function ensureThreeLoaded() {
+    const p = 'https:' + '//';
+    const threeUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
+    const gltfUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';
+    if (!window.THREE) await loadScriptOnce(threeUrl);
+    if (window.THREE && !window.THREE.GLTFLoader) {
+      await loadScriptOnce(gltfUrl).catch(function () {});
+    }
+    return !!(window.THREE && window.THREE.GLTFLoader);
   }
 
   function getFighterAvatarSVG(teamColor, gunHTML) {
@@ -236,7 +268,6 @@
       aimOffPitch = Math.max(-55, Math.min(55, aimOffPitch - dy * (isADS ? 0.1 : 0.16)));
       syncAim();
 
-      // Subtle thumb-follow visual movement on Fire button (±16px)
       const ox = Math.max(-16, Math.min(16, e.clientX - fireStartX));
       const oy = Math.max(-16, Math.min(16, e.clientY - fireStartY));
       fireBtn.style.transform = 'translate3d(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px,0) scale(0.92)';
@@ -487,9 +518,16 @@
         const sy = cy - (d.pitch - aimPitch) * 10;
         const hitRadius = isADS ? 76 : (d.isBoss ? 84 : 62);
         if (Math.hypot(sx - cx, sy - cy) <= hitRadius) {
-          d.hp -= wStats.dmg;
+          // Check Headshot on Drone (hitting upper/center core)
+          const isHeadshot = sy <= (cy - 12);
+          const finalDmg = Math.round(wStats.dmg * (isHeadshot ? 1.5 : 1.0));
+
+          d.hp -= finalDmg;
           d.hitFlash = 0.14;
           hitAny = true;
+
+          if (isHeadshot) flashBanner('HEADSHOT! ⚡');
+
           if (d.hp <= 0) {
             triggerExplosionFX(sx, sy);
             if (window.LW.sfx) window.LW.sfx.playDroneBlast();
@@ -538,18 +576,23 @@
       });
     } else {
       if (lockedPerson) {
+        // Headshot detection on coco-ssd person bounding box (top 22% is head)
+        const isHeadshot = lockedPerson.bbox && (lockedPerson.bbox[1] + (lockedPerson.bbox[3] * 0.22) >= cy);
+        const finalDmg = Math.round(wStats.dmg * (isHeadshot ? 1.5 : 1.0));
+        if (isHeadshot) flashBanner('HEADSHOT! ⚡');
         if (window.LW.sfx) window.LW.sfx.playHit(false);
-        flashBanner('TARGET HIT! -' + wStats.dmg);
+        flashBanner('TARGET HIT! -' + finalDmg);
+
+        window.LW.net.broadcast({
+          type: 'hit', dmg: finalDmg,
+          shooter: window.LW.state.name,
+          card: window.LW.state.equippedCard,
+          effect: window.LW.state.equippedEffect,
+          weapon: activeWeaponId,
+          team: window.LW.lobby.getRoomInfo().team,
+          mode: mode
+        });
       }
-      window.LW.net.broadcast({
-        type: 'hit', dmg: wStats.dmg,
-        shooter: window.LW.state.name,
-        card: window.LW.state.equippedCard,
-        effect: window.LW.state.equippedEffect,
-        weapon: activeWeaponId,
-        team: window.LW.lobby.getRoomInfo().team,
-        mode: mode
-      });
     }
 
     if (curAmmo === 0) startReload();
@@ -626,6 +669,86 @@
         setTimeout(function () { if (active) spawnDroneWave(); }, 800);
       }
     }
+  }
+
+  // =========================================================
+  // 3D DRONE MAPPINGS FOR SOLO MODE
+  // =========================================================
+  function loadScriptOnce(src) {
+    return new Promise(function (resolve, reject) {
+      const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
+      if (existing) {
+        if (existing.getAttribute('data-loaded') === '1') return resolve();
+        existing.addEventListener('load', resolve, { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.setAttribute('data-lw-dyn', src);
+      s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function ensureThreeLoaded() {
+    const p = 'https:' + '//';
+    const threeUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
+    const gltfUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';
+    if (!window.THREE) await loadScriptOnce(threeUrl);
+    if (window.THREE && !window.THREE.GLTFLoader) {
+      await loadScriptOnce(gltfUrl).catch(function () {});
+    }
+    return !!(window.THREE && window.THREE.GLTFLoader);
+  }
+
+  function initSolo3dDroneScene(containerEl) {
+    if (!containerEl || droneThreeCache) return;
+    ensureThreeLoaded().then(function (ok) {
+      if (!ok || !document.body.contains(containerEl)) return;
+      const THREE = window.THREE;
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
+      camera.position.set(0, 0, 3.8);
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+      const dl = new THREE.DirectionalLight(0xffffff, 1.2);
+      dl.position.set(4, 6, 5);
+      scene.add(dl);
+
+      const pivot = new THREE.Group();
+      scene.add(pivot);
+
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      renderer.setSize(112, 70);
+      renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
+
+      const loader = new THREE.GLTFLoader();
+      loader.load('./drone.glb', function (gltf) {
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        model.position.sub(center);
+        model.scale.setScalar(2.0 / maxDim);
+        pivot.add(model);
+        containerEl.replaceChildren(renderer.domElement);
+
+        function animLoop() {
+          if (!document.body.contains(containerEl)) return;
+          pivot.rotation.y += 0.025;
+          renderer.render(scene, camera);
+          requestAnimationFrame(animLoop);
+        }
+        animLoop();
+        droneThreeCache = true;
+      }, undefined, function () {
+        // Fallback to SVG handled natively by getMiniDroneSVG
+      });
+    });
   }
 
   function spawnDroneWave() {
@@ -758,12 +881,21 @@
                 applyDamageToMe(d.isBoss ? 28 : 16, null);
               }
 
+              const dId = 'lw-3d-drone-' + d.id;
               html +=
                 '<div class="lw-drone-unit" style="left:' + rawX.toFixed(1) + 'px;top:' + rawY.toFixed(1) + 'px;' +
                 (d.hitFlash > 0 ? 'filter:brightness(2.2);' : '') + (d.isBoss ? 'transform:translate(-50%,-50%) scale(1.38);' : '') + '">' +
                 '<div class="lw-drone-arrow"></div>' +
-                getMiniDroneSVG(d.isBoss) +
+                '<div id="' + dId + '" style="width:112px;height:70px;">' + getMiniDroneSVG(d.isBoss) + '</div>' +
                 '<div class="lw-drone-hp-bg"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (d.hp / d.maxHp) * 100).toFixed(0) + '%;"></div></div></div>';
+
+              setTimeout(function () {
+                const el = document.getElementById(dId);
+                if (el && !el.dataset.mounted3d) {
+                  el.dataset.mounted3d = '1';
+                  initSolo3dDroneScene(el);
+                }
+              }, 10);
             } else {
               const edgeX = Math.max(26, Math.min(hud.clientWidth - 26, rawX));
               const edgeY = Math.max(54, Math.min(hud.clientHeight - 54, rawY));
@@ -902,7 +1034,7 @@
         const cam = document.getElementById('camera');
         if (!active || isPaused || !aiModel || !cam || cam.readyState !== 4) return;
         const preds = await aiModel.detect(cam);
-        lockedPerson = preds.some(function (x) { return x.class === 'person' && x.score > 0.5; });
+        lockedPerson = preds.find(function (x) { return x.class === 'person' && x.score > 0.5; }) || null;
       }, 240);
     } catch (e) {}
   }
@@ -1001,6 +1133,7 @@
     isPaused = false;
     isHoldingFire = false;
     firePtrId = null;
+    droneThreeCache = null;
     muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     clearInterval(fireInterval);
@@ -1109,7 +1242,7 @@
     aimPitch = 0;
     recoilY = 0;
     myPosX = 0;
-    lockedPerson = false;
+    lockedPerson = null;
     remotePlayers = {};
 
     activeWeaponId = o.weaponId || window.LW.state.equippedWeapon || 'viper';

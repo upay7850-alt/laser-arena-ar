@@ -1,4 +1,4 @@
-/* settings.js - Light Wars AR Pro Settings + Unified SFX Sync + HUD Button Customizer (FIRE / RELOAD / AIM) */
+/* settings.js - Light Wars AR Pro Settings + Complete 12 Model Credits (HELP) + Unified SFX Sync + HUD Button Customizer */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -8,6 +8,21 @@
     reload: { x: 20, y: 84, scale: 1 },
     fire: { x: 92, y: 83, scale: 1 }
   };
+
+  const MODEL_CREDITS = [
+    { item: 'VIPER (Pistol)', title: 'Pistol', author: 'h1ggs', lic: 'CC Attribution' },
+    { item: 'ONYX (Revolver)', title: 'Revolver Navy Colt S. 1851', author: 'Johan Pindeville', lic: 'CC Attribution' },
+    { item: 'GEPARD (SMG)', title: 'MP5', author: 'STALKER', lic: 'CC Attribution' },
+    { item: 'RATTLER (AR)', title: 'M4A1-Carbine', author: 'The Unknown...', lic: 'CC Attribution' },
+    { item: 'HORNET (SMG)', title: 'KRISS VECTOR', author: 'carolineblueeyes', lic: 'CC Attribution' },
+    { item: 'SQUALL (Shotgun)', title: 'Fabarm SDASS Pro Forces', author: 'Javier Clemente García', lic: 'CC Attribution' },
+    { item: 'LOCUST (SMG)', title: 'SMG_90', author: 'TORI106', lic: 'CC Attribution' },
+    { item: 'KODIAK (Heavy AR)', title: 'AK47 HiGen3D', author: 'turpalalimukaev', lic: 'CC Attribution' },
+    { item: 'CARACAL (Light Pass AR)', title: 'Scar - Fortnite Gun', author: 'Skyrush', lic: 'CC Attribution' },
+    { item: 'DRONE (AR Solo)', title: 'UAV Drone Shop Props', author: 'KojfDiscord', lic: 'CC Attribution' },
+    { item: 'ALPHA OPERATIVE (3D)', title: 'Stellar Operative Set Skin', author: 'Kenny Vertex', lic: 'CC Attribution' },
+    { item: 'CYBER SHADOW (3D)', title: '2B Fanart 3D Model', author: 'spaceparmesan', lic: 'CC Attribution' }
+  ];
 
   const FALLBACK_LANGS = [
     { code: 'hi', label: 'हिंदी' },
@@ -251,7 +266,7 @@
   const ICONS = {
     ACCOUNT: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.5-4 12.5-4 14 0"/></svg>',
     SAFETY: '<svg viewBox="0 0 24 24"><path d="M12 3L2 20h20L12 3zm0 6v5m0 3h.01"/></svg>',
-    GAME: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    GAME: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     ALERTS: '<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
     PRIVACY: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
     HELP: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/></svg>'
@@ -491,6 +506,17 @@
     };
   }
 
+  function renderCreditsHTML() {
+    return MODEL_CREDITS.map(function (c) {
+      return (
+        '<div style="background:rgba(12,28,54,0.72);border:1px solid rgba(148,163,184,0.22);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">' +
+        '<div><div style="font-size:13px;font-weight:800;color:#38bdf8;">' + escHtml(c.item) + '</div>' +
+        '<div style="font-size:11px;color:#cbd5e1;">"' + escHtml(c.title) + '" by <b style="color:#fff;">' + escHtml(c.author) + '</b></div></div>' +
+        '<span style="font-size:10px;font-weight:900;color:#00e676;background:rgba(0,230,118,0.14);padding:2px 8px;">' + escHtml(c.lic) + '</span></div>'
+      );
+    }).join('');
+  }
+
   function renderPanel() {
     if (activeSubTab === 'ACCOUNT') {
       return [
@@ -542,6 +568,8 @@
       return [
         '<div class="lws-sec-lbl">CONTACT US</div>',
         '<div style="display:flex; justify-content:space-between; align-items:center; flex-shrink:0;"><div style="font-size:17px; font-weight:800;">contact@lightwarsar.com</div><button class="lws-btn-dark" onclick="window._lwsBtnTap();navigator.clipboard && navigator.clipboard.writeText(\'contact@lightwarsar.com\'); alert(\'Email copied!\');">COPY EMAIL</button></div>',
+        '<div class="lws-sec-lbl">3D MODEL ATTRIBUTIONS (SKETCHFAB CC-BY)</div>',
+        '<div style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;padding-right:4px;">' + renderCreditsHTML() + '</div>',
         '<div class="lws-sec-lbl">ABOUT</div>',
         '<div class="lws-btn-row"><button class="lws-btn-green" style="min-width:215px;" onclick="window._lwsBtnTap();alert(\'Thanks for rating Light Wars AR!\')">RATE LIGHT WARS</button><button class="lws-btn-dark" style="min-width:215px;" onclick="window._lwsBtnTap();alert(\'Terms of Service: Fair play & safety first.\')">TERMS OF SERVICE</button></div>',
         '<div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; flex-shrink:0;"><div style="font-size:14px; font-weight:700; color:#e2e8f0;">Map data © OpenStreetMap contributors</div><button class="lws-btn-dark" onclick="window._lwsBtnTap();window.open(\'https://openstreetmap.org\')">VIEW</button></div>'

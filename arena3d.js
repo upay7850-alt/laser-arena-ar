@@ -1,14 +1,8 @@
-/* arena3d.js - Free Fire / PUBG Clash Squad Style 3D TPP Arena (Drag-on-FIRE Aim + Cover-Aware Aim-Assist + Custom HUD Sync) */
+/* arena3d.js - Production-Grade 3D TPP Arena with GLB Soldier & Weapon Loading + Headshot System + Aim-Assist */
 (function () {
-  // Future rigged/animated soldier GLB paths (leave null for built-in articulated 3D soldiers)
-  const SOLDIER_GLB_CONFIG = {
-    alpha: null, // e.g. 'soldier_alpha.glb'
-    bravo: null  // e.g. 'soldier_bravo.glb'
-  };
-
   const ARENA_W = 44; // -22 .. +22
   const ARENA_D = 34; // -17 .. +17
-  const WIN_ROUNDS = 3; // Best of 5 (first to 3 wins)
+  const WIN_ROUNDS = 3; // Best of 5
   const ROUND_SECONDS = 90;
   const PLAYER_SPEED = 6.6;
   const CROUCH_SPEED = 4.0;
@@ -68,7 +62,6 @@
   let pitch = 0.04;
   let recoilPitch = 0;
 
-  // Multi-touch joystick, look & fire drag tracking
   let joyPointerId = null;
   let joyCenterX = 0;
   let joyCenterY = 0;
@@ -133,7 +126,7 @@
     if (window.THREE && !window.THREE.GLTFLoader) {
       await loadScriptOnce(gltfUrl).catch(function () {});
     }
-    return !!window.THREE;
+    return !!(window.THREE && window.THREE.GLTFLoader);
   }
 
   function createFloorTexture() {
@@ -188,7 +181,7 @@
     const mat = new window.THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sp = new window.THREE.Sprite(mat);
     sp.scale.set(1.75, 0.46, 1);
-    sp.position.set(0, 2.38, 0);
+    sp.position.set(0, 2.52, 0);
     sp.userData = { canvas: c, ctx: ctx, tex: tex, name: name, color: colorHex, lastHp: 100 };
     return sp;
   }
@@ -208,20 +201,56 @@
     u.tex.needsUpdate = true;
   }
 
+  // Fallback procedural armor blocks if GLB soldier is loading/missing
+  function createFallbackSoldierMesh(isBravo) {
+    const THREE = window.THREE;
+    const teamHex = isBravo ? 0xf43f5e : 0x38bdf8;
+    const grp = new THREE.Group();
+    const armorMat = new THREE.MeshStandardMaterial({ color: isBravo ? 0x2f1f26 : 0x1e293b, roughness: 0.45 });
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, emissive: teamHex, emissiveIntensity: 0.45 });
+
+    const lLeg = new THREE.Group();
+    lLeg.position.set(-0.17, 0.84, 0);
+    const lM = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.26), suitMat);
+    lM.position.y = -0.39;
+    lLeg.add(lM);
+    grp.add(lLeg);
+
+    const rLeg = new THREE.Group();
+    rLeg.position.set(0.17, 0.84, 0);
+    const rM = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.26), suitMat);
+    rM.position.y = -0.39;
+    rLeg.add(rM);
+    grp.add(rLeg);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), armorMat);
+    torso.position.y = 1.22;
+    grp.add(torso);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.44), armorMat);
+    head.position.set(0, 1.78, 0);
+    grp.add(head);
+
+    const rArm = new THREE.Group();
+    rArm.position.set(0.36, 1.38, -0.05);
+    const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.58, 0.2), suitMat);
+    armMesh.position.set(0, -0.04, -0.26);
+    armMesh.rotation.x = Math.PI / 2;
+    rArm.add(armMesh);
+    grp.add(rArm);
+
+    return { body: grp, lLeg: lLeg, rLeg: rLeg, rArm: rArm };
+  }
+
   function createSoldierModel(opts) {
     const THREE = window.THREE;
     const isBravo = opts.team === 'BRAVO';
-    const teamHex = isBravo ? 0xf43f5e : 0x38bdf8;
     const teamCss = isBravo ? '#f43f5e' : '#38bdf8';
 
     const root = new THREE.Group();
     const bodyGrp = new THREE.Group();
     root.add(bodyGrp);
-
-    const armorMat = new THREE.MeshStandardMaterial({ color: isBravo ? 0x2f1f26 : 0x1e293b, roughness: 0.45, metalness: 0.45 });
-    const suitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8, metalness: 0.1 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, emissive: teamHex, emissiveIntensity: 0.45, roughness: 0.35 });
-    const gunMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3, metalness: 0.8 });
 
     const sh = new THREE.Mesh(
       new THREE.CircleGeometry(0.56, 16),
@@ -231,73 +260,18 @@
     sh.position.y = 0.02;
     root.add(sh);
 
-    const legGeo = new THREE.BoxGeometry(0.24, 0.82, 0.26);
-    const bootGeo = new THREE.BoxGeometry(0.26, 0.16, 0.34);
+    const fallbackParts = createFallbackSoldierMesh(isBravo);
+    bodyGrp.add(fallbackParts.body);
 
-    const lLeg = new THREE.Group();
-    lLeg.position.set(-0.17, 0.84, 0);
-    const lLegMesh = new THREE.Mesh(legGeo, suitMat);
-    lLegMesh.position.y = -0.39;
-    const lBoot = new THREE.Mesh(bootGeo, armorMat);
-    lBoot.position.set(0, -0.78, -0.04);
-    lLeg.add(lLegMesh, lBoot);
-    bodyGrp.add(lLeg);
-
-    const rLeg = new THREE.Group();
-    rLeg.position.set(0.17, 0.84, 0);
-    const rLegMesh = new THREE.Mesh(legGeo, suitMat);
-    rLegMesh.position.y = -0.39;
-    const rBoot = new THREE.Mesh(bootGeo, armorMat);
-    rBoot.position.set(0, -0.78, -0.04);
-    rLeg.add(rLegMesh, rBoot);
-    bodyGrp.add(rLeg);
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), armorMat);
-    torso.position.y = 1.22;
-    bodyGrp.add(torso);
-
-    const vestBand = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.12, 0.39), accentMat);
-    vestBand.position.y = 1.28;
-    bodyGrp.add(vestBand);
-
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.44, 0.18), suitMat);
-    pack.position.set(0, 1.26, 0.24);
-    bodyGrp.add(pack);
-
-    const head = new THREE.Group();
-    head.position.set(0, 1.78, 0);
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.44), armorMat);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.08), accentMat);
-    visor.position.set(0, 0.03, -0.21);
-    head.add(helmet, visor);
-    bodyGrp.add(head);
-
-    const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.56, 0.2), suitMat);
-    lArm.position.set(-0.4, 1.32, -0.18);
-    lArm.rotation.x = 1.15;
-    lArm.rotation.z = -0.35;
-    bodyGrp.add(lArm);
-
-    const rArm = new THREE.Group();
-    rArm.position.set(0.36, 1.38, -0.05);
-    const armSeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.58, 0.2), suitMat);
-    armSeg.position.set(0, -0.04, -0.26);
-    armSeg.rotation.x = Math.PI / 2;
-    rArm.add(armSeg);
-
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.88), gunMat);
-    gun.position.set(-0.04, 0.02, -0.66);
-    const gunStripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.34), accentMat);
-    gunStripe.position.set(-0.04, 0.06, -0.58);
     const muzzleFlash = new THREE.Mesh(
       new THREE.SphereGeometry(0.14, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xfef08a })
     );
-    muzzleFlash.position.set(-0.04, 0.02, -1.16);
+    muzzleFlash.position.set(0.32, 1.34, -0.92);
     muzzleFlash.visible = false;
-    rArm.add(gun, gunStripe, muzzleFlash);
-    bodyGrp.add(rArm);
+    root.add(muzzleFlash);
 
+    // Hitbox cylinder for shooting registration
     const hitbox = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.56, 2.0, 10),
       new THREE.MeshBasicMaterial({ visible: false })
@@ -312,29 +286,38 @@
       root.add(labelSprite);
     }
 
-    const glbUrl = SOLDIER_GLB_CONFIG[isBravo ? 'bravo' : 'alpha'];
-    if (glbUrl && THREE.GLTFLoader) {
-      const loader = new THREE.GLTFLoader();
-      loader.load(glbUrl, function (gltf) {
-        const m = gltf.scene;
-        m.scale.set(1, 1, 1);
-        m.rotation.y = Math.PI;
-        bodyGrp.visible = false;
-        root.add(m);
-        if (gltf.animations && gltf.animations.length > 0) {
-          root.userData.mixer = new THREE.AnimationMixer(m);
-          root.userData.action = root.userData.mixer.clipAction(gltf.animations[0]);
-          root.userData.action.play();
-        }
-      }, undefined, function () {});
-    }
+    // Load custom .glb character model if available
+    const glbFile = isBravo ? './soldier_bravo.glb' : './soldier_alpha.glb';
+    const loader = new THREE.GLTFLoader();
+    loader.load(glbFile, function (gltf) {
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const targetScale = 1.92 / maxDim;
+
+      model.scale.setScalar(targetScale);
+      model.position.y = 0.0;
+      model.rotation.y = Math.PI;
+
+      // Hide fallback and add GLB model
+      fallbackParts.body.visible = false;
+      bodyGrp.add(model);
+
+      if (gltf.animations && gltf.animations.length > 0) {
+        root.userData.mixer = new THREE.AnimationMixer(model);
+        const action = root.userData.mixer.clipAction(gltf.animations[0]);
+        action.play();
+      }
+    }, undefined, function () {
+      // Keeps procedural fallback if glb is missing
+    });
 
     return {
       root: root,
       bodyGrp: bodyGrp,
-      lLeg: lLeg,
-      rLeg: rLeg,
-      rArm: rArm,
+      lLeg: fallbackParts.lLeg,
+      rLeg: fallbackParts.rLeg,
       muzzleFlash: muzzleFlash,
       hitbox: hitbox,
       labelSprite: labelSprite
@@ -618,7 +601,7 @@
     return hits.length === 0;
   }
 
-  function applyDamage(targetId, dmg, attackerUnit) {
+  function applyDamage(targetId, dmg, attackerUnit, isHeadshot) {
     const target = units[targetId];
     if (!target || !target.alive || roundEnding) return;
     target.hp = Math.max(0, target.hp - dmg);
@@ -641,7 +624,7 @@
         matchKills++;
         matchCoins += 20;
         if (window.LW.sfx) window.LW.sfx.playHit(true);
-        showBanner('ELIMINATED ' + target.name + '!', '#00e676', 900);
+        showBanner((isHeadshot ? 'HEADSHOT! ' : '') + 'ELIMINATED ' + target.name + '!', '#00e676', 950);
       }
       checkRoundEnd();
     }
@@ -685,9 +668,7 @@
     curAmmo--;
     updateHUD();
     if (window.LW.sfx) window.LW.sfx.playShot(wStats.id, wStats.suppressed);
-    if (curAmmo > 0 && curAmmo <= 3 && window.LW.sfx) window.LW.sfx.playLowAmmo();
 
-    // Subtle upward recoil (negative pitch looks slightly up in this camera rig)
     recoilPitch = Math.max(-0.08, recoilPitch - wStats.climb * 0.022);
     me.flashTimer = 0.065;
     me.model.muzzleFlash.visible = true;
@@ -733,17 +714,22 @@
 
     if (hitEnemy) {
       const uid = hitEnemy.object.userData.unitId;
-      const isHead = hitEnemy.point.y >= 1.52;
-      const dmg = Math.round(wStats.dmg * (isHead ? 1.45 : 1.0));
+      const targetUnit = units[uid];
+      const localHitY = targetUnit ? hitEnemy.point.y - targetUnit.model.root.position.y : hitEnemy.point.y;
+      const isHead = localHitY >= (targetUnit && targetUnit.crouch ? 1.05 : 1.52);
+      const dmg = Math.round(wStats.dmg * (isHead ? 1.5 : 1.0));
+
       spawnImpactSpark(hitEnemy.point, isHead ? 0xfacc15 : 0xef4444);
       const ch = document.getElementById('lwa3-ch');
       if (ch) {
         ch.classList.add('hit');
         setTimeout(function () { if (ch) ch.classList.remove('hit'); }, 110);
       }
-      if (window.LW.sfx && units[uid] && units[uid].hp - dmg > 0) window.LW.sfx.playHit(false);
-      applyDamage(uid, dmg, me);
-      if (window.LW.net && units[uid] && !units[uid].isBot) {
+      if (isHead) showBanner('HEADSHOT! ⚡', '#facc15', 750);
+      if (window.LW.sfx && targetUnit && targetUnit.hp - dmg > 0) window.LW.sfx.playHit(false);
+
+      applyDamage(uid, dmg, me, isHead);
+      if (window.LW.net && targetUnit && !targetUnit.isBot) {
         window.LW.net.broadcast({ type: 'a3d_hit', target: uid, dmg: dmg, shooter: myId });
       }
     } else if (wallHits.length > 0) {
@@ -810,7 +796,7 @@
     if (!isHoldingFire || paused || roundEnding || !me || !me.alive || !window.THREE) return;
     const THREE = window.THREE;
     const eyeMe = new THREE.Vector3(me.x, me.crouch ? 1.25 : 1.6, me.z);
-    let bestDelta = 0.28; // ~16 deg magnet cone
+    let bestDelta = 0.28;
     let chosenDelta = 0;
 
     Object.values(units).forEach(function (u) {
@@ -897,7 +883,7 @@
           const tPos = new THREE.Vector3(nearest.x + (Math.random() - 0.5) * 0.8, 1.2 + (Math.random() - 0.5) * 0.4, nearest.z + (Math.random() - 0.5) * 0.8);
           spawnTracerBolt(mPos, tPos, bot.team === 'BRAVO' ? 0xfb7185 : 0x38bdf8);
           if (Math.random() < 0.56) {
-            applyDamage(nearest.id, 14, bot);
+            applyDamage(nearest.id, 14, bot, false);
           }
           if (window.LW.sfx && bestDist < 22) window.LW.sfx.playShot(bot.weapon || 'rattler', false);
         }
@@ -1199,7 +1185,6 @@
       const dx = e.clientX - lookSX;
       const dy = e.clientY - lookSY;
       yaw -= dx * (isADS ? 0.004 : 0.0065);
-      // Natural vertical look: drag UP (dy<0) -> pitch decreases -> look UP!
       pitch = Math.max(-0.42, Math.min(0.42, pitch + dy * (isADS ? 0.003 : 0.0048)));
       lookSX = e.clientX;
       lookSY = e.clientY;
@@ -1221,7 +1206,9 @@
       fireStartX = e.clientX;
       fireStartY = e.clientY;
       try { fireBtn.setPointerCapture(e.pointerId); } catch (err) {}
-      if (window.LW && window.LW.sfx && typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
+      if (window.LW && window.LW.sfx && typeof window.LW.sfx.unlock === 'function') {
+        window.LW.sfx.unlock();
+      }
       startHoldingFire();
     });
     fireBtn.addEventListener('pointermove', function (e) {
@@ -1233,7 +1220,6 @@
       yaw -= dx * (isADS ? 0.0038 : 0.0065);
       pitch = Math.max(-0.42, Math.min(0.42, pitch + dy * (isADS ? 0.0032 : 0.0052)));
 
-      // Subtle thumb-follow shift on Fire button (±16px)
       const ox = Math.max(-16, Math.min(16, e.clientX - fireStartX));
       const oy = Math.max(-16, Math.min(16, e.clientY - fireStartY));
       fireBtn.style.transform = 'translate3d(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px,0) scale(0.92)';
@@ -1351,7 +1337,7 @@
         spawnTracerBolt(new THREE.Vector3(data.sx, data.sy, data.sz), new THREE.Vector3(data.ex, data.ey, data.ez), data.color || 0xfb7185);
         if (window.LW.sfx) window.LW.sfx.playShot(data.weapon || 'rattler', false);
       } else if (data.type === 'a3d_hit' && data.target === myId) {
-        applyDamage(myId, data.dmg || 16, units[pid] || null);
+        applyDamage(myId, data.dmg || 16, units[pid] || null, false);
       }
     });
   }
