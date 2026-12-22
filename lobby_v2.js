@@ -1,7 +1,8 @@
-/* lobby_v2.js - Production-Grade Home Lobby (3D GLB Weapon Viewer) + CLASH 3D Routing + PeerJS Room & WebRTC Voice Chat */
+/* lobby_v2.js - Laser Arena AR Home Lobby (3D Gun + 3D Attachments, light_pass_badge.png, PeerJS & Clear Voice Chat) */
 (function () {
   let activeTab = 'HOME';
   let expandedMode = null;
+  let activeHomeViewer = null;
 
   // Room & Multiplayer State
   let roomMode = 'TEAMS';
@@ -9,7 +10,7 @@
   let roomCode = '';
   let myTeam = 'ALPHA';
 
-  // Live PeerJS + Voice Chat Engine (shared seamlessly across the game)
+  // Live PeerJS + Voice Chat Engine
   const net = {
     peer: null,
     conns: {},
@@ -29,7 +30,10 @@
   }
 
   function sfxUI(k) {
-    if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k);
+    if (window.LW && window.LW.sfx) {
+      if (typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
+      window.LW.sfx.playUI(k);
+    }
   }
 
   function esc(s) {
@@ -39,6 +43,17 @@
 
   function coinBadge(sz) {
     return '<span class="lw-c-coin ' + (sz || '') + '">C</span>';
+  }
+
+  function cleanupHomeViewer() {
+    if (activeHomeViewer) {
+      try { activeHomeViewer.destroy(); } catch (e) {}
+      activeHomeViewer = null;
+    }
+    const oldStage = document.getElementById('lw-home-gun3d');
+    if (oldStage && oldStage._lwCleanup3D) {
+      try { oldStage._lwCleanup3D(); } catch (e) {}
+    }
   }
 
   function getRankHexSVG(color) {
@@ -58,7 +73,7 @@
   }
 
   function getGearSVG() {
-    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
   }
 
   function getModeArtSVG(mode) {
@@ -86,146 +101,6 @@
       '<rect x="52" y="58" width="16" height="22" rx="2" fill="#0f172a" stroke="#00e676" stroke-width="1.5"/>' +
       '<circle cx="60" cy="69" r="3.5" fill="#00e676"/>' +
       '<circle cx="60" cy="100" r="34" fill="none" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="6,4" opacity="0.65"/></svg>';
-  }
-
-  function loadScriptOnce(src) {
-    return new Promise(function (resolve, reject) {
-      const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
-      if (existing) {
-        if (existing.getAttribute('data-loaded') === '1') return resolve();
-        existing.addEventListener('load', resolve, { once: true });
-        existing.addEventListener('error', reject, { once: true });
-        return;
-      }
-      const s = document.createElement('script');
-      s.src = src;
-      s.async = true;
-      s.setAttribute('data-lw-dyn', src);
-      s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
-  }
-
-  async function ensureThreeLoaded() {
-    const p = 'https:' + '//';
-    const threeUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
-    const gltfUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';
-    if (!window.THREE) await loadScriptOnce(threeUrl);
-    if (window.THREE && !window.THREE.GLTFLoader) {
-      await loadScriptOnce(gltfUrl).catch(function () {});
-    }
-    return !!(window.THREE && window.THREE.GLTFLoader);
-  }
-
-  function mountGLBWeapon(containerEl, weaponId, fallbackSVGHTML) {
-    if (!containerEl) return;
-    if (containerEl._lwCleanup3D) {
-      try { containerEl._lwCleanup3D(); } catch (e) {}
-    }
-
-    containerEl.innerHTML =
-      '<div class="lw-3d-fallback" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">' +
-      fallbackSVGHTML + '</div>';
-
-    ensureThreeLoaded().then(function (ok) {
-      if (!ok || !document.body.contains(containerEl)) return;
-      const THREE = window.THREE;
-      const glbPath = './' + weaponId + '.glb';
-
-      const w = containerEl.clientWidth || 440;
-      const h = containerEl.clientHeight || 260;
-      if (w <= 0 || h <= 0) return;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
-      camera.position.set(0, 0, 3.4);
-
-      let renderer = null;
-      try {
-        renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
-        renderer.setSize(w, h);
-      } catch (err) {
-        return;
-      }
-
-      scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
-      keyLight.position.set(5, 8, 6);
-      scene.add(keyLight);
-      const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
-      fillLight.position.set(-6, -3, -4);
-      scene.add(fillLight);
-
-      const pivot = new THREE.Group();
-      scene.add(pivot);
-
-      let animId = null;
-      let isAlive = true;
-
-      function renderFrame() {
-        if (!isAlive) return;
-        renderer.render(scene, camera);
-        animId = requestAnimationFrame(renderFrame);
-      }
-
-      const loader = new THREE.GLTFLoader();
-      loader.load(glbPath, function (gltf) {
-        if (!isAlive || !document.body.contains(containerEl)) return;
-        const model = gltf.scene;
-
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const targetScale = 2.15 / maxDim;
-
-        model.position.sub(center);
-        model.scale.set(targetScale, targetScale, targetScale);
-        pivot.add(model);
-
-        pivot.rotation.y = -Math.PI / 2.3;
-        pivot.rotation.x = 0.08;
-
-        const fb = containerEl.querySelector('.lw-3d-fallback');
-        if (fb) fb.style.display = 'none';
-
-        renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;';
-        containerEl.appendChild(renderer.domElement);
-        renderFrame();
-
-        let down = false;
-        let sx = 0, sy = 0;
-        renderer.domElement.addEventListener('pointerdown', function (e) {
-          down = true;
-          sx = e.clientX; sy = e.clientY;
-          try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
-        });
-        renderer.domElement.addEventListener('pointermove', function (e) {
-          if (!down) return;
-          pivot.rotation.y += (e.clientX - sx) * 0.014;
-          pivot.rotation.x = Math.max(-0.6, Math.min(0.6, pivot.rotation.x + (e.clientY - sy) * 0.01));
-          sx = e.clientX; sy = e.clientY;
-        });
-        function stopDrag() { down = false; }
-        renderer.domElement.addEventListener('pointerup', stopDrag);
-        renderer.domElement.addEventListener('pointercancel', stopDrag);
-      }, undefined, function () {
-        // Fallback handled
-      });
-
-      containerEl._lwCleanup3D = function () {
-        isAlive = false;
-        if (animId) cancelAnimationFrame(animId);
-        if (renderer) {
-          try { renderer.dispose(); } catch (e) {}
-          if (renderer.domElement && renderer.domElement.parentNode) {
-            renderer.domElement.remove();
-          }
-        }
-      };
-    });
   }
 
   function getMyProfile() {
@@ -289,15 +164,21 @@
       return false;
     }
     if (!net.localStream) {
+      window.LW._inPermissionPrompt = true;
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error('No mic');
         }
-        net.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        net.localStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false
+        });
       } catch (e) {
         sfxUI('locked');
         window.LW.ui.showAlert('Microphone permission denied. Voice chat requires mic access.', 'VOICE CHAT');
         return false;
+      } finally {
+        setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
       }
     }
     net.micOn = true;
@@ -347,6 +228,7 @@
         net.peersInfo[pid] = data.profile;
         notifyRoster();
       } else if (data.type === 'start_match') {
+        cleanupHomeViewer();
         const smMode = data.mode || roomMode;
         if (smMode === 'ONLINE_AR' && window.LW && window.LW.arena3d) {
           window.LW.arena3d.start({ isHost: false });
@@ -521,9 +403,10 @@
     const w = W.findWeapon(st.equippedWeapon);
     const finId = window.LW.getGunFinish(w.id);
     const finObj = W.findFinish(finId);
+    const charmId = window.LW.getGunCharm(w.id);
+    const parts = (st.attachments && st.attachments[w.id]) || {};
     const rc = W.RARITY_COLORS[finObj.rarity || w.rarity] || '#38bdf8';
     const hasPassAlert = window.LW.pass && window.LW.pass.hasUnclaimed();
-    const passBadge = window.LW.pass ? window.LW.pass.getBadgeSVG() : '';
     const miniCrate = window.LW.pass ? window.LW.pass.getMiniCrateSVG() : '';
 
     body.innerHTML =
@@ -532,12 +415,12 @@
       '<div style="font-size:11px;color:#38bdf8;font-weight:800;letter-spacing:1px;">SWIPE GUN TO ROTATE 3D</div></div>' +
       '</div>' +
       '<div class="lw-gun-stage">' +
-      '<div class="lw-gun-3d" id="lw-home-gun3d" style="width:440px;max-width:76%;height:54dvh;position:relative;"></div>' +
+      '<div class="lw-gun-3d" id="lw-home-gun3d" style="width:480px;max-width:78%;height:55dvh;position:relative;"></div>' +
       '</div>' +
       '<div class="lw-home-pass-badge" id="lw-home-pass">' +
       (hasPassAlert ? '<div class="lw-pass-dot">!</div>' : '') +
-      passBadge +
-      '<div class="font-hud" style="font-size:15px;font-weight:900;color:#fff;text-shadow:0 2px 8px #000;margin-top:-6px;">LIGHT PASS</div>' +
+      '<div class="lw-pass-img-frame"><img src="light_pass_badge.png" alt="LIGHT PASS" /></div>' +
+      '<div class="font-hud" style="font-size:14px;font-weight:900;color:#fff;text-shadow:0 2px 8px #000;margin-top:-4px;">LIGHT PASS</div>' +
       '<div style="font-size:11px;font-weight:800;color:#7dd3fc;letter-spacing:1px;">TIER ' + window.LW.getPassTier() + '</div>' +
       '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:flex-end;position:relative;z-index:10;">' +
@@ -552,21 +435,30 @@
       '</div></div>';
 
     const stageEl = document.getElementById('lw-home-gun3d');
-    if (stageEl) {
-      mountGLBWeapon(stageEl, w.id, W.getWeaponSVG(w.id));
+    if (stageEl && window.LW && window.LW.w3d) {
+      activeHomeViewer = window.LW.w3d.mountViewer(stageEl, {
+        weaponId: w.id,
+        finish: finId,
+        parts: parts,
+        charm: charmId,
+        fillPadding: 1.15
+      });
     }
 
     document.getElementById('lw-home-pass').onclick = function () {
+      cleanupHomeViewer();
       if (window.LW.pass) window.LW.pass.open(function () { open('HOME'); });
     };
     const crateBtn = document.getElementById('lw-home-crate');
     if (crateBtn) {
       crateBtn.onclick = function () {
+        cleanupHomeViewer();
         if (window.LW.pass) window.LW.pass.open(function () { open('HOME'); });
       };
     }
     document.getElementById('lw-home-looks').onclick = function () {
       sfxUI('tab');
+      cleanupHomeViewer();
       if (window.LW.armory) window.LW.armory.openLooks(function () { open('HOME'); });
     };
     document.getElementById('lw-home-play').onclick = function () {
@@ -610,6 +502,7 @@
         const m = this.getAttribute('data-mode');
         if (m === 'SOLO') {
           sfxUI('play');
+          cleanupHomeViewer();
           if (window.LW && window.LW.combat) window.LW.combat.start('SOLO');
           return;
         }
@@ -640,7 +533,6 @@
   }
 
   function renderSquadBody(body) {
-    const W = window.LW.weapons;
     const isTeamMode = roomMode === 'TEAMS' || roomMode === 'ONLINE_AR';
     const peerIds = Object.keys(net.peersInfo);
     const allPlayers = [Object.assign({}, getMyProfile(), { isMe: true })];
@@ -664,7 +556,7 @@
             : '<button class="lw-btn-dark" data-mute="' + esc(p.peerId) + '" style="padding:2px 6px;font-size:11px;">' + (muted ? '🔇' : '🔊') + '</button>') +
           '</div>' +
           '<div style="font-size:12px;font-weight:900;text-align:center;">' + esc(p.name) + '</div>' +
-          '<div style="width:100%;max-height:54px;display:flex;align-items:center;justify-content:center;">' + W.getWeaponSVG(p.weapon || 'viper', { finish: p.finish || 'FACTORY' }) + '</div>' +
+          '<div class="lw-sq-thumb" data-wthumb="' + esc(p.weapon || 'viper') + '" style="width:100%;height:54px;display:flex;align-items:center;justify-content:center;"><div class="lw-thumb-shimmer"></div></div>' +
           '<div style="font-size:9px;font-weight:900;color:' + (isBravo ? '#fb7185' : '#facc15') + ';">' + (p.isMe ? roomRole : 'PLAYER') + (isTeamMode ? (' • ' + p.team) : '') + '</div></div>'
         );
       } else {
@@ -687,6 +579,20 @@
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">' +
       '<span style="font-size:11px;color:#94a3b8;font-weight:800;">' + (roomMode === 'ONLINE_AR' ? '3D CLASH SQUAD • TPP COVER • AI BOTS AUTO-FILL • VOICE CHAT' : 'CAMERA MULTIPLAYER • LIVE VOICE CHAT') + '</span>' +
       '<button class="lw-btn-green" id="lwsq-start" style="min-width:190px;padding:12px 28px;font-size:15px;">' + esc(t('ready') + ' / ' + t('start')) + '</button></div>';
+
+    if (window.LW && window.LW.w3d) {
+      body.querySelectorAll('[data-wthumb]').forEach(function (el) {
+        const wId = el.getAttribute('data-wthumb');
+        window.LW.w3d.getThumbnail(wId).then(function (dataUrl) {
+          if (!document.body.contains(el)) return;
+          if (dataUrl) {
+            el.innerHTML = '<img src="' + dataUrl + '" alt="' + esc(wId) + '" style="max-width:100%;max-height:54px;object-fit:contain;" />';
+          } else if (window.LW.weapons) {
+            el.innerHTML = window.LW.weapons.getWeaponSVG(wId);
+          }
+        });
+      });
+    }
 
     net.onRosterChange = function () {
       if (activeTab === 'SQUAD') renderSquadBody(body);
@@ -714,6 +620,7 @@
     });
     document.getElementById('lwsq-start').onclick = function () {
       sfxUI('play');
+      cleanupHomeViewer();
       broadcast({ type: 'start_match', mode: roomMode });
       if (roomMode === 'ONLINE_AR' && window.LW && window.LW.arena3d) {
         window.LW.arena3d.start({ isHost: roomRole === 'HOST' });
@@ -724,10 +631,7 @@
   }
 
   function open(tab) {
-    const oldStage = document.getElementById('lw-home-gun3d');
-    if (oldStage && oldStage._lwCleanup3D) {
-      try { oldStage._lwCleanup3D(); } catch (e) {}
-    }
+    cleanupHomeViewer();
 
     activeTab = tab || 'HOME';
     const scr = ensureShell();
@@ -745,6 +649,7 @@
     const rankHex = document.getElementById('hud-rank-hex');
     if (rankHex) {
       rankHex.onclick = function () {
+        cleanupHomeViewer();
         if (window.LW.ranks) window.LW.ranks.open(function () { open(activeTab); });
       };
     }
@@ -752,6 +657,7 @@
     const coinPlus = document.getElementById('lwn-coin-plus');
     if (coinPlus) {
       coinPlus.onclick = function () {
+        cleanupHomeViewer();
         if (window.LW.wheel) window.LW.wheel.open(function () { open(activeTab); });
       };
     }
@@ -760,7 +666,12 @@
     if (gearBtn) {
       gearBtn.onclick = function () {
         sfxUI('tab');
-        if (typeof window.switchLobbyTab === 'function') window.switchLobbyTab('SETTINGS');
+        cleanupHomeViewer();
+        if (window.LW.settings && typeof window.LW.settings.open === 'function') {
+          window.LW.settings.open();
+        } else if (typeof window.switchLobbyTab === 'function') {
+          window.switchLobbyTab('SETTINGS');
+        }
       };
     }
 
@@ -783,8 +694,18 @@
   }
 
   window.switchLobbyTab = function (tab) {
-    if (tab === 'RANKS' && window.LW.ranks) { window.LW.ranks.open(function () { open('HOME'); }); return; }
-    if (tab === 'SETTINGS') return;
+    if (tab === 'RANKS' && window.LW.ranks) {
+      cleanupHomeViewer();
+      window.LW.ranks.open(function () { open('HOME'); });
+      return;
+    }
+    if (tab === 'SETTINGS') {
+      cleanupHomeViewer();
+      if (window.LW && window.LW.settings && typeof window.LW.settings.open === 'function') {
+        window.LW.settings.open();
+      }
+      return;
+    }
     open(tab || 'HOME');
   };
 
@@ -799,6 +720,7 @@
   });
   window.LW.lobby = {
     open: open,
+    cleanupHomeViewer: cleanupHomeViewer,
     getRoomInfo: function () { return { mode: roomMode, role: roomRole, code: roomCode, team: myTeam }; }
   };
 })();

@@ -3,12 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Light Wars AR</title>
-  <link rel="manifest" href="manifest.json" />
+  <title>Laser Arena AR</title>
+  <meta name="application-name" content="Laser Arena AR" />
   <meta name="theme-color" content="#041028" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <link rel="stylesheet" href="style_v2.css?v=2.3" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Laser Arena" />
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preload" as="image" href="loading_bg.png" />
+  <link rel="stylesheet" href="style_v2.css?v=3.0" />
   <script>
     (function () {
       var p = 'https:' + '//';
@@ -26,28 +32,47 @@
     <div id="screen-fx"></div>
   </div>
 
-  <!-- Core Modular Game Engine (Zero-clash ordered loading with Cache Buster v2.3) -->
-  <script src="core_state.js?v=2.3"></script>
-  <script src="sfx_pack.js?v=2.3"></script>
-  <script src="translations_v2.js?v=2.3"></script>
-  <script src="weapons_v2.js?v=2.3"></script>
-  <script src="onboarding_v2.js?v=2.3"></script>
-  <script src="ranks_v2.js?v=2.3"></script>
-  <script src="light_pass.js?v=2.3"></script>
-  <script src="coins_wheel.js?v=2.3"></script>
-  <script src="store_v2.js?v=2.3"></script>
-  <script src="armory_looks.js?v=2.3"></script>
-  <script src="standings_v2.js?v=2.3"></script>
-  <script src="lobby_v2.js?v=2.3"></script>
-  <script src="combat_v2.js?v=2.3"></script>
-  <script src="arena3d.js?v=2.3"></script>
-  <script src="settings.js?v=2.3"></script>
+  <!-- Core State & Future Supabase / Play Console Adapter -->
+  <script src="core_state.js?v=3.0"></script>
+  <script src="backend_bridge.js?v=3.0"></script>
+  <script src="sfx_pack.js?v=3.0"></script>
+  <script src="translations_v2.js?v=3.0"></script>
+  <script src="weapons_v2.js?v=3.0"></script>
+  <script src="weapon3d.js?v=3.0"></script>
 
-  <!-- Boot, Fullscreen Landscape Lock & Non-Blocking Background SDKs -->
+  <!-- UI, Progression & Game Modes -->
+  <script src="onboarding_v2.js?v=3.0"></script>
+  <script src="ranks_v2.js?v=3.0"></script>
+  <script src="light_pass.js?v=3.0"></script>
+  <script src="coins_wheel.js?v=3.0"></script>
+  <script src="store_v2.js?v=3.0"></script>
+  <script src="armory_looks.js?v=3.0"></script>
+  <script src="standings_v2.js?v=3.0"></script>
+  <script src="lobby_v2.js?v=3.0"></script>
+  <script src="combat_v2.js?v=3.0"></script>
+  <script src="arena3d.js?v=3.0"></script>
+  <script src="settings.js?v=3.0"></script>
+
+  <!-- Boot, Safe Landscape Lock & Non-Blocking Background SDKs -->
   <script>
     (function () {
+      var lastFsTry = 0;
+
+      function isPermissionLocked() {
+        return !!(window.LW && window.LW._inPermissionPrompt);
+      }
+
       function lockLandscapeFull(e) {
-        if (e && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (isPermissionLocked()) return;
+        if (e && e.target) {
+          var tag = e.target.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+          if (e.target.closest && e.target.closest('[data-no-fs="1"]')) return;
+        }
+        var now = Date.now();
+        if (e && now - lastFsTry < 450) return;
+        lastFsTry = now;
+
         try {
           var el = document.documentElement;
           if (!document.fullscreenElement) {
@@ -61,13 +86,17 @@
       }
 
       document.addEventListener('click', lockLandscapeFull, { passive: true });
-      document.addEventListener('touchend', lockLandscapeFull, { passive: true });
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) setTimeout(function () { lockLandscapeFull(); }, 180);
+        if (!document.hidden && !isPermissionLocked()) {
+          setTimeout(function () { lockLandscapeFull(); }, 220);
+        }
       });
 
       function bootGame() {
         try {
+          if (window.LW && window.LW.backend && typeof window.LW.backend.init === 'function') {
+            window.LW.backend.init();
+          }
           if (window.LW && window.LW.onboarding && typeof window.LW.onboarding.start === 'function') {
             window.LW.onboarding.start();
           } else if (window.LW && window.LW.lobby && typeof window.LW.lobby.open === 'function') {
@@ -82,8 +111,14 @@
         bootGame();
       }
 
-      // Load PeerJS & TensorFlow lazily after UI is ready (never freezes lobby on slow 4G!)
+      // Preload Three.js 3D engine & background multiplayer/AI SDKs without blocking boot
       window.addEventListener('load', function () {
+        setTimeout(function () {
+          if (window.LW && window.LW.w3d && typeof window.LW.w3d.preloadEngine === 'function') {
+            window.LW.w3d.preloadEngine();
+          }
+        }, 350);
+
         setTimeout(function () {
           var p = 'https:' + '//';
           [
@@ -101,7 +136,7 @@
       });
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(function () {});
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
       }
     })();
   </script>

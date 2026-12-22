@@ -1,4 +1,4 @@
-/* style_v2.css - AAA Light Wars AR Design System (Dusk City Skyline + Golden C + Full Responsive HUD) */
+/* style_v2.css - Laser Arena AR Design System (v3.0 - Hangar Lobby BG + Store Contrast Studio + 0-Bug Portrait/Landscape Lock) */
 :root {
   --lw-bg-deep: #040d1f;
   --lw-bg-mid: #0a1f44;
@@ -43,7 +43,7 @@ html, body {
 }
 
 /* =========================================================
-   APP SHELL & SMART AUTO-LANDSCAPE (Fixes Chrome URL bar cut)
+   APP SHELL & SMART AUTO-LANDSCAPE (Syncs Shell + Modals)
    ========================================================= */
 #app-shell {
   position: fixed;
@@ -53,25 +53,33 @@ html, body {
   width: 100dvw;
   height: 100dvh;
   overflow: hidden;
-  background: linear-gradient(180deg, #041028 0%, #0b2452 58%, #102a56 100%);
+  background: #041028;
 }
 
 @media screen and (orientation: portrait) {
-  #app-shell {
-    width: 100vh;
-    height: 100vw;
-    width: 100dvh;
-    height: 100dvw;
-    transform: rotate(90deg);
-    transform-origin: top left;
-    left: 100vw;
-    left: 100dvw;
-    top: 0;
+  #app-shell,
+  body > #lw-settings-root,
+  body > #lw-crate-modal,
+  body > #lw-pass-prev,
+  body > #lw-gold-modal,
+  body > #lws-hud-editor,
+  body > #lw-ui-viewer,
+  body > #lw-safe-full-modal,
+  body > .lw-modal-overlay,
+  body > .lws-modal-bg {
+    width: 100dvh !important;
+    height: 100dvw !important;
+    transform: rotate(90deg) !important;
+    transform-origin: top left !important;
+    left: 100dvw !important;
+    top: 0 !important;
+    right: auto !important;
+    bottom: auto !important;
   }
 }
 
 /* =========================================================
-   REALISTIC DUSK CITY SKYLINE + DIAGONAL GLASS STRIPE BG
+   NEW FUTURISTIC LOBBY HANGAR BACKGROUND (lobby_bg.png)
    ========================================================= */
 .lw-city-bg {
   position: absolute;
@@ -79,19 +87,17 @@ html, body {
   z-index: 0;
   pointer-events: none;
   background:
-    linear-gradient(112deg, transparent 36%, rgba(0, 136, 255, 0.2) 36%, rgba(0, 136, 255, 0.2) 55%, rgba(56, 189, 248, 0.14) 55%, rgba(56, 189, 248, 0.14) 58%, transparent 58%),
-    linear-gradient(112deg, transparent 62%, rgba(0, 174, 255, 0.18) 62%, rgba(0, 174, 255, 0.18) 66%, transparent 66%),
-    repeating-linear-gradient(112deg, rgba(186, 230, 253, 0.085) 0px, rgba(186, 230, 253, 0.085) 1px, transparent 1px, transparent 8px),
-    radial-gradient(ellipse at 50% 62%, rgba(251, 146, 60, 0.22) 0%, rgba(124, 58, 237, 0.14) 36%, transparent 68%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 520' preserveAspectRatio='xMidYMax slice'%3E%3Cdefs%3E%3ClinearGradient id='sky' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23030d24'/%3E%3Cstop offset='52%25' stop-color='%230c295c'/%3E%3Cstop offset='82%25' stop-color='%2333295e'/%3E%3Cstop offset='100%25' stop-color='%236c3e5a'/%3E%3C/linearGradient%3E%3ClinearGradient id='b1' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23081a38'/%3E%3Cstop offset='100%25' stop-color='%23040b1d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1280' height='520' fill='url(%23sky)'/%3E%3Cg fill='%230a2044' opacity='0.88'%3E%3Crect x='0' y='210' width='90' height='310'/%3E%3Crect x='95' y='160' width='74' height='360'/%3E%3Crect x='176' y='230' width='68' height='290'/%3E%3Crect x='250' y='120' width='96' height='400'/%3E%3Crect x='354' y='190' width='80' height='330'/%3E%3Crect x='442' y='140' width='62' height='380'/%3E%3Crect x='512' y='220' width='90' height='300'/%3E%3Crect x='610' y='92' width='82' height='428'/%3E%3Cpolygon points='628,92 651,38 674,92'/%3E%3Crect x='700' y='170' width='94' height='350'/%3E%3Crect x='802' y='215' width='72' height='305'/%3E%3Crect x='882' y='132' width='88' height='388'/%3E%3Crect x='978' y='182' width='76' height='338'/%3E%3Crect x='1062' y='110' width='104' height='410'/%3E%3Crect x='1174' y='195' width='106' height='325'/%3E%3C/g%3E%3Cg fill='url(%23b1)'%3E%3Crect x='20' y='265' width='112' height='255'/%3E%3Crect x='145' y='205' width='92' height='315'/%3E%3Crect x='295' y='245' width='88' height='275'/%3E%3Crect x='392' y='280' width='104' height='240'/%3E%3Crect x='535' y='255' width='110' height='265'/%3E%3Crect x='735' y='240' width='108' height='280'/%3E%3Crect x='860' y='270' width='96' height='250'/%3E%3Crect x='1008' y='230' width='118' height='290'/%3E%3Crect x='1142' y='250' width='138' height='270'/%3E%3C/g%3E%3Cg fill='%23fde047' opacity='0.52'%3E%3Crect x='36' y='285' width='6' height='8'/%3E%3Crect x='54' y='285' width='6' height='8'/%3E%3Crect x='72' y='305' width='6' height='8'/%3E%3Crect x='96' y='305' width='6' height='8'/%3E%3Crect x='46' y='340' width='6' height='8'/%3E%3Crect x='84' y='340' width='6' height='8'/%3E%3Crect x='160' y='225' width='6' height='8'/%3E%3Crect x='182' y='225' width='6' height='8'/%3E%3Crect x='204' y='255' width='6' height='8'/%3E%3Crect x='166' y='285' width='6' height='8'/%3E%3Crect x='210' y='315' width='6' height='8'/%3E%3Crect x='268' y='150' width='6' height='8'/%3E%3Crect x='294' y='150' width='6' height='8'/%3E%3Crect x='318' y='182' width='6' height='8'/%3E%3Crect x='272' y='204' width='6' height='8'/%3E%3Crect x='310' y='265' width='6' height='8'/%3E%3Crect x='346' y='298' width='6' height='8'/%3E%3Crect x='412' y='300' width='6' height='8'/%3E%3Crect x='446' y='300' width='6' height='8'/%3E%3Crect x='464' y='330' width='6' height='8'/%3E%3Crect x='552' y='280' width='6' height='8'/%3E%3Crect x='584' y='280' width='6' height='8'/%3E%3Crect x='606' y='318' width='6' height='8'/%3E%3Crect x='634' y='125' width='5' height='7'/%3E%3Crect x='654' y='125' width='5' height='7'/%3E%3Crect x='634' y='162' width='5' height='7'/%3E%3Crect x='654' y='198' width='5' height='7'/%3E%3Crect x='754' y='264' width='6' height='8'/%3E%3Crect x='784' y='264' width='6' height='8'/%3E%3Crect x='812' y='304' width='6' height='8'/%3E%3Crect x='766' y='336' width='6' height='8'/%3E%3Crect x='882' y='292' width='6' height='8'/%3E%3Crect x='914' y='292' width='6' height='8'/%3E%3Crect x='902' y='326' width='6' height='8'/%3E%3Crect x='1026' y='252' width='6' height='8'/%3E%3Crect x='1054' y='252' width='6' height='8'/%3E%3Crect x='1084' y='252' width='6' height='8'/%3E%3Crect x='1040' y='296' width='6' height='8'/%3E%3Crect x='1092' y='316' width='6' height='8'/%3E%3Crect x='1162' y='276' width='6' height='8'/%3E%3Crect x='1196' y='276' width='6' height='8'/%3E%3Crect x='1230' y='308' width='6' height='8'/%3E%3C/g%3E%3Cg fill='%2338bdf8' opacity='0.45'%3E%3Crect x='110' y='185' width='5' height='7'/%3E%3Crect x='132' y='185' width='5' height='7'/%3E%3Crect x='188' y='258' width='5' height='7'/%3E%3Crect x='370' y='215' width='5' height='7'/%3E%3Crect x='458' y='168' width='5' height='7'/%3E%3Crect x='568' y='318' width='5' height='7'/%3E%3Crect x='642' y='230' width='5' height='7'/%3E%3Crect x='720' y='198' width='5' height='7'/%3E%3Crect x='904' y='162' width='5' height='7'/%3E%3Crect x='996' y='208' width='5' height='7'/%3E%3Crect x='1074' y='136' width='5' height='7'/%3E%3Crect x='1110' y='170' width='5' height='7'/%3E%3C/g%3E%3Cg fill='%23fb923c' opacity='0.48'%3E%3Crect x='62' y='318' width='5' height='7'/%3E%3Crect x='194' y='296' width='5' height='7'/%3E%3Crect x='330' y='330' width='5' height='7'/%3E%3Crect x='480' y='292' width='5' height='7'/%3E%3Crect x='668' y='182' width='5' height='7'/%3E%3Crect x='824' y='246' width='5' height='7'/%3E%3Crect x='940' y='212' width='5' height='7'/%3E%3Crect x='1068' y='330' width='5' height='7'/%3E%3C/g%3E%3C/svg%3E") bottom center / cover no-repeat,
-    linear-gradient(180deg, #030b1c 0%, #09204a 60%, #102a59 100%);
+    url('lobby_bg.png') center center / cover no-repeat,
+    linear-gradient(180deg, #041028 0%, #0b2452 60%, #061229 100%);
 }
 
 .lw-city-bg::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(4, 13, 31, 0.35) 0%, rgba(4, 13, 31, 0.08) 45%, rgba(4, 13, 31, 0.6) 100%);
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(56, 189, 248, 0.08) 0%, rgba(4, 13, 31, 0.56) 82%),
+    linear-gradient(180deg, rgba(4, 13, 31, 0.42) 0%, rgba(4, 13, 31, 0.14) 45%, rgba(4, 13, 31, 0.62) 100%);
 }
 
 #camera {
@@ -252,6 +258,72 @@ html, body {
 }
 
 /* =========================================================
+   3D LOADING OVERLAY & BRIGHT STORE CONTRAST STUDIO
+   ========================================================= */
+.lw-3d-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(8, 20, 44, 0.72);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.lw-3d-spinner {
+  width: 30px;
+  height: 30px;
+  border: 3px solid rgba(56, 189, 248, 0.25);
+  border-top-color: #00e676;
+  border-radius: 50%;
+  animation: lwSpin 0.7s linear infinite;
+}
+.lw-3d-loader-txt {
+  font-family: var(--lw-font-hud);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #7dd3fc;
+}
+
+.lw-store-3d-stage {
+  position: relative;
+  width: 100%;
+  height: 196px;
+  background:
+    radial-gradient(circle at 50% 48%, #5476a8 0%, #2f4b78 55%, #192c4d 100%);
+  border: 1px solid rgba(148, 197, 255, 0.35);
+  box-shadow: inset 0 0 36px rgba(186, 230, 253, 0.14);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+.lw-store-thumb-box {
+  height: 76px;
+  width: 100%;
+  background: radial-gradient(circle at 50% 50%, #416292 0%, #1d3356 80%, #11223e 100%);
+  border: 1px solid rgba(148, 197, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+.lw-thumb-shimmer {
+  width: 72%;
+  height: 28px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(56,189,248,0.22) 50%, rgba(255,255,255,0.06) 75%);
+  background-size: 200% 100%;
+  animation: lwShimmer 1.2s infinite;
+}
+
+/* =========================================================
    TOP NAVIGATION BAR & COMPACT RANK HEXAGON
    ========================================================= */
 .lw-top-nav {
@@ -394,7 +466,7 @@ html, body {
 }
 
 /* =========================================================
-   ONBOARDING (SPLASH, LOGIN, 15-LANG, SAFETY, ACCESS, DATA)
+   ONBOARDING (SPLASH loading_bg.png, LOGIN, LANG, SAFETY, ACCESS)
    ========================================================= */
 .lw-step-bar {
   display: flex;
@@ -411,6 +483,29 @@ html, body {
 .lw-step-seg.done {
   background: var(--lw-green-bright);
   box-shadow: 0 0 8px rgba(0, 230, 118, 0.5);
+}
+
+.lw-splash-screen {
+  padding: 0 !important;
+  background: #041028 url('loading_bg.png') center center / cover no-repeat !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+}
+.lw-splash-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(4, 16, 40, 0.12) 0%, rgba(4, 16, 40, 0.18) 65%, rgba(4, 16, 40, 0.82) 100%);
+  pointer-events: none;
+}
+.lw-splash-footer {
+  position: relative;
+  z-index: 5;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 18px;
 }
 
 .lw-split-login {
@@ -481,20 +576,17 @@ html, body {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
 .lw-splash-bar {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 180px;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.2);
+  width: 220px;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.24);
   overflow: hidden;
-  z-index: 5;
+  border-radius: 3px;
 }
 .lw-splash-fill {
   height: 100%;
   width: 0%;
   background: var(--lw-green-bright);
+  box-shadow: 0 0 10px var(--lw-green-bright);
   transition: width 1.2s ease-out;
 }
 
@@ -675,15 +767,15 @@ html, body {
   border: 1px solid rgba(148, 163, 184, 0.28);
   border-top: 2.5px solid var(--lw-cyan);
   width: 100%;
-  max-width: 520px;
-  padding: 20px 24px;
+  max-width: 540px;
+  padding: 18px 22px;
   color: #ffffff;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
 }
 
 /* =========================================================
-   HOME LOBBY, GUN STAGE & PASS BADGE
+   HOME LOBBY, 3D STAGE & NEW LIGHT PASS SHIELD BADGE
    ========================================================= */
 .lw-lobby-body {
   flex: 1;
@@ -707,20 +799,13 @@ html, body {
   min-height: 0;
 }
 .lw-gun-3d {
-  width: 440px;
-  max-width: 72%;
+  width: 460px;
+  max-width: 78%;
   max-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.08s ease-out;
-  filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.72));
-}
-.lw-gun-3d svg {
-  width: 100%;
-  height: auto;
-  max-height: 54dvh;
-  display: block;
+  position: relative;
 }
 
 .lw-home-pass-badge {
@@ -739,6 +824,22 @@ html, body {
 .lw-home-pass-badge:active {
   transform: translateY(-50%) scale(0.93);
 }
+.lw-pass-img-frame {
+  width: 108px;
+  height: 100px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  clip-path: polygon(6% 18%, 32% 18%, 50% 4%, 68% 18%, 94% 18%, 98% 42%, 82% 80%, 50% 96%, 18% 80%, 2% 42%);
+  filter: drop-shadow(0 8px 18px rgba(56, 189, 248, 0.45));
+}
+.lw-pass-img-frame img {
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  display: block;
+}
 .lw-pass-dot {
   position: absolute;
   top: -2px;
@@ -753,6 +854,7 @@ html, body {
   align-items: center;
   justify-content: center;
   border: 1.5px solid #fff;
+  z-index: 3;
 }
 
 .lw-skin-trigger {
@@ -941,18 +1043,6 @@ html, body {
   background: rgba(255, 255, 255, 0.2);
 }
 
-.lw-fp-gun {
-  position: absolute;
-  bottom: -14px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 310px;
-  max-width: 58%;
-  z-index: 12;
-  transition: transform 0.05s ease-out;
-  pointer-events: none;
-}
-
 .lw-crosshair {
   position: absolute;
   top: 50%;
@@ -997,26 +1087,6 @@ html, body {
   z-index: 8;
   pointer-events: none;
   overflow: hidden;
-}
-.lw-drone-unit {
-  position: absolute;
-  width: 118px;
-  height: 92px;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  will-change: transform, left, top;
-}
-.lw-drone-arrow {
-  width: 0;
-  height: 0;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
-  border-top: 11px solid #ef4444;
-  margin-bottom: 3px;
-  filter: drop-shadow(0 0 6px #ef4444);
 }
 .lw-drone-hp-bg {
   width: 66px;
@@ -1076,4 +1146,8 @@ html, body {
 @keyframes lwShimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
+}
+@keyframes lwSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }

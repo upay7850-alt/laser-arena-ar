@@ -1,4 +1,4 @@
-/* armory_looks.js - Zero-Bug Production-Grade 3D GLB Weapon Viewer + Zero-Lag Gunsmith + 2D-Locked Flying Laser Projectile */
+/* armory_looks.js - Laser Arena AR 3D Armory, Live 3D Attachments Gunsmith & 3D Looks/Tracers (Zero 2D Flash) */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -8,173 +8,44 @@
   let previewTracer = 'NONE';
   let previewCharm = null;
 
+  let activeArmoryViewer = null;
+  let activeSmithViewer = null;
+  let activeLooksViewer = null;
+  let armoryDomObserver = null;
+
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
-  function sfxUI(k) { if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k); }
+  function sfxUI(k) {
+    if (window.LW && window.LW.sfx) {
+      if (typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
+      window.LW.sfx.playUI(k);
+    }
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function coinBadge(sz) { return '<span class="lw-c-coin ' + (sz || '') + '">C</span>'; }
 
-  function attach3D(el) {
-    if (!el) return;
-    let rx = 0;
-    let ry = 0;
-    let down = false;
-    let sx = 0;
-    let sy = 0;
-    el.addEventListener('pointerdown', function (e) {
-      down = true; sx = e.clientX; sy = e.clientY;
-      try { el.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    el.addEventListener('pointermove', function (e) {
-      if (!down) return;
-      ry += (e.clientX - sx) * 0.45;
-      rx -= (e.clientY - sy) * 0.32;
-      rx = Math.max(-35, Math.min(35, rx));
-      sx = e.clientX; sy = e.clientY;
-      el.style.transform = 'rotateX(' + rx.toFixed(1) + 'deg) rotateY(' + ry.toFixed(1) + 'deg)';
-    });
-    function up() { down = false; }
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-  }
-
-  function loadScriptOnce(src) {
-    return new Promise(function (resolve, reject) {
-      const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
-      if (existing) {
-        if (existing.getAttribute('data-loaded') === '1') return resolve();
-        existing.addEventListener('load', resolve, { once: true });
-        existing.addEventListener('error', reject, { once: true });
-        return;
-      }
-      const s = document.createElement('script');
-      s.src = src;
-      s.async = true;
-      s.setAttribute('data-lw-dyn', src);
-      s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
-  }
-
-  async function ensureThreeLoaded() {
-    const p = 'https:' + '//';
-    const threeUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
-    const gltfUrl = p + 'cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';
-    if (!window.THREE) await loadScriptOnce(threeUrl);
-    if (window.THREE && !window.THREE.GLTFLoader) {
-      await loadScriptOnce(gltfUrl).catch(function () {});
+  function cleanupArmoryViewer() {
+    if (armoryDomObserver) {
+      try { armoryDomObserver.disconnect(); } catch (e) {}
+      armoryDomObserver = null;
     }
-    return !!(window.THREE && window.THREE.GLTFLoader);
+    if (activeArmoryViewer) {
+      try { activeArmoryViewer.destroy(); } catch (e) {}
+      activeArmoryViewer = null;
+    }
   }
 
-  function mountGLBWeapon(containerEl, weaponId, fallbackSVGHTML) {
-    if (!containerEl) return;
-    if (containerEl._lwCleanup3D) {
-      try { containerEl._lwCleanup3D(); } catch (e) {}
+  function cleanupSmithViewer() {
+    if (activeSmithViewer) {
+      try { activeSmithViewer.destroy(); } catch (e) {}
+      activeSmithViewer = null;
     }
+  }
 
-    containerEl.innerHTML =
-      '<div class="lw-3d-fallback" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">' +
-      fallbackSVGHTML + '</div>';
-
-    ensureThreeLoaded().then(function (ok) {
-      if (!ok || !document.body.contains(containerEl)) return;
-      const THREE = window.THREE;
-      const glbPath = './' + weaponId + '.glb';
-
-      const w = containerEl.clientWidth || 400;
-      const h = containerEl.clientHeight || 240;
-      if (w <= 0 || h <= 0) return;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
-      camera.position.set(0, 0, 3.4);
-
-      let renderer = null;
-      try {
-        renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
-        renderer.setSize(w, h);
-      } catch (err) {
-        return;
-      }
-
-      scene.add(new THREE.AmbientLight(0xffffff, 0.82));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
-      keyLight.position.set(5, 8, 6);
-      scene.add(keyLight);
-      const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
-      fillLight.position.set(-6, -3, -4);
-      scene.add(fillLight);
-
-      const pivot = new THREE.Group();
-      scene.add(pivot);
-
-      let animId = null;
-      let isAlive = true;
-
-      function renderFrame() {
-        if (!isAlive) return;
-        renderer.render(scene, camera);
-        animId = requestAnimationFrame(renderFrame);
-      }
-
-      const loader = new THREE.GLTFLoader();
-      loader.load(glbPath, function (gltf) {
-        if (!isAlive || !document.body.contains(containerEl)) return;
-        const model = gltf.scene;
-
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const targetScale = 2.1 / maxDim;
-
-        model.position.sub(center);
-        model.scale.set(targetScale, targetScale, targetScale);
-        pivot.add(model);
-
-        pivot.rotation.y = -Math.PI / 2.3;
-        pivot.rotation.x = 0.08;
-
-        const fb = containerEl.querySelector('.lw-3d-fallback');
-        if (fb) fb.style.display = 'none';
-
-        renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;';
-        containerEl.appendChild(renderer.domElement);
-        renderFrame();
-
-        let down = false;
-        let sx = 0, sy = 0;
-        renderer.domElement.addEventListener('pointerdown', function (e) {
-          down = true;
-          sx = e.clientX; sy = e.clientY;
-          try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
-        });
-        renderer.domElement.addEventListener('pointermove', function (e) {
-          if (!down) return;
-          pivot.rotation.y += (e.clientX - sx) * 0.014;
-          pivot.rotation.x = Math.max(-0.6, Math.min(0.6, pivot.rotation.x + (e.clientY - sy) * 0.01));
-          sx = e.clientX; sy = e.clientY;
-        });
-        function stopDrag() { down = false; }
-        renderer.domElement.addEventListener('pointerup', stopDrag);
-        renderer.domElement.addEventListener('pointercancel', stopDrag);
-      }, undefined, function () {
-        attach3D(containerEl.querySelector('.lw-3d-fallback'));
-      });
-
-      containerEl._lwCleanup3D = function () {
-        isAlive = false;
-        if (animId) cancelAnimationFrame(animId);
-        if (renderer) {
-          try { renderer.dispose(); } catch (e) {}
-          if (renderer.domElement && renderer.domElement.parentNode) {
-            renderer.domElement.remove();
-          }
-        }
-      };
-    });
+  function cleanupLooksViewer() {
+    if (activeLooksViewer) {
+      try { activeLooksViewer.destroy(); } catch (e) {}
+      activeLooksViewer = null;
+    }
   }
 
   function segBarHTML(label, valText, ratio01) {
@@ -212,12 +83,7 @@
       '.lwl-opt { background:rgba(14,34,68,0.92); border:1.5px solid rgba(148,163,184,0.25); padding:6px; cursor:pointer; display:flex; flex-direction:column; gap:4px; }',
       '.lwl-opt.sel { border-color:#38bdf8; box-shadow:0 0 10px rgba(56,189,248,0.3); }',
       '.lwl-opt.eq { border-color:#00e676; }',
-      '#lws-gun-3d { filter:none !important; }',
-      '#lws-gun-3d svg { max-height:42dvh; }',
-      '.lw-recoil-anim { animation: lwGunKick 0.14s ease-out; }',
-      '@keyframes lwGunKick { 0% { transform: scale(1); } 40% { transform: translateX(-10px) scale(0.98); } 100% { transform: scale(1); } }',
-      '@keyframes lwMuzzlePop { 0% { transform:translate(-50%,-50%) scale(0.4); opacity:1; } 100% { transform:translate(-50%,-50%) scale(2); opacity:0; } }',
-      '@keyframes lwTracerFly { 0% { transform:translateY(-50%) translateX(0px) scaleX(0.12); opacity:1; } 25% { transform:translateY(-50%) translateX(0px) scaleX(1); opacity:1; } 70% { transform:translateY(-50%) translateX(150px) scaleX(0.92); opacity:0.95; } 100% { transform:translateY(-50%) translateX(320px) scaleX(0.75); opacity:0; } }'
+      '.lw-stage-contrast { width:100%; height:100%; background:radial-gradient(circle at 50% 50%, rgba(74,110,168,0.52) 0%, rgba(22,44,82,0.45) 55%, rgba(8,22,48,0.5) 100%); border:1px solid rgba(148,197,255,0.24); position:relative; overflow:hidden; clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%); }'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -235,10 +101,12 @@
   }
 
   // =========================================================
-  // 1. ARMORY TAB
+  // 1. ARMORY TAB (3D Stage + 3D Card Thumbnails)
   // =========================================================
   function renderArmoryInto(container) {
     injectCSS();
+    cleanupArmoryViewer();
+
     const st = window.LW.state;
     const W = window.LW.weapons;
 
@@ -322,14 +190,14 @@
 
       midHTML =
         '<div style="display:flex;flex-direction:column;height:100%;position:relative;min-height:0;">' +
-        '<div style="position:absolute;top:0;left:0;z-index:3;">' +
-        '<div class="font-hud" style="font-size:26px;font-weight:900;">' + esc(w.name) + '</div>' +
+        '<div style="position:absolute;top:4px;left:8px;z-index:8;pointer-events:none;">' +
+        '<div class="font-hud" style="font-size:24px;font-weight:900;text-shadow:0 2px 10px #000;">' + esc(w.name) + '</div>' +
         '<div style="font-size:11px;font-weight:900;color:' + rc + ';">' + esc(w.classType) + ' • ' + esc(w.rarity) + '</div>' +
         '</div>' +
-        '<div class="lw-gun-stage" style="padding-top:18px;">' +
-        '<div class="lw-gun-3d" id="lwa-gun-3d" style="width:420px;max-width:92%;height:46dvh;position:relative;"></div>' +
+        '<div class="lw-stage-contrast" style="flex:1;min-height:0;">' +
+        '<div id="lwa-gun-3d" style="width:100%;height:100%;position:relative;"></div>' +
         '</div></div>' +
-        '<div style="display:flex;flex-direction:column;gap:7px;background:rgba(8,22,48,0.82);padding:12px 14px;border:1px solid rgba(148,163,184,0.22);clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);">' +
+        '<div style="display:flex;flex-direction:column;gap:7px;background:rgba(8,22,48,0.88);padding:12px 14px;border:1px solid rgba(148,163,184,0.22);clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);">' +
         segBarHTML('DAMAGE', String(stats.dmg), stats.dmg / 80) +
         segBarHTML('FIRE RATE', stats.rpm + ' RPM', stats.rpm / 850) +
         segBarHTML('MAG', String(stats.mag), stats.mag / 50) +
@@ -351,7 +219,7 @@
           '<div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;">' +
           '<span style="color:#00e676;">' + (eq ? '✓' : '') + '</span>' +
           '<span style="color:' + grc + ';">' + esc(g.rarity) + '</span></div>' +
-          '<div style="height:44px;display:flex;align-items:center;justify-content:center;">' + W.getWeaponSVG(g.id) + '</div>' +
+          '<div class="lw-store-thumb-box" data-ar-thumb="' + g.id + '" style="height:44px;"><div class="lw-thumb-shimmer"></div></div>' +
           '<div style="font-size:11px;font-weight:900;">' + esc(g.name) + '</div></div>'
         );
       }).join('') + moreStoreCard;
@@ -364,8 +232,37 @@
       '<div class="lw-scroll-x lwa-strip">' + stripHTML + '</div></div></div>';
 
     const stageEl = document.getElementById('lwa-gun-3d');
-    if (stageEl && selectedArmoryId && armoryCat !== 'FIELD KIT') {
-      mountGLBWeapon(stageEl, selectedArmoryId, W.getWeaponSVG(selectedArmoryId));
+    if (stageEl && selectedArmoryId && armoryCat !== 'FIELD KIT' && window.LW && window.LW.w3d) {
+      activeArmoryViewer = window.LW.w3d.mountViewer(stageEl, {
+        weaponId: selectedArmoryId,
+        finish: window.LW.getGunFinish(selectedArmoryId),
+        parts: (st.attachments && st.attachments[selectedArmoryId]) || {},
+        charm: window.LW.getGunCharm(selectedArmoryId),
+        fillPadding: 1.12
+      });
+
+      if (typeof MutationObserver !== 'undefined') {
+        armoryDomObserver = new MutationObserver(function () {
+          if (!document.body.contains(stageEl)) {
+            cleanupArmoryViewer();
+          }
+        });
+        armoryDomObserver.observe(document.body, { childList: true, subtree: true });
+      }
+    }
+
+    if (window.LW && window.LW.w3d) {
+      container.querySelectorAll('[data-ar-thumb]').forEach(function (box) {
+        const gid = box.getAttribute('data-ar-thumb');
+        window.LW.w3d.getThumbnail(gid).then(function (dataUrl) {
+          if (!document.body.contains(box)) return;
+          if (dataUrl) {
+            box.innerHTML = '<img src="' + dataUrl + '" alt="' + esc(gid) + '" style="max-width:94%;max-height:92%;object-fit:contain;" />';
+          } else {
+            box.innerHTML = W.getWeaponSVG(gid);
+          }
+        });
+      });
     }
 
     container.querySelectorAll('[data-acat]').forEach(function (btn) {
@@ -378,16 +275,18 @@
 
     container.querySelectorAll('[data-aid]').forEach(function (card) {
       card.onclick = function () {
+        const nextId = this.getAttribute('data-aid');
+        if (nextId === selectedArmoryId) return;
         sfxUI('tip');
-        selectedArmoryId = this.getAttribute('data-aid');
+        selectedArmoryId = nextId;
         renderArmoryInto(container);
       };
     });
 
     const goStore = document.getElementById('lwa-go-store');
-    if (goStore) goStore.onclick = function () { sfxUI('tab'); window.LW.lobby.open('STORE'); };
+    if (goStore) goStore.onclick = function () { sfxUI('tab'); cleanupArmoryViewer(); window.LW.lobby.open('STORE'); };
     const moreCard = document.getElementById('lwa-more-card');
-    if (moreCard) moreCard.onclick = function () { sfxUI('tab'); window.LW.lobby.open('STORE'); };
+    if (moreCard) moreCard.onclick = function () { sfxUI('tab'); cleanupArmoryViewer(); window.LW.lobby.open('STORE'); };
 
     const eqBtn = document.getElementById('lwa-eq');
     if (eqBtn) {
@@ -402,6 +301,7 @@
     if (tryBtn) {
       tryBtn.onclick = function () {
         sfxUI('play');
+        cleanupArmoryViewer();
         if (window.LW && window.LW.combat) window.LW.combat.start('TRY', { weaponId: selectedArmoryId });
       };
     }
@@ -410,6 +310,7 @@
     if (smithBtn) {
       smithBtn.onclick = function () {
         sfxUI('tab');
+        cleanupArmoryViewer();
         openGunsmith(selectedArmoryId, function () { renderArmoryInto(container); });
       };
     }
@@ -458,12 +359,12 @@
     if (part.dmgAdd) perkText += ' +' + part.dmgAdd + ' Damage';
     if (part.rpmAdd) perkText += ' +' + part.rpmAdd + ' RPM';
     if (part.magAdd) perkText += ' +' + part.magAdd + ' Mag';
-    if (part.suppressed) perkText += ' (Silences Gunshot Sound)';
+    if (part.suppressed) perkText += ' (3D Silencer + Quiet Gunshot)';
 
     const wrap = document.createElement('div');
     wrap.id = 'lw-smith-confirm';
     wrap.className = 'lw-modal-overlay';
-    wrap.style.cssText = 'z-index:99000;backdrop-filter:none;background:rgba(3,10,24,0.88);';
+    wrap.style.zIndex = '99000';
     wrap.innerHTML =
       '<div class="lw-modal-box" style="max-width:440px;text-align:center;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
@@ -472,7 +373,7 @@
       '<div style="height:62px;display:flex;align-items:center;justify-content:center;margin:10px 0;">' +
       window.LW.weapons.getPartIconSVG(cat, part.id) + '</div>' +
       '<div class="font-hud" style="font-size:22px;font-weight:900;color:#ffffff;">' + esc(part.name) + '</div>' +
-      '<div style="font-size:13px;color:#00e676;font-weight:800;margin:6px 0 16px;">' + esc(perkText || 'Custom Gunsmith Modification') + '</div>' +
+      '<div style="font-size:13px;color:#00e676;font-weight:800;margin:6px 0 16px;">' + esc(perkText || 'Custom 3D Gunsmith Modification') + '</div>' +
       '<div style="display:flex;gap:10px;">' +
       '<button class="lw-btn-dark" id="lwsc-no" style="flex:0.8;padding:12px;">' + esc(t('cancel')) + '</button>' +
       '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsc-yes" style="flex:1.2;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
@@ -497,10 +398,11 @@
   }
 
   // =========================================================
-  // 3. TRUE ZERO-LAG GUNSMITH (Non-Overlapping Header + Fast Strip)
+  // 3. LIVE 3D ATTACHMENT GUNSMITH (3D Silencer / Optics / Grip / Mag)
   // =========================================================
   function openGunsmith(weaponId, onClose) {
     injectCSS();
+    cleanupSmithViewer();
     const st = window.LW.state;
     const W = window.LW.weapons;
     const w = W.findWeapon(weaponId || st.equippedWeapon);
@@ -531,10 +433,10 @@
       '<button class="lw-btn-green" id="lws-looks" style="padding:7px 16px;font-size:11px;">' + esc(t('looks')) + '</button></div></div>' +
       '<div style="flex:1;display:grid;grid-template-columns:1fr 220px;gap:14px;align-items:center;min-height:0;overflow:hidden;">' +
       '<div style="position:relative;height:100%;display:flex;flex-direction:column;min-height:0;overflow:hidden;">' +
-      '<div style="position:absolute;top:2px;left:0;z-index:4;pointer-events:none;">' +
-      '<div class="font-hud" id="lws-part-title" style="font-size:17px;font-weight:900;line-height:1.1;"></div>' +
+      '<div style="position:absolute;top:6px;left:10px;z-index:8;pointer-events:none;">' +
+      '<div class="font-hud" id="lws-part-title" style="font-size:17px;font-weight:900;line-height:1.1;text-shadow:0 2px 8px #000;"></div>' +
       '<div id="lws-part-cat" style="font-size:11px;color:#38bdf8;font-weight:900;letter-spacing:1px;"></div></div>' +
-      '<div class="lw-gun-stage" style="padding-top:24px;"><div class="lw-gun-3d" id="lws-gun-3d" style="width:420px;max-width:92%;height:44dvh;position:relative;"></div></div></div>' +
+      '<div class="lw-stage-contrast" style="flex:1;"><div id="lws-gun-3d" style="width:100%;height:100%;position:relative;"></div></div></div>' +
       '<div class="lwl-stats-tbl" id="lws-stats-box"></div></div>' +
       '<div style="flex-shrink:0;position:relative;z-index:5;">' +
       '<div class="lwl-part-tabs" id="lws-ptabs-wrap">' + tabsHTML + '</div>' +
@@ -549,7 +451,25 @@
     const partTitle = document.getElementById('lws-part-title');
     const partCat = document.getElementById('lws-part-cat');
 
-    mountGLBWeapon(gun3d, w.id, W.getWeaponSVG(w.id));
+    if (gun3d && window.LW && window.LW.w3d) {
+      activeSmithViewer = window.LW.w3d.mountViewer(gun3d, {
+        weaponId: w.id,
+        finish: window.LW.getGunFinish(w.id),
+        parts: st.attachments[w.id],
+        charm: window.LW.getGunCharm(w.id),
+        fillPadding: 1.12
+      });
+    }
+
+    function sync3DParts() {
+      if (activeSmithViewer) {
+        activeSmithViewer.updateOptions({
+          parts: st.attachments[w.id],
+          finish: window.LW.getGunFinish(w.id),
+          charm: window.LW.getGunCharm(w.id)
+        });
+      }
+    }
 
     function refreshHeaderAndStats() {
       const stats = W.getWeaponStats(w.id);
@@ -560,7 +480,7 @@
       weightLbl.textContent = stats.weight.toFixed(2) + ' KG';
       coinVal.textContent = String(st.coins);
       partTitle.textContent = curPart.name;
-      partCat.textContent = smithCat;
+      partCat.textContent = smithCat + ' (3D LIVE)';
 
       statsBox.innerHTML =
         '<div style="display:flex;justify-content:space-between;color:#38bdf8;font-size:10px;font-weight:900;letter-spacing:1px;margin-bottom:2px;"><span>BUILD</span><span>CURRENT</span></div>' +
@@ -579,7 +499,7 @@
       const curPartId = st.attachments[w.id][smithCat] || parts[0].id;
       const curPart = parts.find(function (p) { return p.id === curPartId; }) || parts[0];
       partTitle.textContent = curPart.name;
-      partCat.textContent = smithCat;
+      partCat.textContent = smithCat + ' (3D LIVE)';
     }
 
     function buildPartsStrip() {
@@ -613,6 +533,7 @@
               window.LW.save();
               refreshStripSelection();
               refreshHeaderAndStats();
+              sync3DParts();
             });
           } else {
             if (st.attachments[w.id][smithCat] === p.id) return;
@@ -621,6 +542,7 @@
             window.LW.save();
             refreshStripSelection();
             refreshHeaderAndStats();
+            sync3DParts();
           }
         };
       });
@@ -660,9 +582,7 @@
 
     document.getElementById('lws-back').onclick = function () {
       sfxUI('back');
-      if (gun3d && gun3d._lwCleanup3D) {
-        try { gun3d._lwCleanup3D(); } catch (e) {}
-      }
+      cleanupSmithViewer();
       root.remove();
       if (typeof onClose === 'function') onClose();
     };
@@ -673,12 +593,18 @@
     document.getElementById('lws-looks').onclick = function () {
       sfxUI('tab');
       equipWeaponToState(w.id);
-      if (gun3d && gun3d._lwCleanup3D) {
-        try { gun3d._lwCleanup3D(); } catch (e) {}
-      }
+      cleanupSmithViewer();
       openLooks(function () {
         refreshHeaderAndStats();
-        mountGLBWeapon(gun3d, w.id, W.getWeaponSVG(w.id));
+        if (gun3d && window.LW && window.LW.w3d) {
+          activeSmithViewer = window.LW.w3d.mountViewer(gun3d, {
+            weaponId: w.id,
+            finish: window.LW.getGunFinish(w.id),
+            parts: st.attachments[w.id],
+            charm: window.LW.getGunCharm(w.id),
+            fillPadding: 1.12
+          });
+        }
       });
     };
 
@@ -687,10 +613,11 @@
   }
 
   // =========================================================
-  // 4. LOOKS (2D Locked + Flying Laser Projectile on TRACERS Tab)
+  // 4. LOOKS (100% 3D on ALL Tabs + Live 3D Laser Tracer Firing)
   // =========================================================
   function openLooks(onClose) {
     injectCSS();
+    cleanupLooksViewer();
     const st = window.LW.state;
     const W = window.LW.weapons;
     const wId = st.equippedWeapon;
@@ -716,60 +643,59 @@
       shell.appendChild(root);
     }
 
-    function fireTracerProjectile(tracerId) {
+    // Build layout skeleton ONCE so 3D canvas never flashes on tab/item switches
+    root.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:8px;">' +
+      '<div style="display:flex;align-items:center;gap:12px;">' +
+      '<button class="lw-back-btn" id="lwl-back">&lt;</button>' +
+      '<div class="font-hud" style="font-size:20px;font-weight:900;">' + esc(t('looks')) + '</div></div>' +
+      '<div style="display:flex;align-items:center;gap:10px;">' +
+      '<button class="lw-btn-dark" id="lwl-inspect" style="padding:6px 14px;font-size:11px;">' + esc(t('inspect')) + '</button>' +
+      '<div class="lw-coin-pill" id="lwl-coin">' + coinBadge('') + '<span class="lw-coin-val" id="lwl-coin-val">' + st.coins + '</span></div></div></div>' +
+      '<div style="flex:1;display:grid;grid-template-columns:1.2fr 0.88fr;gap:16px;min-height:0;">' +
+      '<div style="display:flex;flex-direction:column;justify-content:space-between;min-height:0;gap:6px;">' +
+      '<div><div class="font-hud" style="font-size:26px;font-weight:900;">' + esc(w.name) + '</div>' +
+      '<div id="lwl-subtxt" style="font-size:11px;font-weight:900;color:#00e676;"></div></div>' +
+      '<div class="lw-stage-contrast" style="flex:1;"><div id="lwl-gun-stage-wrap" style="width:100%;height:100%;position:relative;"></div></div>' +
+      '<div id="lwl-hint" style="font-size:11px;color:#94a3b8;font-weight:800;"></div></div>' +
+      '<div id="lwl-right-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;background:rgba(8,22,48,0.9);border:1px solid rgba(148,163,184,0.24);padding:12px;min-height:0;"></div></div>';
+
+    const stageWrap = document.getElementById('lwl-gun-stage-wrap');
+    const subTxtEl = document.getElementById('lwl-subtxt');
+    const hintEl = document.getElementById('lwl-hint');
+    const rightPanel = document.getElementById('lwl-right-panel');
+
+    function fire3DTracer(tracerId) {
       if (looksTab !== 'TRACERS') return;
       const tr = W.findTracer(tracerId);
       if (!tr || tr.id === 'NONE') return;
-
-      if (window.LW && window.LW.sfx) window.LW.sfx.playShot(wId, false);
-
-      const stage = document.getElementById('lwl-gun-stage-wrap');
-      if (stage) {
-        stage.classList.remove('lw-recoil-anim');
-        void stage.offsetWidth;
-        stage.classList.add('lw-recoil-anim');
+      if (window.LW && window.LW.sfx) {
+        if (typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
+        window.LW.sfx.playShot(wId, !!(st.attachments[wId] && st.attachments[wId].MUZZLE === 'suppressor'));
       }
+      if (activeLooksViewer) {
+        activeLooksViewer.fireTracer(tr.color);
+      }
+    }
 
-      const fxLayer = document.getElementById('lwl-tracer-fx');
-      if (!fxLayer) return;
-
-      const att = (st.attachments && st.attachments[wId]) || {};
-      const muzExtra = att.MUZZLE === 'suppressor' ? 52 : (att.MUZZLE === 'comp' ? 24 : (att.MUZZLE === 'flash_hider' ? 18 : 2));
-      const mxPct = ((w.mounts.muzzleX + muzExtra) / 435) * 100;
-      const myPct = (w.mounts.muzzleY / 182) * 100;
-
-      const pop = document.createElement('div');
-      pop.style.cssText =
-        'position:absolute;left:' + mxPct.toFixed(2) + '%;top:' + myPct.toFixed(2) + '%;' +
-        'width:24px;height:24px;border-radius:50%;pointer-events:none;' +
-        'background:radial-gradient(circle,#ffffff 0%,' + tr.color + ' 48%,transparent 75%);' +
-        'animation:lwMuzzlePop 0.14s ease-out forwards;';
-      fxLayer.appendChild(pop);
-
-      const bolt = document.createElement('div');
-      bolt.style.cssText =
-        'position:absolute;left:' + mxPct.toFixed(2) + '%;top:' + myPct.toFixed(2) + '%;' +
-        'width:185px;height:4px;border-radius:4px;pointer-events:none;transform-origin:left center;' +
-        'background:linear-gradient(90deg,transparent 0%,' + tr.color + ' 28%,#ffffff 90%,#ffffff 100%);' +
-        'box-shadow:0 0 14px ' + tr.glow + ', 0 0 5px ' + tr.color + ';' +
-        'animation:lwTracerFly 0.44s cubic-bezier(0.18,0.85,0.28,1) forwards;';
-
-      const orb = document.createElement('div');
-      orb.style.cssText =
-        'position:absolute;right:-4px;top:50%;transform:translateY(-50%);' +
-        'width:10px;height:10px;border-radius:50%;background:#ffffff;' +
-        'box-shadow:0 0 10px 4px ' + tr.color + ', 0 0 20px ' + tr.glow + ';';
-      bolt.appendChild(orb);
-      fxLayer.appendChild(bolt);
-
-      setTimeout(function () {
-        pop.remove();
-        bolt.remove();
-      }, 480);
+    if (stageWrap && window.LW && window.LW.w3d) {
+      activeLooksViewer = window.LW.w3d.mountViewer(stageWrap, {
+        weaponId: wId,
+        finish: previewFinish,
+        parts: (st.attachments && st.attachments[wId]) || {},
+        charm: previewCharm,
+        fillPadding: 1.12,
+        onTap: function () {
+          if (looksTab === 'TRACERS' && previewTracer && previewTracer !== 'NONE') {
+            fire3DTracer(previewTracer);
+          }
+        }
+      });
     }
 
     function openInspect() {
       sfxUI('forward');
+      let inspViewer = null;
       const m = document.createElement('div');
       m.className = 'lw-modal-overlay';
       m.style.zIndex = '99000';
@@ -778,21 +704,32 @@
         '<div style="display:flex;justify-content:space-between;align-items:center;">' +
         '<span class="font-hud" style="font-size:20px;font-weight:900;">INSPECT • ' + esc(w.name) + '</span>' +
         '<button class="lw-btn-danger" id="lwi-x" style="padding:6px 16px;">' + esc(t('close')) + ' ✕</button></div>' +
-        '<div class="lw-gun-stage"><div class="lw-gun-3d" id="lwi-gun" style="width:620px;max-width:88%;height:58dvh;position:relative;"></div></div>' +
-        '<div style="text-align:center;font-size:12px;color:#38bdf8;font-weight:800;">SWIPE TO ROTATE 3D</div></div>';
+        '<div class="lw-stage-contrast" style="flex:1;margin:10px 0;"><div id="lwi-gun" style="width:100%;height:100%;position:relative;"></div></div>' +
+        '<div style="text-align:center;font-size:12px;color:#38bdf8;font-weight:800;">SWIPE TO ROTATE 3D (INCLUDES ATTACHMENTS)</div></div>';
       document.body.appendChild(m);
 
       const igEl = document.getElementById('lwi-gun');
-      mountGLBWeapon(igEl, wId, W.getWeaponSVG(wId, { finish: previewFinish, charm: previewCharm, tracerId: null }));
+      if (igEl && window.LW && window.LW.w3d) {
+        inspViewer = window.LW.w3d.mountViewer(igEl, {
+          weaponId: wId,
+          finish: previewFinish,
+          parts: (st.attachments && st.attachments[wId]) || {},
+          charm: previewCharm,
+          fillPadding: 1.05
+        });
+      }
 
       document.getElementById('lwi-x').onclick = function () {
         sfxUI('close');
-        if (igEl && igEl._lwCleanup3D) igEl._lwCleanup3D();
+        if (inspViewer) { try { inspViewer.destroy(); } catch (e) {} }
         m.remove();
       };
     }
 
-    function draw() {
+    function refreshPanel(update3DModel) {
+      const coinEl = document.getElementById('lwl-coin-val');
+      if (coinEl) coinEl.textContent = String(st.coins);
+
       const curEqFin = window.LW.getGunFinish(wId);
       const curEqTr = window.LW.getGunTracer(wId);
       const curEqCh = window.LW.getGunCharm(wId);
@@ -883,84 +820,59 @@
         else actionBtnHTML = '<button class="lw-btn-green" id="lwl-act" style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;">' + coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + selObj.price + '</span></button>';
       }
 
-      root.innerHTML =
-        '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:8px;">' +
-        '<div style="display:flex;align-items:center;gap:12px;">' +
-        '<button class="lw-back-btn" id="lwl-back">&lt;</button>' +
-        '<div class="font-hud" style="font-size:20px;font-weight:900;">' + esc(t('looks')) + '</div></div>' +
-        '<div style="display:flex;align-items:center;gap:10px;">' +
-        '<button class="lw-btn-dark" id="lwl-inspect" style="padding:6px 14px;font-size:11px;">' + esc(t('inspect')) + '</button>' +
-        '<div class="lw-coin-pill" id="lwl-coin">' + coinBadge('') + '<span class="lw-coin-val">' + st.coins + '</span></div></div></div>' +
-        '<div style="flex:1;display:grid;grid-template-columns:1.2fr 0.88fr;gap:16px;min-height:0;">' +
-        '<div style="display:flex;flex-direction:column;justify-content:space-between;min-height:0;">' +
-        '<div><div class="font-hud" style="font-size:26px;font-weight:900;">' + esc(w.name) + '</div>' +
-        '<div style="font-size:11px;font-weight:900;color:#00e676;">' + esc(subTxt) + '</div></div>' +
-        '<div class="lw-gun-stage" id="lwl-stage-box" style="overflow:hidden;justify-content:' + (isTracerTab ? 'flex-start' : 'center') + ';padding-left:' + (isTracerTab ? '8px' : '0') + ';background:rgba(8,22,48,0.62);border:1px solid rgba(148,163,184,0.2);clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);">' +
-        '<div class="lw-gun-3d" id="lwl-gun-stage-wrap" style="' + (isTracerTab ? 'position:relative;width:360px;max-width:86%;margin-left:0;margin-right:auto;cursor:pointer;' : 'position:relative;width:420px;max-width:92%;height:46dvh;') + '">' +
-        (isTracerTab ? W.getWeaponSVG(wId, { finish: previewFinish, charm: previewCharm, tracerId: null }) : '') +
-        (isTracerTab ? '<div id="lwl-tracer-fx" style="position:absolute;inset:0;pointer-events:none;z-index:5;overflow:visible;"></div>' : '') +
-        '</div></div>' +
-        '<div style="font-size:11px;color:#94a3b8;font-weight:800;">' +
-        (isTracerTab ? 'TAP ANY TRACER OR GUN TO FIRE • 2D LASER PREVIEW' : 'SWIPE TO ROTATE 3D') +
-        '</div></div>' +
-        '<div style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;background:rgba(8,22,48,0.9);border:1px solid rgba(148,163,184,0.24);padding:12px;min-height:0;">' +
+      if (subTxtEl) subTxtEl.textContent = subTxt;
+      if (hintEl) {
+        hintEl.textContent = isTracerTab
+          ? 'SWIPE TO ROTATE 3D • TAP GUN OR TRACER TO FIRE 3D LASER'
+          : 'SWIPE TO ROTATE 3D MODEL';
+      }
+
+      rightPanel.innerHTML =
         '<div style="font-family:var(--lw-font-hud);font-size:14px;font-weight:900;border-left:4px solid #00e676;padding-left:8px;">CUSTOMIZE</div>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;flex-shrink:0;">' +
         ['FINISHES', 'TRACERS', 'CHARMS'].map(function (tb) {
           return '<button class="' + (looksTab === tb ? 'lw-btn-green' : 'lw-btn-dark') + '" data-ltab="' + tb + '" style="padding:7px 4px;font-size:10px;">' + esc(t(tb.toLowerCase())) + '</button>';
         }).join('') + '</div>' +
         '<div class="lw-scroll-y" style="flex:1;"><div class="lwl-grid2">' + gridHTML + '</div></div>' +
-        actionBtnHTML + '</div></div>';
+        actionBtnHTML;
 
-      const stageWrap = document.getElementById('lwl-gun-stage-wrap');
-      if (!isTracerTab) {
-        mountGLBWeapon(stageWrap, wId, W.getWeaponSVG(wId, { finish: previewFinish, charm: previewCharm, tracerId: null }));
-      } else {
-        const sb = document.getElementById('lwl-stage-box');
-        if (sb) {
-          sb.onclick = function () {
-            if (previewTracer && previewTracer !== 'NONE') fireTracerProjectile(previewTracer);
-          };
-        }
+      if (update3DModel && activeLooksViewer) {
+        activeLooksViewer.updateOptions({
+          finish: previewFinish,
+          charm: previewCharm,
+          parts: (st.attachments && st.attachments[wId]) || {}
+        });
       }
 
-      document.getElementById('lwl-back').onclick = function () {
-        sfxUI('back');
-        if (stageWrap && stageWrap._lwCleanup3D) {
-          try { stageWrap._lwCleanup3D(); } catch (e) {}
-        }
-        root.remove();
-        if (typeof onClose === 'function') onClose();
-      };
-      document.getElementById('lwl-inspect').onclick = openInspect;
-      document.getElementById('lwl-coin').onclick = function () { sfxUI('tab'); if (window.LW.wheel) window.LW.wheel.open(); };
-
-      root.querySelectorAll('[data-ltab]').forEach(function (btn) {
+      rightPanel.querySelectorAll('[data-ltab]').forEach(function (btn) {
         btn.onclick = function () {
           sfxUI('tab');
-          if (stageWrap && stageWrap._lwCleanup3D) {
-            try { stageWrap._lwCleanup3D(); } catch (e) {}
-          }
           looksTab = this.getAttribute('data-ltab');
-          draw();
+          refreshPanel(false);
         };
       });
-      root.querySelectorAll('[data-lfin]').forEach(function (el) {
-        el.onclick = function () { sfxUI('tip'); previewFinish = this.getAttribute('data-lfin'); draw(); };
+      rightPanel.querySelectorAll('[data-lfin]').forEach(function (el) {
+        el.onclick = function () {
+          sfxUI('tip');
+          previewFinish = this.getAttribute('data-lfin');
+          refreshPanel(true);
+        };
       });
-      root.querySelectorAll('[data-ltr]').forEach(function (el) {
+      rightPanel.querySelectorAll('[data-ltr]').forEach(function (el) {
         el.onclick = function () {
           previewTracer = this.getAttribute('data-ltr');
-          draw();
-          if (previewTracer !== 'NONE') {
-            requestAnimationFrame(function () { fireTracerProjectile(previewTracer); });
-          } else {
-            sfxUI('tip');
-          }
+          refreshPanel(false);
+          if (previewTracer !== 'NONE') fire3DTracer(previewTracer);
+          else sfxUI('tip');
         };
       });
-      root.querySelectorAll('[data-lch]').forEach(function (el) {
-        el.onclick = function () { sfxUI('tip'); const v = this.getAttribute('data-lch'); previewCharm = v || null; draw(); };
+      rightPanel.querySelectorAll('[data-lch]').forEach(function (el) {
+        el.onclick = function () {
+          sfxUI('tip');
+          const v = this.getAttribute('data-lch');
+          previewCharm = v || null;
+          refreshPanel(true);
+        };
       });
 
       const act = document.getElementById('lwl-act');
@@ -972,14 +884,14 @@
               sfxUI('claim');
               st.equippedFinishes[wId] = f.id;
               window.LW.save();
-              draw();
+              refreshPanel(false);
             } else if (f.price > 0) {
               if (window.LW.spendCoins(f.price)) {
                 sfxUI('buy');
                 st.unlockedFinishes.push(f.id);
                 st.equippedFinishes[wId] = f.id;
                 window.LW.save();
-                draw();
+                refreshPanel(false);
               } else {
                 sfxUI('locked');
                 window.LW.ui.showAlert(t('not_enough_c'));
@@ -994,16 +906,16 @@
               sfxUI('claim');
               st.equippedTracers[wId] = tr.id;
               window.LW.save();
-              draw();
-              if (tr.id !== 'NONE') requestAnimationFrame(function () { fireTracerProjectile(tr.id); });
+              refreshPanel(false);
+              if (tr.id !== 'NONE') fire3DTracer(tr.id);
             } else if (tr.price > 0) {
               if (window.LW.spendCoins(tr.price)) {
                 sfxUI('buy');
                 st.unlockedTracers.push(tr.id);
                 st.equippedTracers[wId] = tr.id;
                 window.LW.save();
-                draw();
-                if (tr.id !== 'NONE') requestAnimationFrame(function () { fireTracerProjectile(tr.id); });
+                refreshPanel(false);
+                if (tr.id !== 'NONE') fire3DTracer(tr.id);
               } else {
                 sfxUI('locked');
                 window.LW.ui.showAlert(t('not_enough_c'));
@@ -1017,7 +929,7 @@
               sfxUI('claim');
               delete st.equippedCharms[wId];
               window.LW.save();
-              draw();
+              refreshPanel(false);
               return;
             }
             const c = W.CHARMS_DATA.find(function (x) { return x.id === previewCharm; });
@@ -1026,13 +938,13 @@
               sfxUI('claim');
               st.equippedCharms[wId] = c.id;
               window.LW.save();
-              draw();
+              refreshPanel(false);
             } else if (window.LW.spendCoins(c.price)) {
               sfxUI('buy');
               st.unlockedCharms.push(c.id);
               st.equippedCharms[wId] = c.id;
               window.LW.save();
-              draw();
+              refreshPanel(false);
             } else {
               sfxUI('locked');
               window.LW.ui.showAlert(t('not_enough_c'));
@@ -1042,13 +954,27 @@
       }
     }
 
-    draw();
+    document.getElementById('lwl-back').onclick = function () {
+      sfxUI('back');
+      cleanupLooksViewer();
+      root.remove();
+      if (typeof onClose === 'function') onClose();
+    };
+    document.getElementById('lwl-inspect').onclick = openInspect;
+    document.getElementById('lwl-coin').onclick = function () { sfxUI('tab'); if (window.LW.wheel) window.LW.wheel.open(); };
+
+    refreshPanel(false);
   }
 
   window.LW = window.LW || {};
   window.LW.armory = {
     renderArmoryInto: renderArmoryInto,
     openGunsmith: openGunsmith,
-    openLooks: openLooks
+    openLooks: openLooks,
+    cleanup: function () {
+      cleanupArmoryViewer();
+      cleanupSmithViewer();
+      cleanupLooksViewer();
+    }
   };
 })();

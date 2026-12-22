@@ -1,4 +1,4 @@
-/* onboarding_v2.js - AAA Splash, Login, 15-Lang Picker, Safety Cards, Access & Auto-Landscape Recovery */
+/* onboarding_v2.js - Laser Arena AR Splash (loading_bg.png), Login, 15-Lang Picker, Safety Cards & Permission Flow */
 (function () {
   function t(key, vars) {
     if (window.LW && window.LW.i18n && typeof window.LW.i18n.t === 'function') {
@@ -22,7 +22,7 @@
 
   function getCurLang() {
     if (window.LW && window.LW.i18n) return window.LW.i18n.getLang();
-    return localStorage.getItem('lwar2_lang') || 'hi';
+    try { return localStorage.getItem('lwar2_lang') || 'hi'; } catch (e) { return 'hi'; }
   }
 
   function esc(str) {
@@ -34,6 +34,7 @@
   }
 
   function forceLandscapeLock() {
+    if (window.LW && window.LW._inPermissionPrompt) return;
     try {
       const el = document.documentElement;
       if (!document.fullscreenElement) {
@@ -75,11 +76,6 @@
       '<path d="M216,164 C242,162 256,174 252,190 C248,200 230,204 208,198" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>' +
       '<polygon points="156,166 196,138 228,152 214,194 176,204" fill="url(#lwArmorPlate)" stroke="#27272a" stroke-width="2.5"/>' +
       '<polygon points="164,168 194,148 218,158 208,186 178,194" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>' +
-      '<ellipse cx="212" cy="116" rx="14" ry="8" transform="rotate(-22 212 116)" fill="#52525b" opacity="0.65"/>' +
-      '<ellipse cx="232" cy="136" rx="15" ry="9" transform="rotate(-12 232 136)" fill="#71717a" opacity="0.6"/>' +
-      '<ellipse cx="242" cy="162" rx="15" ry="8" transform="rotate(4 242 162)" fill="#71717a" opacity="0.55"/>' +
-      '<path d="M174,64 C176,48 182,39 187,42" fill="none" stroke="#a1a1aa" stroke-width="2" opacity="0.55"/>' +
-      '<path d="M268,166 L326,174" fill="none" stroke="#71717a" stroke-width="2.2" opacity="0.5"/>' +
       '</svg>'
     );
   }
@@ -101,11 +97,6 @@
       '<ellipse cx="188" cy="54" rx="40" ry="15" fill="rgba(15,23,42,0.55)" stroke="#334155" stroke-width="5"/>' +
       '<ellipse cx="188" cy="54" rx="34" ry="11" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.85"/>' +
       '<ellipse cx="140" cy="88" rx="52" ry="30" fill="url(#lwDrMetal)" stroke="#1e293b" stroke-width="2.5"/>' +
-      '<ellipse cx="140" cy="74" rx="40" ry="18" fill="#cbd5e1" opacity="0.22"/>' +
-      '<rect x="78" y="106" width="24" height="8" rx="3" fill="#475569"/>' +
-      '<rect x="178" y="106" width="24" height="8" rx="3" fill="#475569"/>' +
-      '<circle cx="132" cy="58" r="10" fill="#1e293b" stroke="#64748b" stroke-width="2"/>' +
-      '<circle cx="132" cy="58" r="5" fill="#ef4444"/>' +
       '<circle cx="140" cy="96" r="22" fill="#0f172a" stroke="#64748b" stroke-width="3"/>' +
       '<circle cx="140" cy="96" r="15" fill="none" stroke="#2dd4bf" stroke-width="4"/>' +
       '<circle cx="140" cy="96" r="8" fill="url(#lwDrEye)"/>' +
@@ -159,7 +150,7 @@
       '<span class="font-hud" style="color:#38bdf8;font-size:15px;font-weight:900;">' + esc(title || 'PRIVACY POLICY') + '</span>' +
       '<button class="lw-btn-danger" id="lw-vw-x" style="padding:5px 14px;">' + esc(t('close')) + ' ✕</button>' +
       '</div>' +
-      '<iframe src="' + esc(url) + '" style="flex:1;width:100%;border:1px solid #38bdf8;background:#0a192f;"></iframe>';
+      '<iframe src="' + esc(url) + '" style="flex:1;width:100%;border:1px solid #38bdf8;background:#041028;"></iframe>';
     document.body.appendChild(wrap);
     document.getElementById('lw-vw-x').onclick = function () {
       sfxUI('close');
@@ -318,16 +309,18 @@
   }
 
   function renderSplash() {
-    forceLandscapeLock();
     const el = ensureRoot();
     el.innerHTML =
-      '<div class="lw-screen active lw-split-login" style="z-index:35;">' +
-      '<div class="lw-shaka-left">' + getShakaHandSVG() + '</div>' +
-      '<div class="lw-login-right">' +
-      '<div class="lw-logo-big">LIGHT<br>WARS<br><span class="lw-ar-pill">AR</span></div>' +
-      '</div>' +
+      '<div class="lw-screen active lw-splash-screen" style="z-index:35;">' +
+      '<div class="lw-splash-vignette"></div>' +
+      '<div class="lw-splash-footer">' +
+      '<div class="font-hud" style="font-size:12px;font-weight:900;color:#7dd3fc;letter-spacing:2px;text-shadow:0 2px 8px #000;">LOADING ARENA...</div>' +
       '<div class="lw-splash-bar"><div class="lw-splash-fill" id="lw-sp-fill"></div></div>' +
-      '</div>';
+      '</div></div>';
+
+    if (window.LW && window.LW.w3d && typeof window.LW.w3d.preloadEngine === 'function') {
+      window.LW.w3d.preloadEngine();
+    }
 
     setTimeout(function () {
       const bar = document.getElementById('lw-sp-fill');
@@ -341,11 +334,10 @@
       } else {
         renderLanguageScreen();
       }
-    }, 1250);
+    }, 1350);
   }
 
   function renderLanguageScreen() {
-    forceLandscapeLock();
     const el = ensureRoot();
     const langs = getLangs();
     const cur = getCurLang();
@@ -386,7 +378,6 @@
   }
 
   function renderBeforePlay() {
-    forceLandscapeLock();
     const el = ensureRoot();
     const age = (window.LW && window.LW.state && window.LW.state.ageGroup) || null;
     const ready = !!(age && agreedTerms);
@@ -444,7 +435,7 @@
     };
     document.getElementById('lw-lnk-terms').onclick = function () {
       sfxUI('card');
-      showAlert('Play safely in open spaces. Never trespass or aim at non-players. Stop if unwell.', 'TERMS OF SERVICE');
+      showAlert('Laser Arena AR Safety Terms: Play safely in open spaces. Never trespass or aim at non-players. Stop if unwell.', 'TERMS OF SERVICE');
     };
     document.getElementById('lw-lnk-priv').onclick = function () {
       sfxUI('card');
@@ -459,7 +450,6 @@
   }
 
   function renderPlaySafe() {
-    forceLandscapeLock();
     const el = ensureRoot();
     const safeIcons = ['pin', 'warn', 'hand', 'cam', 'user', 'info', 'target', 'bolt'];
     const cards = safeIcons.map(function (ic, i) {
@@ -496,13 +486,12 @@
   }
 
   function renderLoginScreen() {
-    forceLandscapeLock();
     const el = ensureRoot();
     el.innerHTML =
       '<div class="lw-screen active lw-split-login">' +
       '<div class="lw-shaka-left">' + getShakaHandSVG() + '</div>' +
       '<div class="lw-login-right">' +
-      '<div class="font-hud" style="font-size:34px;font-weight:900;letter-spacing:1.5px;">LIGHT WARS <span style="color:#00e676;">AR</span></div>' +
+      '<div class="font-hud" style="font-size:32px;font-weight:900;letter-spacing:1.5px;text-align:center;">LASER ARENA <span style="color:#00e676;">AR</span></div>' +
       '<button class="lw-google-btn" id="lw-btn-google">' +
       '<svg width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.6h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>' +
       '<span>' + esc(t('continue_google')) + '</span>' +
@@ -511,17 +500,33 @@
       '</div></div>';
 
     document.getElementById('lw-btn-google').onclick = function () {
+      if (window.LW && window.LW.backend) {
+        const res = window.LW.backend.signInWithGoogle();
+        if (res && res.ok) {
+          sfxUI('continue');
+          return;
+        }
+      }
       sfxUI('locked');
       showAlert(t('google_soon'), 'GOOGLE LOGIN');
     };
     document.getElementById('lw-btn-guest').onclick = function () {
       sfxUI('continue');
-      renderGameAccess();
+      checkExistingPermissions().then(renderGameAccess);
     };
   }
 
+  async function checkExistingPermissions() {
+    try {
+      if (!navigator.permissions || !navigator.permissions.query) return;
+      const cRes = await navigator.permissions.query({ name: 'camera' }).catch(function () { return null; });
+      if (cRes && cRes.state === 'granted') camGranted = true;
+      const lRes = await navigator.permissions.query({ name: 'geolocation' }).catch(function () { return null; });
+      if (lRes && lRes.state === 'granted') locGranted = true;
+    } catch (e) {}
+  }
+
   function renderGameAccess() {
-    forceLandscapeLock();
     const el = ensureRoot();
     el.innerHTML =
       '<div class="lw-screen active">' +
@@ -534,22 +539,23 @@
       '<span id="lw-cam-st" style="font-size:12px;font-weight:900;color:' + (camGranted ? '#00e676' : '#94a3b8') + ';">' + (camGranted ? 'ON' : 'OFF') + '</span></div>' +
       '<div><div class="font-hud" style="font-size:16px;font-weight:900;">' + esc(t('camera')) + '</div>' +
       '<div style="font-size:12px;color:#cbd5e1;margin-top:4px;font-weight:600;">' + esc(t('cam_desc')) + '</div></div>' +
-      '<button class="lw-btn-dark" id="lw-en-cam" style="width:100%;font-size:11px;">' + esc(t('enable_cam')) + '</button>' +
+      '<button class="lw-btn-dark" id="lw-en-cam" data-no-fs="1" style="width:100%;font-size:11px;">' + esc(camGranted ? 'CAMERA ON ✓' : t('enable_cam')) + '</button>' +
       '</div>' +
       '<div class="lw-access-card">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' + ICONS.pin +
       '<span id="lw-loc-st" style="font-size:12px;font-weight:900;color:' + (locGranted ? '#00e676' : '#94a3b8') + ';">' + (locGranted ? 'ON' : 'OFF') + '</span></div>' +
       '<div><div class="font-hud" style="font-size:16px;font-weight:900;">' + esc(t('location')) + '</div>' +
       '<div style="font-size:12px;color:#cbd5e1;margin-top:4px;font-weight:600;">' + esc(t('loc_desc')) + '</div></div>' +
-      '<button class="lw-btn-dark" id="lw-en-loc" style="width:100%;font-size:11px;">' + esc(t('enable_loc')) + '</button>' +
+      '<button class="lw-btn-dark" id="lw-en-loc" data-no-fs="1" style="width:100%;font-size:11px;">' + esc(locGranted ? 'LOCATION ON ✓' : t('enable_loc')) + '</button>' +
       '</div>' +
       '</div></div>' +
-      '<div style="display:flex;justify-content:flex-end;">' +
-      '<button class="lw-btn-green" id="lw-acc-next" style="min-width:210px;padding:12px;">' + esc(camGranted ? t('continue') : t('enable_cam')) + '</button>' +
+      '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
+      '<button class="lw-btn-green" id="lw-acc-next" data-no-fs="1" style="min-width:210px;padding:12px;">' + esc(camGranted ? t('continue') : t('enable_cam')) + '</button>' +
       '</div></div>';
 
     async function askCamera() {
       sfxUI('tip');
+      window.LW._inPermissionPrompt = true;
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
@@ -559,24 +565,26 @@
         }
       } catch (e) {
         sfxUI('locked');
+      } finally {
+        setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
       }
-      setTimeout(forceLandscapeLock, 120);
       renderGameAccess();
     }
 
     function askLocation() {
       sfxUI('tip');
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(function () {
-          locGranted = true;
-          sfxUI('toggle_on');
-          setTimeout(forceLandscapeLock, 120);
-          renderGameAccess();
-        }, function () {
-          sfxUI('locked');
-          setTimeout(forceLandscapeLock, 120);
-        });
-      }
+      if (!navigator.geolocation) return;
+      window.LW._inPermissionPrompt = true;
+      navigator.geolocation.getCurrentPosition(function () {
+        locGranted = true;
+        sfxUI('toggle_on');
+        setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
+        renderGameAccess();
+      }, function () {
+        sfxUI('locked');
+        setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
+        renderGameAccess();
+      }, { timeout: 8000 });
     }
 
     document.getElementById('lw-en-cam').onclick = askCamera;
@@ -585,13 +593,11 @@
       if (!camGranted) {
         askCamera().then(function () {
           setTimeout(function () {
-            forceLandscapeLock();
             renderShareData();
-          }, 350);
+          }, 260);
         });
       } else {
         sfxUI('continue');
-        forceLandscapeLock();
         renderShareData();
       }
     };
@@ -656,8 +662,16 @@
     }
   }
 
+  const origOpen = window.open;
   window.alert = function (msg) { showAlert(msg); };
-  window.open = function (url) { if (!url) return null; showViewer(url, 'DOCUMENT VIEWER'); return null; };
+  window.open = function (url, target) {
+    if (!url) return null;
+    if (String(url).indexOf('http') === 0) {
+      return typeof origOpen === 'function' ? origOpen.call(window, url, target || '_blank') : null;
+    }
+    showViewer(url, 'DOCUMENT VIEWER');
+    return null;
+  };
 
   document.addEventListener('click', function (e) {
     const btn = e.target.closest('#lw-settings-root button');

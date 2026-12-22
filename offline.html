@@ -2,13 +2,111 @@
 <html lang="hi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Offline - Light War AR 2</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Offline - Laser Arena AR</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100dvh;
+      background: linear-gradient(145deg, #041028 0%, #0b2452 55%, #040d1f 100%);
+      color: #ffffff;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      overflow-y: auto;
+    }
+    .offline-card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(13, 33, 68, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-top: 3px solid #38bdf8;
+      padding: 24px 22px;
+      text-align: center;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+    }
+    .brand {
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
+      color: #ffffff;
+      margin-bottom: 4px;
+    }
+    .ar-pill {
+      display: inline-block;
+      background: #00a84f;
+      color: #031f10;
+      padding: 1px 10px;
+      font-size: 13px;
+      font-weight: 900;
+      vertical-align: middle;
+      margin-left: 4px;
+    }
+    .status-badge {
+      display: inline-block;
+      margin: 10px 0 12px;
+      padding: 3px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: #facc15;
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.4);
+    }
+    .msg {
+      color: #cbd5e1;
+      font-size: 15px;
+      line-height: 1.5;
+      margin-bottom: 20px;
+    }
+    .btn-retry {
+      width: 100%;
+      max-width: 240px;
+      padding: 12px 20px;
+      background: linear-gradient(180deg, #00c45c 0%, #009545 100%);
+      border: 1px solid #00e676;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      cursor: pointer;
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+    }
+    .btn-retry:active {
+      transform: scale(0.96);
+    }
+  </style>
 </head>
-<body style="display:flex; flex-direction:column; justify-content:center; align-items:center; height:100vh; text-align:center; padding:20px;">
-  <h1 style="color:#00f0ff; font-size:28px;">LIGHT WAR AR 2</h1>
-  <p style="color:#94a3b8; margin:12px 0 20px;">आप अभी ऑफ़लाइन हैं। मल्टीप्लेयर के लिए इंटरनेट चालू करें या नीचे दबाकर पुनः प्रयास करें।</p>
-  <button class="btn-start" style="max-width:220px; width:100%;" onclick="location.reload()">RETRY CONNECTION</button>
+<body>
+  <div class="offline-card">
+    <div class="brand">LASER ARENA <span class="ar-pill">AR</span></div>
+    <div class="status-badge" id="net-badge">OFFLINE</div>
+    <p class="msg">आप अभी ऑफ़लाइन हैं। गेम और मल्टीप्लेयर खेलने के लिए इंटरनेट चालू करें और नीचे दबाकर पुनः प्रयास करें।</p>
+    <button class="btn-retry" id="retry-btn" onclick="retryConnect()">RETRY CONNECTION</button>
+  </div>
+
+  <script>
+    function retryConnect() {
+      if (window.location.pathname.indexOf('offline.html') !== -1) {
+        window.location.href = './index.html';
+      } else {
+        window.location.reload();
+      }
+    }
+    window.addEventListener('online', function () {
+      var badge = document.getElementById('net-badge');
+      if (badge) {
+        badge.textContent = 'ONLINE — RECONNECTING...';
+        badge.style.color = '#00e676';
+        badge.style.borderColor = '#00e676';
+      }
+      setTimeout(retryConnect, 450);
+    });
+  </script>
 </body>
 </html>
