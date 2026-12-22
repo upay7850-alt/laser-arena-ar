@@ -1,4 +1,4 @@
-/* arena3d.js - Free Fire / PUBG Clash Squad Style 3D TPP Arena (Three.js + Cover + Joystick + AI Bots + PeerJS + Custom HUD Sync) */
+/* arena3d.js - Free Fire / PUBG Clash Squad Style 3D TPP Arena (Drag-on-FIRE Aim + Cover-Aware Aim-Assist + Custom HUD Sync) */
 (function () {
   // Future rigged/animated soldier GLB paths (leave null for built-in articulated 3D soldiers)
   const SOLDIER_GLB_CONFIG = {
@@ -43,7 +43,7 @@
   let coverMeshes = [];
   let tracerBolts = [];
   let impactSparks = [];
-  let units = {}; // id -> unit object
+  let units = {};
   let myId = 'me';
   let myTeam = 'ALPHA';
   let isHost = true;
@@ -64,12 +64,11 @@
   let isCrouching = false;
   let isHoldingFire = false;
 
-  // Player camera orientation
   let yaw = 0;
-  let pitch = 0.08;
+  let pitch = 0.04;
   let recoilPitch = 0;
 
-  // Multi-touch joystick & look tracking
+  // Multi-touch joystick, look & fire drag tracking
   let joyPointerId = null;
   let joyCenterX = 0;
   let joyCenterY = 0;
@@ -78,8 +77,12 @@
   let lookPointerId = null;
   let lookSX = 0;
   let lookSY = 0;
+  let firePtrId = null;
+  let fireSX = 0;
+  let fireSY = 0;
+  let fireStartX = 0;
+  let fireStartY = 0;
 
-  // Shared helpers
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function sfxUI(k) { if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k); }
@@ -220,7 +223,6 @@
     const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, emissive: teamHex, emissiveIntensity: 0.45, roughness: 0.35 });
     const gunMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3, metalness: 0.8 });
 
-    // Ground contact shadow
     const sh = new THREE.Mesh(
       new THREE.CircleGeometry(0.56, 16),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })
@@ -229,7 +231,6 @@
     sh.position.y = 0.02;
     root.add(sh);
 
-    // Legs (pivoted at hips)
     const legGeo = new THREE.BoxGeometry(0.24, 0.82, 0.26);
     const bootGeo = new THREE.BoxGeometry(0.26, 0.16, 0.34);
 
@@ -251,7 +252,6 @@
     rLeg.add(rLegMesh, rBoot);
     bodyGrp.add(rLeg);
 
-    // Torso & tactical vest
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), armorMat);
     torso.position.y = 1.22;
     bodyGrp.add(torso);
@@ -264,7 +264,6 @@
     pack.position.set(0, 1.26, 0.24);
     bodyGrp.add(pack);
 
-    // Head + helmet + glowing visor (facing -Z)
     const head = new THREE.Group();
     head.position.set(0, 1.78, 0);
     const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.44), armorMat);
@@ -273,7 +272,6 @@
     head.add(helmet, visor);
     bodyGrp.add(head);
 
-    // Arms + 3D weapon
     const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.56, 0.2), suitMat);
     lArm.position.set(-0.4, 1.32, -0.18);
     lArm.rotation.x = 1.15;
@@ -300,7 +298,6 @@
     rArm.add(gun, gunStripe, muzzleFlash);
     bodyGrp.add(rArm);
 
-    // Invisible hitbox cylinder for clean mobile aiming
     const hitbox = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.56, 2.0, 10),
       new THREE.MeshBasicMaterial({ visible: false })
@@ -309,14 +306,12 @@
     hitbox.userData = { unitId: opts.id };
     root.add(hitbox);
 
-    // Overhead name & HP sprite (hidden on own soldier)
     let labelSprite = null;
     if (!opts.isMe) {
       labelSprite = createNameSprite(opts.name, teamCss);
       root.add(labelSprite);
     }
 
-    // Optional future rigged GLB loader hook
     const glbUrl = SOLDIER_GLB_CONFIG[isBravo ? 'bravo' : 'alpha'];
     if (glbUrl && THREE.GLTFLoader) {
       const loader = new THREE.GLTFLoader();
@@ -362,7 +357,6 @@
     renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;';
     rootEl.appendChild(renderer.domElement);
 
-    // Rich dusk arena lighting
     scene.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.95));
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.05);
     sun.position.set(16, 26, 14);
@@ -371,7 +365,6 @@
     rim.position.set(-18, 12, -16);
     scene.add(rim);
 
-    // Ground
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA_W + 4, ARENA_D + 4),
       new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.9, metalness: 0.08 })
@@ -379,7 +372,6 @@
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    // Center dividing tactical line
     const midLine = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA_W, 0.28),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
@@ -391,7 +383,6 @@
     coverMeshes = [];
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x16243d, roughness: 0.78, metalness: 0.2 });
 
-    // Boundary walls
     const bounds = [
       { x: 0, z: -ARENA_D / 2 - 0.5, w: ARENA_W + 2, d: 1, h: 4.4, stripe: 0xf43f5e },
       { x: 0, z: ARENA_D / 2 + 0.5, w: ARENA_W + 2, d: 1, h: 4.4, stripe: 0x38bdf8 },
@@ -412,7 +403,6 @@
       scene.add(trim);
     });
 
-    // Mid-map cover obstacles (अवरोध)
     OBSTACLES.forEach(function (o) {
       const mat = new THREE.MeshStandardMaterial({ color: o.color, roughness: 0.7, metalness: 0.24 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), mat);
@@ -428,7 +418,6 @@
       scene.add(cap);
     });
 
-    // Distant skyline blocks outside arena walls for depth
     const bldgMat = new THREE.MeshBasicMaterial({ color: 0x071329 });
     for (let i = 0; i < 16; i++) {
       const ang = (i / 16) * Math.PI * 2;
@@ -489,7 +478,6 @@
       else if (bravoList.length < 2) bravoList.push(entry);
     });
 
-    // Auto-fill AI bots for crisp 2v2 Clash Squad action
     let botIdx = 1;
     while (alphaList.length < 2) {
       alphaList.push({ id: 'bot_a' + (botIdx++), name: 'ALLY_BOT', team: 'ALPHA', weapon: 'rattler', isMe: false, isBot: true });
@@ -534,7 +522,7 @@
     const me = units[myId];
     if (me) {
       yaw = me.yaw;
-      pitch = 0.08;
+      pitch = 0.04;
       recoilPitch = 0;
     }
   }
@@ -569,7 +557,7 @@
     const me = units[myId];
     if (me) {
       yaw = me.yaw;
-      pitch = 0.08;
+      pitch = 0.04;
     }
     showBanner('ROUND ' + roundNum + ' • FIGHT!', '#00e676', 1400);
     updateHUD();
@@ -699,7 +687,8 @@
     if (window.LW.sfx) window.LW.sfx.playShot(wStats.id, wStats.suppressed);
     if (curAmmo > 0 && curAmmo <= 3 && window.LW.sfx) window.LW.sfx.playLowAmmo();
 
-    recoilPitch = Math.min(0.11, recoilPitch + wStats.climb * 0.032);
+    // Subtle upward recoil (negative pitch looks slightly up in this camera rig)
+    recoilPitch = Math.max(-0.08, recoilPitch - wStats.climb * 0.022);
     me.flashTimer = 0.065;
     me.model.muzzleFlash.visible = true;
 
@@ -816,6 +805,35 @@
     updateHUD();
   }
 
+  function applySoftAimAssist(dt) {
+    const me = units[myId];
+    if (!isHoldingFire || paused || roundEnding || !me || !me.alive || !window.THREE) return;
+    const THREE = window.THREE;
+    const eyeMe = new THREE.Vector3(me.x, me.crouch ? 1.25 : 1.6, me.z);
+    let bestDelta = 0.28; // ~16 deg magnet cone
+    let chosenDelta = 0;
+
+    Object.values(units).forEach(function (u) {
+      if (!u.alive || u.team === myTeam) return;
+      const dist = Math.hypot(u.x - me.x, u.z - me.z);
+      if (dist > 30 || dist < 1.2) return;
+      const targetYaw = Math.atan2(-(u.x - me.x), -(u.z - me.z));
+      let dYaw = targetYaw - yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      if (Math.abs(dYaw) < bestDelta) {
+        if (checkLineOfSight(eyeMe, new THREE.Vector3(u.x, 1.3, u.z))) {
+          bestDelta = Math.abs(dYaw);
+          chosenDelta = dYaw;
+        }
+      }
+    });
+
+    if (chosenDelta !== 0) {
+      yaw += chosenDelta * Math.min(1, dt * 5.2);
+    }
+  }
+
   function updateBots(dt) {
     if (!isHost && Object.keys(window.LW.net.peersInfo || {}).length > 0) return;
     const THREE = window.THREE;
@@ -824,7 +842,6 @@
     allUnits.forEach(function (bot) {
       if (!bot.isBot || !bot.alive || roundEnding) return;
 
-      // Pick nearest alive enemy
       let nearest = null;
       let bestDist = 999;
       allUnits.forEach(function (u) {
@@ -849,7 +866,6 @@
         bot.botStrafe = Math.random() < 0.5 ? -1 : 1;
       }
 
-      // Move toward enemy or strafe smoothly around cover
       const fwdX = -Math.sin(targetYaw);
       const fwdZ = -Math.cos(targetYaw);
       const rgtX = Math.cos(targetYaw);
@@ -922,8 +938,8 @@
     if (!me || !camera) return;
     const THREE = window.THREE;
 
-    recoilPitch = Math.max(0, recoilPitch - dt * 0.42);
-    const effPitch = Math.max(-0.42, Math.min(0.46, pitch + recoilPitch));
+    recoilPitch += (0 - recoilPitch) * Math.min(1, dt * 12);
+    const effPitch = Math.max(-0.42, Math.min(0.44, pitch + recoilPitch));
 
     const targetFov = isADS ? 44 : 62;
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
@@ -1012,6 +1028,7 @@
         } else {
           me.moving = false;
         }
+        applySoftAimAssist(dt);
         me.yaw = yaw;
         me.crouch = isCrouching;
       }
@@ -1135,7 +1152,6 @@
     const joyKnob = document.getElementById('lwa3-joy-knob');
     const lookZone = document.getElementById('lwa3-look-zone');
 
-    // Keep joystick right-above AIM if AIM sits near bottom-left
     const hl = getHudLayout();
     if (hl.aim.x < 24 && hl.aim.y > 68) {
       joyZone.style.bottom = '112px';
@@ -1183,7 +1199,8 @@
       const dx = e.clientX - lookSX;
       const dy = e.clientY - lookSY;
       yaw -= dx * (isADS ? 0.004 : 0.0065);
-      pitch = Math.max(-0.4, Math.min(0.42, pitch - dy * (isADS ? 0.003 : 0.0048)));
+      // Natural vertical look: drag UP (dy<0) -> pitch decreases -> look UP!
+      pitch = Math.max(-0.42, Math.min(0.42, pitch + dy * (isADS ? 0.003 : 0.0048)));
       lookSX = e.clientX;
       lookSY = e.clientY;
     });
@@ -1197,12 +1214,38 @@
     const fireBtn = document.getElementById('lwa3-fire');
     fireBtn.addEventListener('pointerdown', function (e) {
       e.preventDefault();
+      e.stopPropagation();
+      firePtrId = e.pointerId;
+      fireSX = e.clientX;
+      fireSY = e.clientY;
+      fireStartX = e.clientX;
+      fireStartY = e.clientY;
+      try { fireBtn.setPointerCapture(e.pointerId); } catch (err) {}
       if (window.LW && window.LW.sfx && typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
       startHoldingFire();
     });
-    fireBtn.addEventListener('pointerup', stopHoldingFire);
-    fireBtn.addEventListener('pointercancel', stopHoldingFire);
-    fireBtn.addEventListener('pointerleave', stopHoldingFire);
+    fireBtn.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== firePtrId || !isHoldingFire || paused) return;
+      const dx = e.clientX - fireSX;
+      const dy = e.clientY - fireSY;
+      fireSX = e.clientX;
+      fireSY = e.clientY;
+      yaw -= dx * (isADS ? 0.0038 : 0.0065);
+      pitch = Math.max(-0.42, Math.min(0.42, pitch + dy * (isADS ? 0.0032 : 0.0052)));
+
+      // Subtle thumb-follow shift on Fire button (±16px)
+      const ox = Math.max(-16, Math.min(16, e.clientX - fireStartX));
+      const oy = Math.max(-16, Math.min(16, e.clientY - fireStartY));
+      fireBtn.style.transform = 'translate3d(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px,0) scale(0.92)';
+    });
+    function endFirePtr(e) {
+      if (e && firePtrId !== null && e.pointerId !== firePtrId) return;
+      firePtrId = null;
+      fireBtn.style.transform = '';
+      stopHoldingFire();
+    }
+    fireBtn.addEventListener('pointerup', endFirePtr);
+    fireBtn.addEventListener('pointercancel', endFirePtr);
 
     document.getElementById('lwa3-aim').onclick = function () {
       isADS = !isADS;
@@ -1356,6 +1399,9 @@
     paused = false;
     roundEnding = false;
     isHoldingFire = false;
+    firePtrId = null;
+    joyPointerId = null;
+    lookPointerId = null;
     muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     clearInterval(fireInterval);

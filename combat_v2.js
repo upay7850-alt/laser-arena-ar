@@ -1,4 +1,4 @@
-/* combat_v2.js - True Landscape 3D Gyroscope, Natural Viewport Off-Screening, Arrow Tracking & Custom HUD Layout */
+/* combat_v2.js - True Landscape 3D Gyroscope, Drag-on-FIRE Aim + Soft Aim-Assist + Custom HUD Layout */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -23,11 +23,23 @@
 
   let baseYaw = null;
   let basePitch = null;
+  let gyroYaw = 0;
+  let gyroPitch = 0;
+  let aimOffYaw = 0;
+  let aimOffPitch = 0;
   let aimYaw = 0;
   let aimPitch = 0;
+
   let dragActive = false;
   let dragSX = 0;
   let dragSY = 0;
+
+  // Fire button drag-to-aim tracking
+  let firePtrId = null;
+  let fireSX = 0;
+  let fireSY = 0;
+  let fireStartX = 0;
+  let fireStartY = 0;
 
   let recoilY = 0;
   let drones = [];
@@ -52,6 +64,11 @@
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function sfxUI(k) { if (window.LW && window.LW.sfx) window.LW.sfx.playUI(k); }
   function isVoiceMode() { return mode === 'FFA' || mode === 'TEAMS' || mode === 'ONLINE_AR'; }
+
+  function syncAim() {
+    aimYaw = gyroYaw + aimOffYaw;
+    aimPitch = Math.max(-55, Math.min(55, gyroPitch + aimOffPitch));
+  }
 
   function getHudLayout() {
     const def = {
@@ -197,15 +214,41 @@
     const fireBtn = document.getElementById('lwb-fire');
     fireBtn.addEventListener('pointerdown', function (e) {
       e.preventDefault();
+      e.stopPropagation();
+      firePtrId = e.pointerId;
+      fireSX = e.clientX;
+      fireSY = e.clientY;
+      fireStartX = e.clientX;
+      fireStartY = e.clientY;
+      try { fireBtn.setPointerCapture(e.pointerId); } catch (err) {}
       if (window.LW && window.LW.sfx && typeof window.LW.sfx.unlock === 'function') {
         window.LW.sfx.unlock();
       }
       startHoldingFire();
     });
-    function stopFire() { stopHoldingFire(); }
-    fireBtn.addEventListener('pointerup', stopFire);
-    fireBtn.addEventListener('pointercancel', stopFire);
-    fireBtn.addEventListener('pointerleave', stopFire);
+    fireBtn.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== firePtrId || !isHoldingFire || isPaused) return;
+      const dx = e.clientX - fireSX;
+      const dy = e.clientY - fireSY;
+      fireSX = e.clientX;
+      fireSY = e.clientY;
+      aimOffYaw += dx * (isADS ? 0.11 : 0.18);
+      aimOffPitch = Math.max(-55, Math.min(55, aimOffPitch - dy * (isADS ? 0.1 : 0.16)));
+      syncAim();
+
+      // Subtle thumb-follow visual movement on Fire button (±16px)
+      const ox = Math.max(-16, Math.min(16, e.clientX - fireStartX));
+      const oy = Math.max(-16, Math.min(16, e.clientY - fireStartY));
+      fireBtn.style.transform = 'translate3d(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px,0) scale(0.92)';
+    });
+    function endFirePtr(e) {
+      if (e && firePtrId !== null && e.pointerId !== firePtrId) return;
+      firePtrId = null;
+      fireBtn.style.transform = '';
+      stopHoldingFire();
+    }
+    fireBtn.addEventListener('pointerup', endFirePtr);
+    fireBtn.addEventListener('pointercancel', endFirePtr);
 
     const swBtn = document.getElementById('lwb-switch');
     if (swBtn) swBtn.onclick = switchActiveGun;
@@ -251,12 +294,14 @@
     });
     hud.addEventListener('pointermove', function (e) {
       if (!dragActive || isPaused) return;
-      aimYaw -= (e.clientX - dragSX) * 0.18;
-      aimPitch -= (e.clientY - dragSY) * 0.15;
+      aimOffYaw += (e.clientX - dragSX) * 0.18;
+      aimOffPitch = Math.max(-55, Math.min(55, aimOffPitch - (e.clientY - dragSY) * 0.15));
+      syncAim();
       dragSX = e.clientX;
       dragSY = e.clientY;
     });
     hud.addEventListener('pointerup', function () { dragActive = false; });
+    hud.addEventListener('pointercancel', function () { dragActive = false; });
   }
 
   function renderMuteDrawer() {
@@ -653,6 +698,41 @@
         const ch = document.getElementById('lwb-crosshair');
         let anyLock = lockedPerson;
 
+        // Soft Auto Aim-Assist while holding FIRE
+        if (isHoldingFire && (mode === 'SOLO' || mode === 'TRY')) {
+          let bestD = null;
+          let bestDist = 145;
+          for (let i = 0; i < drones.length; i++) {
+            const d = drones[i];
+            const rx = cx + (d.yaw - aimYaw) * 11;
+            const ry = cy - (d.pitch - aimPitch) * 10 + Math.sin(d.bob) * 10;
+            const dist = Math.hypot(rx - cx, ry - cy);
+            if (dist < bestDist) { bestDist = dist; bestD = d; }
+          }
+          if (bestD) {
+            const pull = Math.min(1, dt * 4.5);
+            aimOffYaw += (bestD.yaw - aimYaw) * pull;
+            aimOffPitch = Math.max(-55, Math.min(55, aimOffPitch + (bestD.pitch - aimPitch) * pull));
+            syncAim();
+          }
+        } else if (isHoldingFire && mode === 'ONLINE_AR') {
+          let bestR = null;
+          let bestDist = 140;
+          Object.keys(remotePlayers).forEach(function (pid) {
+            const rp = remotePlayers[pid];
+            const rx = cx + (rp.yaw - aimYaw) * 11;
+            const ry = cy - (rp.pitch - aimPitch) * 10 + Math.sin(rp.bobPhase) * 6;
+            const dist = Math.hypot(rx - cx, ry - cy);
+            if (dist < bestDist) { bestDist = dist; bestR = rp; }
+          });
+          if (bestR) {
+            const pull = Math.min(1, dt * 4.2);
+            aimOffYaw += (bestR.yaw - aimYaw) * pull;
+            aimOffPitch = Math.max(-55, Math.min(55, aimOffPitch + (bestR.pitch - aimPitch) * pull));
+            syncAim();
+          }
+        }
+
         if (mode === 'SOLO' || mode === 'TRY') {
           let html = '';
           for (let i = 0; i < drones.length; i++) {
@@ -778,8 +858,9 @@
 
     const dP = currentPitch - basePitch;
 
-    aimYaw = -dY * 0.95;
-    aimPitch = Math.max(-55, Math.min(55, dP * 0.9));
+    gyroYaw = -dY * 0.95;
+    gyroPitch = Math.max(-55, Math.min(55, dP * 0.9));
+    syncAim();
   }
 
   function onMotion(e) {
@@ -893,7 +974,14 @@
     document.getElementById('lwp-resume').onclick = function () { sfxUI('continue'); wrap.remove(); isPaused = false; };
     document.getElementById('lwp-exit').onclick = function () { sfxUI('back'); wrap.remove(); finishMatch(false, true); };
     document.getElementById('lwp-rec').onclick = function () { sfxUI('tip'); recoilY = 0; wrap.remove(); isPaused = false; };
-    document.getElementById('lwp-rst').onclick = function () { sfxUI('tip'); baseYaw = null; basePitch = null; aimYaw = 0; aimPitch = 0; wrap.remove(); isPaused = false; };
+    document.getElementById('lwp-rst').onclick = function () {
+      sfxUI('tip');
+      baseYaw = null; basePitch = null;
+      gyroYaw = 0; gyroPitch = 0;
+      aimOffYaw = 0; aimOffPitch = 0;
+      syncAim();
+      wrap.remove(); isPaused = false;
+    };
     document.getElementById('lwp-snd').onclick = function () {
       st.sound = !st.sound;
       this.classList.toggle('on', st.sound);
@@ -912,6 +1000,7 @@
     active = false;
     isPaused = false;
     isHoldingFire = false;
+    firePtrId = null;
     muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     clearInterval(fireInterval);
@@ -1012,6 +1101,10 @@
     matchTimeSec = 180;
     baseYaw = null;
     basePitch = null;
+    gyroYaw = 0;
+    gyroPitch = 0;
+    aimOffYaw = 0;
+    aimOffPitch = 0;
     aimYaw = 0;
     aimPitch = 0;
     recoilY = 0;
