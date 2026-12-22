@@ -1,4 +1,4 @@
-/* core_state.js - Central State, Shared Inventory, Permanent UID, Friends-Ready Structure & Camera/HUD Sync (v3.4) */
+/* core_state.js - Central State, Shared Inventory, Permanent UID, Friends-Ready Structure, Gift Claims & Camera v3.6 */
 (function () {
   const STORAGE_KEY = 'lwar2_master_v2';
   const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -73,7 +73,7 @@
     } catch (e) {}
 
     return {
-      version: 4,
+      version: 5,
       id: 'WAR' + randDigits(4),
       uid: savedUID ? normalizeUID(savedUID) : generateUID(),
       name: savedName,
@@ -96,11 +96,11 @@
       notifications: notifications,
       bugReports: bugReports,
 
-      // Clash 3D Custom Camera Preset
+      // Clash 3D Default Camera Preset (Matches Screenshot Preview)
       arenaCam: {
-        dist: 2.65,
-        height: 1.72,
-        shoulder: 0.68,
+        dist: 2.25,
+        height: 1.62,
+        shoulder: 0.58,
         pitchBias: 0.04
       },
 
@@ -114,6 +114,7 @@
       kills: 0,
       matchesPlayed: 0,
       claimedRankRewards: ['RECRUIT'],
+      claimedGifts: [],
 
       // Loadout: Only 1 Free Gun (VIPER) at start
       unlockedWeapons: ['viper'],
@@ -181,8 +182,18 @@
     merged.equippedTracers = Object.assign({}, baseDef.equippedTracers, raw.equippedTracers || {});
     merged.equippedCharms = Object.assign({}, baseDef.equippedCharms, raw.equippedCharms || {});
 
+    // Migrate unmodified v4 default camera (2.65/1.72/0.68) to v5 screenshot view (2.25/1.62/0.58)
+    if ((Number(raw.version) || 0) < 5 && raw.arenaCam) {
+      const oc = raw.arenaCam;
+      if (Math.abs((Number(oc.dist) || 0) - 2.65) < 0.02 &&
+          Math.abs((Number(oc.height) || 0) - 1.72) < 0.02 &&
+          Math.abs((Number(oc.shoulder) || 0) - 0.68) < 0.02) {
+        merged.arenaCam = Object.assign({}, baseDef.arenaCam);
+      }
+    }
+
     merged.uid = normalizeUID(raw.uid || baseDef.uid) || generateUID();
-    merged.version = 4;
+    merged.version = 5;
 
     if (!Array.isArray(merged.friends)) merged.friends = [];
     merged.friends = merged.friends.filter(function (f) {
@@ -197,6 +208,7 @@
     });
 
     if (!Array.isArray(merged.friendRequests)) merged.friendRequests = [];
+    if (!Array.isArray(merged.claimedGifts)) merged.claimedGifts = [];
 
     if (!Array.isArray(merged.unlockedWeapons) || merged.unlockedWeapons.length === 0) {
       merged.unlockedWeapons = ['viper'];
@@ -224,9 +236,9 @@
     merged.kills = Math.max(0, Math.floor(Number(merged.kills) || 0));
     merged.soloBestWave = Math.max(1, Math.floor(Number(merged.soloBestWave) || 1));
 
-    merged.arenaCam.dist = Math.max(1.3, Math.min(4.8, Number(merged.arenaCam.dist) || 2.65));
-    merged.arenaCam.height = Math.max(1.25, Math.min(2.35, Number(merged.arenaCam.height) || 1.72));
-    merged.arenaCam.shoulder = Math.max(0.25, Math.min(1.05, Number(merged.arenaCam.shoulder) || 0.68));
+    merged.arenaCam.dist = Math.max(1.3, Math.min(4.8, Number(merged.arenaCam.dist) || 2.25));
+    merged.arenaCam.height = Math.max(1.25, Math.min(2.35, Number(merged.arenaCam.height) || 1.62));
+    merged.arenaCam.shoulder = Math.max(0.25, Math.min(1.05, Number(merged.arenaCam.shoulder) || 0.58));
     merged.arenaCam.pitchBias = Math.max(-0.35, Math.min(0.35, Number(merged.arenaCam.pitchBias) || 0.04));
 
     return merged;
@@ -239,7 +251,7 @@
     try {
       raw = safeParse(localStorage.getItem(STORAGE_KEY), null);
     } catch (e) {}
-    if (!raw || !raw.uid) needsUidPersist = true;
+    if (!raw || !raw.uid || (Number(raw.version) || 0) < 5) needsUidPersist = true;
     return sanitizeAndMerge(def, raw);
   }
 
