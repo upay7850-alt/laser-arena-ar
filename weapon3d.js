@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.4 (GLB Diagnostics, Correct r128 DRACOLoader /gltf/ Path, Cache-Safe Dispose, Upright Fix) */
+/* weapon3d.js - Laser Arena AR v3.5 (TextureLoader Fix for Android Decode Crash, Corrupt-Image GLB Fallback, DRACOLoader /gltf/, Safe Dispose) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -146,6 +146,114 @@
     return raw;
   }
 
+  // Forces Three.js r128 GLTFParser to use TextureLoader (~6x lower RAM, avoids Android Chrome ImageBitmapLoader decode crash)
+  function parseWithTextureLoader(buf, basePath, url) {
+    return new Promise(function (resolve, reject) {
+      const loader = getGLTFLoader();
+      const hadCIB = 'createImageBitmap' in window;
+      const origCIB = window.createImageBitmap;
+      let restored = false;
+
+      function restoreCIB() {
+        if (restored) return;
+        restored = true;
+        try {
+          if (hadCIB) window.createImageBitmap = origCIB;
+          else delete window.createImageBitmap;
+        } catch (e) {}
+      }
+
+      try { window.createImageBitmap = undefined; } catch (e) {}
+
+      try {
+        loader.parse(buf, basePath, function (gltf) {
+          resolve(gltf);
+        }, function (err) {
+          reject(new Error(formatParseError(err, url)));
+        });
+      } catch (syncErr) {
+        restoreCIB();
+        reject(new Error(formatParseError(syncErr, url)));
+        return;
+      }
+      restoreCIB();
+    });
+  }
+
+  // Last-resort GLB v2 sanitizer: preserves full 3D mesh/bones/animations if an embedded texture is unreadable on Android
+  function stripBrokenGLBImages(buf) {
+    try {
+      if (typeof TextDecoder === 'undefined' || typeof TextEncoder === 'undefined') return null;
+      if (!buf || buf.byteLength < 20) return null;
+
+      const view = new DataView(buf);
+      const magic = view.getUint32(0, true);
+      if (magic !== 0x46546C67) return null; // Not binary 'glTF'
+
+      const version = view.getUint32(4, true);
+      if (version !== 2) return null;
+
+      const jsonLen = view.getUint32(12, true);
+      const jsonType = view.getUint32(16, true);
+      if (jsonType !== 0x4E4F534A || 20 + jsonLen > buf.byteLength) return null; // Not 'JSON'
+
+      const jsonStr = new TextDecoder('utf-8').decode(new Uint8Array(buf, 20, jsonLen));
+      const json = JSON.parse(jsonStr);
+
+      if (Array.isArray(json.materials)) {
+        json.materials.forEach(function (m) {
+          if (!m) return;
+          if (m.pbrMetallicRoughness) {
+            delete m.pbrMetallicRoughness.baseColorTexture;
+            delete m.pbrMetallicRoughness.metallicRoughnessTexture;
+            if (!m.pbrMetallicRoughness.baseColorFactor) {
+              m.pbrMetallicRoughness.baseColorFactor = [0.16, 0.19, 0.24, 1];
+            }
+          }
+          delete m.normalTexture;
+          delete m.occlusionTexture;
+          delete m.emissiveTexture;
+          if (m.extensions && m.extensions.KHR_materials_pbrSpecularGlossiness) {
+            delete m.extensions.KHR_materials_pbrSpecularGlossiness.diffuseTexture;
+            delete m.extensions.KHR_materials_pbrSpecularGlossiness.specularGlossinessTexture;
+          }
+        });
+      }
+      delete json.textures;
+      delete json.images;
+      delete json.samplers;
+
+      if (Array.isArray(json.extensionsUsed)) {
+        json.extensionsUsed = json.extensionsUsed.filter(function (ex) { return !/webp|basisu|ktx2/i.test(ex); });
+      }
+      if (Array.isArray(json.extensionsRequired)) {
+        json.extensionsRequired = json.extensionsRequired.filter(function (ex) { return !/webp|basisu|ktx2/i.test(ex); });
+      }
+
+      const newJsonRaw = new TextEncoder().encode(JSON.stringify(json));
+      const paddedJsonLen = (newJsonRaw.length + 3) & ~3;
+      const binTail = new Uint8Array(buf, 20 + jsonLen);
+
+      const totalLen = 12 + 8 + paddedJsonLen + binTail.length;
+      const out = new Uint8Array(totalLen);
+      const outView = new DataView(out.buffer);
+
+      outView.setUint32(0, 0x46546C67, true);
+      outView.setUint32(4, 2, true);
+      outView.setUint32(8, totalLen, true);
+      outView.setUint32(12, paddedJsonLen, true);
+      outView.setUint32(16, 0x4E4F534A, true);
+
+      out.set(newJsonRaw, 20);
+      for (let i = newJsonRaw.length; i < paddedJsonLen; i++) out[20 + i] = 0x20;
+      if (binTail.length > 0) out.set(binTail, 20 + paddedJsonLen);
+
+      return out.buffer;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function clearGLBCache(url) {
     if (url) {
       delete gltfCache[url];
@@ -173,19 +281,23 @@
       const slashIdx = url.lastIndexOf('/');
       const basePath = slashIdx >= 0 ? url.substring(0, slashIdx + 1) : './';
 
-      return await new Promise(function (resolve, reject) {
-        const loader = getGLTFLoader();
-        try {
-          loader.parse(buf, basePath, function (gltf) {
-            gltfCache[url] = gltf;
-            resolve(gltf);
-          }, function (err) {
-            reject(new Error(formatParseError(err, url)));
-          });
-        } catch (syncErr) {
-          reject(new Error(formatParseError(syncErr, url)));
+      try {
+        const gltf = await parseWithTextureLoader(buf, basePath, url);
+        gltfCache[url] = gltf;
+        return gltf;
+      } catch (parseErr) {
+        const msg = parseErr && parseErr.message ? String(parseErr.message) : '';
+        if (/source image|could not be decoded|couldn't load texture|image/i.test(msg)) {
+          console.warn('[w3d] Embedded texture decode failed, retrying gunmetal fallback:', url, msg);
+          const stripped = stripBrokenGLBImages(buf);
+          if (stripped) {
+            const gltfClean = await parseWithTextureLoader(stripped, basePath, url);
+            gltfCache[url] = gltfClean;
+            return gltfClean;
+          }
         }
-      });
+        throw parseErr;
+      }
     }).catch(function (err) {
       delete gltfLoading[url];
       throw err;
@@ -205,7 +317,6 @@
         try {
           return await loadGLBSingle(fallbackUrl);
         } catch (e2) {
-          // Always preserve primary error so missing fallback (e.g. 404 Kodiak.glb) never hides real cause
           const m1 = e1 && e1.message ? e1.message : 'Primary failed';
           const m2 = e2 && e2.message ? e2.message : '';
           throw new Error(/HTTP 404/i.test(m2) ? m1 : (m1 + ' | ' + m2));
@@ -223,7 +334,6 @@
     };
   }
 
-  // Balanced studio environment so dark guns stay sleek gunmetal (NOT washed-out chalk white)
   function createStudioEnvironment(renderer, scene, exposure) {
     const THREE = window.THREE;
     if (!renderer || !scene || !THREE.PMREMGenerator) return null;
@@ -288,7 +398,6 @@
     scene.add(amb, hemi, key, fill, rim);
   }
 
-  // Preserves natural gunmetal colors & textures without over-brightening into white
   function brightenModel(root) {
     if (!root) return;
     root.traverse(function (node) {
@@ -443,7 +552,6 @@
     return tex;
   }
 
-  // Nested-group standardization: barrel along +Z, height upright along +Y, thin width along X
   function analyzeAndStandardizeWeapon(rawScene, targetLength) {
     const THREE = window.THREE;
     const inner = rawScene.clone(true);
@@ -635,7 +743,6 @@
         const disposedMats = new Set();
         std.normWrap.traverse(function (n) {
           if (!n.isMesh) return;
-          // Only dispose procedurally created charm geometries; NEVER dispose cached GLB geometries!
           if (n.userData && n.userData._lwOwnGeo && n.geometry && n.geometry.dispose) {
             try { n.geometry.dispose(); } catch (e) {}
           }
@@ -644,7 +751,6 @@
             ms.forEach(function (m) {
               if (!m || disposedMats.has(m)) return;
               disposedMats.add(m);
-              // Do NOT dispose shared m.map from gltfCache; finishTex is disposed separately below
               try { m.dispose(); } catch (e) {}
             });
           }
