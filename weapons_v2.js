@@ -1,13 +1,13 @@
-/* weapons_v2.js - AAA 9 Weapons (Realistic Photo Support + Auto-BG Removal), Gadgets, Gunsmith Parts, Live Pulsing Laser Tracers & Multi-Category FPS Hands */
+/* weapons_v2.js - Laser Arena AR v3.4 (4 PNG FPS Hands, Right-Corner Rifle/Shotgun Alignment, Auto-BG Removal, Live Tracers & 9 Weapons) */
 (function () {
   let svgSeq = 0;
 
   const REAL_ASSETS = {
-    viper_side: 'viper_side.jpg',
-    viper_fps: 'viper_fps.jpg',
-    onyx_fps: 'onyx_fps.jpg',
-    rifle_fps: 'rifle_fps.jpg',
-    squall_fps: 'squall_fps.jpg'
+    viper_side: 'viper_side.jpg?v=3.4',
+    viper_fps: 'viper_fps.png?v=3.4',
+    onyx_fps: 'onyx_fps.png?v=3.4',
+    rifle_fps: 'rifle_fps.png?v=3.4',
+    squall_fps: 'squall_fps.png?v=3.4'
   };
 
   const ASSET_CACHE = {
@@ -32,9 +32,14 @@
     const nodes = document.querySelectorAll('[data-lw-asset="' + key + '"]');
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
+      const isImgTag = el.tagName && el.tagName.toUpperCase() === 'IMG';
       if (st === 'ready' && url) {
-        el.setAttribute('href', url);
-        el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+        if (isImgTag) {
+          el.src = url;
+        } else {
+          el.setAttribute('href', url);
+          el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+        }
         el.style.opacity = '1';
       } else if (st === 'error') {
         el.style.display = 'none';
@@ -43,14 +48,14 @@
     if (st === 'error') {
       const fbs = document.querySelectorAll('[data-lw-fallback="' + key + '"]');
       for (let i = 0; i < fbs.length; i++) {
-        fbs[i].style.display = 'inline';
+        fbs[i].style.display = (fbs[i].tagName && fbs[i].tagName.toUpperCase() === 'DIV') ? 'block' : 'inline';
       }
     }
   }
 
-  function processWhiteBgAndCrop(img, removeTriggerHole) {
+  function processWhiteBgAndCrop(img, removeTriggerHole, flushBottom) {
     try {
-      const maxDim = 768;
+      const maxDim = flushBottom ? 896 : 768;
       const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
       const w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
       const h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
@@ -64,7 +69,7 @@
       const imgData = ctx.getImageData(0, 0, w, h);
       const d = imgData.data;
 
-      // Check if image is already transparent PNG
+      // Skip flood-fill if PNG already has transparent background
       const c0 = d[3], c1 = d[((w - 1) * 4) + 3], c2 = d[((h - 1) * w * 4) + 3], c3 = d[((w * h - 1) * 4) + 3];
       const alreadyTransparent = (c0 < 180 || c1 < 180 || c2 < 180 || c3 < 180);
 
@@ -170,10 +175,11 @@
       if (maxX <= minX || maxY <= minY) return img.src;
 
       const pad = 2;
+      const padBottom = flushBottom ? 0 : pad;
       minX = Math.max(0, minX - pad);
       minY = Math.max(0, minY - pad);
       maxX = Math.min(w - 1, maxX + pad);
-      maxY = Math.min(h - 1, maxY + pad);
+      maxY = Math.min(h - 1, maxY + padBottom);
 
       const cw = maxX - minX + 1;
       const ch = maxY - minY + 1;
@@ -187,12 +193,12 @@
     }
   }
 
-  function preloadAsset(key, removeTriggerHole) {
+  function preloadAsset(key, removeTriggerHole, flushBottom) {
     const src = REAL_ASSETS[key];
     if (!src) return;
     const img = new Image();
     img.onload = function () {
-      ASSET_CACHE[key] = processWhiteBgAndCrop(img, removeTriggerHole);
+      ASSET_CACHE[key] = processWhiteBgAndCrop(img, removeTriggerHole, flushBottom);
       ASSET_STATUS[key] = 'ready';
       updateMountedAssets(key);
     };
@@ -203,11 +209,11 @@
     img.src = src;
   }
 
-  preloadAsset('viper_side', true);
-  preloadAsset('viper_fps', false);
-  preloadAsset('onyx_fps', false);
-  preloadAsset('rifle_fps', false);
-  preloadAsset('squall_fps', false);
+  preloadAsset('viper_side', true, false);
+  preloadAsset('viper_fps', false, true);
+  preloadAsset('onyx_fps', false, true);
+  preloadAsset('rifle_fps', false, true);
+  preloadAsset('squall_fps', false, true);
 
   function getFinishFilterCSS(finishId) {
     if (finishId === 'MASTERY') return 'contrast(1.18) brightness(1.16) saturate(0.25) drop-shadow(0 0 8px rgba(56,189,248,0.65))';
@@ -400,6 +406,14 @@
 
   function findTracer(id) {
     return TRACERS_DATA.find(function (tr) { return tr.id === id; }) || TRACERS_DATA[0];
+  }
+
+  function getFPSAssetKey(weaponId) {
+    const w = findWeapon(weaponId);
+    if (w.grip === 'revolver' || w.id === 'onyx') return 'onyx_fps';
+    if (w.grip === 'pistol') return 'viper_fps';
+    if (w.grip === 'shotgun') return 'squall_fps';
+    return 'rifle_fps';
   }
 
   function getWeaponStats(wId, customAtt) {
@@ -791,7 +805,7 @@
     );
   }
 
-  function renderFPSWithAsset(assetKey, fallbackSVGContent, fallbackViewBox, filterCSS, opticOverlay, imgPos) {
+  function renderFPSWithAsset(assetKey, fallbackSVGContent, fallbackViewBox, filterCSS, opticOverlay, imgPos, preserveAspect) {
     const ready = ASSET_STATUS[assetKey] === 'ready' && ASSET_CACHE[assetKey];
     const err = ASSET_STATUS[assetKey] === 'error';
     const imgHref = ready ? ASSET_CACHE[assetKey] : REAL_ASSETS[assetKey];
@@ -801,10 +815,11 @@
     }
 
     const p = imgPos || { x: 30, y: 10, w: 320, h: 235 };
+    const par = preserveAspect || 'xMidYMax meet';
     return (
       '<svg viewBox="0 0 380 245" style="width:100%;height:auto;display:block;overflow:visible;filter:drop-shadow(0 16px 26px rgba(0,0,0,0.85));">' +
       '<g data-lw-fallback="' + assetKey + '" style="display:none;">' + fallbackSVGContent + '</g>' +
-      '<image data-lw-asset="' + assetKey + '" href="' + imgHref + '" xlink:href="' + imgHref + '" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" preserveAspectRatio="xMidYMax meet" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + filterCSS + ';" />' +
+      '<image data-lw-asset="' + assetKey + '" href="' + imgHref + '" xlink:href="' + imgHref + '" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" preserveAspectRatio="' + par + '" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + filterCSS + ';" />' +
       (opticOverlay || '') +
       '</svg>'
     );
@@ -849,8 +864,8 @@
         '<rect x="148" y="128" width="24" height="10" rx="3" fill="#334155"/>';
 
       const key = w.id === 'onyx' ? 'onyx_fps' : 'viper_fps';
-      const pos = w.id === 'onyx' ? { x: 40, y: 10, w: 300, h: 235 } : { x: 72, y: 10, w: 350, h: 238 };
-      return renderFPSWithAsset(key, '<g transform="translate(30,15)">' + pistolFallback + '</g>', '0 0 320 220', filterCSS, centerOpticOverlay, pos);
+      const pos = w.id === 'onyx' ? { x: 40, y: 10, w: 300, h: 235 } : { x: 40, y: 12, w: 300, h: 233 };
+      return renderFPSWithAsset(key, '<g transform="translate(30,15)">' + pistolFallback + '</g>', '0 0 320 220', filterCSS, centerOpticOverlay, pos, 'xMidYMax meet');
     }
 
     if (w.grip === 'shotgun') {
@@ -863,7 +878,7 @@
         '<path d="M88,220 L146,142 C158,128 182,134 186,154 L152,220 Z" fill="url(#' + uid + '_grip)" stroke="#52525b" stroke-width="2"/>' +
         '<polygon points="116,178 144,148 164,162 136,196" fill="url(#' + uid + '_tan)" opacity="0.72"/>';
 
-      return renderFPSWithAsset('squall_fps', '<g transform="translate(10,18)">' + shotgunFallback + '</g>', '0 0 360 220', filterCSS, centerOpticOverlay, { x: 25, y: 10, w: 330, h: 235 });
+      return renderFPSWithAsset('squall_fps', '<g transform="translate(10,18)">' + shotgunFallback + '</g>', '0 0 360 220', filterCSS, centerOpticOverlay, { x: 30, y: 8, w: 350, h: 237 }, 'xMaxYMax meet');
     }
 
     const rifleFallback =
@@ -879,7 +894,27 @@
         : '<path d="M222,126 L222,74 L242,74 L242,96 L278,96 L278,74 L296,74 L296,132 Z" fill="url(#' + uid + '_steel)" stroke="#0f172a" stroke-width="2"/><circle cx="259" cy="96" r="5" fill="#040d1f"/>') +
       '<polygon points="186,96 196,96 194,78 188,78" fill="#0f172a" stroke="#64748b" stroke-width="1"/>';
 
-    return renderFPSWithAsset('rifle_fps', '<g transform="translate(0,15)">' + rifleFallback + '</g>', '0 0 380 230', filterCSS, centerOpticOverlay, { x: 25, y: 10, w: 330, h: 235 });
+    return renderFPSWithAsset('rifle_fps', '<g transform="translate(0,15)">' + rifleFallback + '</g>', '0 0 380 230', filterCSS, centerOpticOverlay, { x: 35, y: 8, w: 345, h: 237 }, 'xMaxYMax meet');
+  }
+
+  // Fast HTML overlay metadata for combat_v2.js (smooth recoil, bobbing, ADS & finish tint)
+  function getFPSHandData(weaponId, opts) {
+    const o = opts || {};
+    const w = findWeapon(weaponId);
+    const key = getFPSAssetKey(w.id);
+    const st = window.LW && window.LW.state;
+    const finishId = o.finish || (st && st.equippedFinishes && st.equippedFinishes[w.id]) || 'FACTORY';
+    const status = ASSET_STATUS[key];
+    return {
+      key: key,
+      grip: w.grip,
+      status: status,
+      src: (status === 'ready' && ASSET_CACHE[key]) ? ASSET_CACHE[key] : REAL_ASSETS[key],
+      filterCSS: getFinishFilterCSS(finishId),
+      isReady: status === 'ready',
+      isError: status === 'error',
+      fallbackHTML: getFirstPersonHTML(w.id, o)
+    };
   }
 
   function getGadgetSVG(gadgetId) {
@@ -955,6 +990,8 @@
     findWeapon: findWeapon,
     findFinish: findFinish,
     findTracer: findTracer,
+    getFPSAssetKey: getFPSAssetKey,
+    getFPSHandData: getFPSHandData,
     getWeaponStats: getWeaponStats,
     getWeaponSVG: getWeaponSVG,
     getFirstPersonHTML: getFirstPersonHTML,

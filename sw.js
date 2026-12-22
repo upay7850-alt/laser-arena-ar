@@ -1,5 +1,5 @@
-/* sw.js - Laser Arena AR v3.1 Service Worker (Play Store TWA & Supabase Safe + Fast 3D GLB Cache) */
-const CACHE_NAME = 'laser-arena-v3.1';
+/* sw.js - Laser Arena AR v3.4 Service Worker (Network-First GLB + Safe Binary Check + Play Store TWA Safe) */
+const CACHE_NAME = 'laser-arena-v3.4';
 
 const CORE_ASSETS = [
   './',
@@ -11,24 +11,24 @@ const CORE_ASSETS = [
   './lobby_bg.png',
   './loading_bg.png',
   './light_pass_badge.png',
-  './style_v2.css?v=3.1',
-  './core_state.js?v=3.1',
-  './backend_bridge.js?v=3.1',
-  './sfx_pack.js?v=3.1',
-  './translations_v2.js?v=3.1',
-  './weapons_v2.js?v=3.1',
-  './weapon3d.js?v=3.1',
-  './onboarding_v2.js?v=3.1',
-  './ranks_v2.js?v=3.1',
-  './light_pass.js?v=3.1',
-  './coins_wheel.js?v=3.1',
-  './store_v2.js?v=3.1',
-  './armory_looks.js?v=3.1',
-  './standings_v2.js?v=3.1',
-  './lobby_v2.js?v=3.1',
-  './combat_v2.js?v=3.1',
-  './arena3d.js?v=3.1',
-  './settings.js?v=3.1'
+  './style_v2.css?v=3.4',
+  './core_state.js?v=3.4',
+  './backend_bridge.js?v=3.4',
+  './sfx_pack.js?v=3.4',
+  './translations_v2.js?v=3.4',
+  './weapons_v2.js?v=3.4',
+  './weapon3d.js?v=3.4',
+  './onboarding_v2.js?v=3.4',
+  './ranks_v2.js?v=3.4',
+  './light_pass.js?v=3.4',
+  './coins_wheel.js?v=3.4',
+  './store_v2.js?v=3.4',
+  './armory_looks.js?v=3.4',
+  './standings_v2.js?v=3.4',
+  './lobby_v2.js?v=3.4',
+  './combat_v2.js?v=3.4',
+  './arena3d.js?v=3.4',
+  './settings.js?v=3.4'
 ];
 
 self.addEventListener('install', function (e) {
@@ -66,6 +66,15 @@ self.addEventListener('message', function (e) {
   }
 });
 
+function isCacheableGLB(res) {
+  if (!res || res.status !== 200 || res.type !== 'basic') return false;
+  var ct = res.headers.get('content-type') || '';
+  if (/text\/html|application\/json/i.test(ct)) return false;
+  var cl = res.headers.get('content-length');
+  if (cl !== null && Number(cl) < 100) return false;
+  return true;
+}
+
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
 
@@ -84,32 +93,27 @@ self.addEventListener('fetch', function (e) {
 
   var isGLB = /\.glb$/i.test(reqUrl.pathname);
 
-  // 1. 3D GLB Models: Stale-While-Revalidate (instant 3D preview + background refresh)
+  // 1. 3D GLB Models: Network-First (never serves stale/corrupt 0-byte GLB after re-upload)
   if (isGLB) {
     e.respondWith(
-      caches.open(CACHE_NAME).then(function (cache) {
-        return cache.match(e.request).then(function (cached) {
-          var networkFetch = fetch(e.request).then(function (res) {
-            if (res && res.status === 200 && res.type === 'basic') {
-              cache.put(e.request, res.clone()).catch(function () {});
-            }
-            return res;
-          }).catch(function () {
-            return cached;
+      fetch(e.request, { cache: 'no-cache' }).then(function (res) {
+        if (isCacheableGLB(res)) {
+          var clone = res.clone();
+          caches.open(CACHE_NAME).then(function (cache) {
+            cache.put(e.request, clone).catch(function () {});
           });
-
-          if (cached) {
-            e.waitUntil(networkFetch);
-            return cached;
-          }
-          return networkFetch;
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(e.request).then(function (cached) {
+          return cached || Response.error();
         });
       })
     );
     return;
   }
 
-  // 2. App Code, HTML, CSS, Images & Manifest: Network-First (always loads latest deploy)
+  // 2. App Code, HTML, CSS, Images & Manifest: Network-First
   e.respondWith(
     fetch(e.request).then(function (res) {
       if (res && res.status === 200 && res.type === 'basic') {

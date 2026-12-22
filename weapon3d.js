@@ -1,7 +1,7 @@
-/* weapon3d.js - Laser Arena AR v3.1 (Auto-Upright MP5/Gepard Fix, Realistic Gunmetal Lighting, DRACOLoader Support, Clean Guns Without Clunky Visual Attachments) */
+/* weapon3d.js - Laser Arena AR v3.4 (GLB Diagnostics, Correct r128 DRACOLoader /gltf/ Path, Cache-Safe Dispose, Upright Fix) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
-  const SHOW_PROCEDURAL_ATTACHMENTS = false; // Abilities & silenced sound stay 100% active; external primitive meshes hidden for clean realism
+  const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
 
   let enginePromise = null;
   const gltfCache = {};
@@ -12,12 +12,17 @@
   let thumbRenderer = null;
   let dracoLoaderInstance = null;
 
+  function escText(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
   function loadScriptOnce(src) {
     return new Promise(function (resolve, reject) {
       const existing = document.querySelector('script[data-lw-dyn="' + src + '"]');
       if (existing) {
         if (existing.getAttribute('data-loaded') === '1') return resolve();
-        if (existing.getAttribute('data-error') === '1') return reject(new Error('Script failed'));
+        if (existing.getAttribute('data-error') === '1') return reject(new Error('Script failed: ' + src));
         existing.addEventListener('load', resolve, { once: true });
         existing.addEventListener('error', reject, { once: true });
         return;
@@ -33,7 +38,7 @@
   }
 
   function ensureEngine() {
-    if (window.THREE && window.THREE.GLTFLoader) {
+    if (window.THREE && window.THREE.GLTFLoader && window.THREE.DRACOLoader && window.THREE.SkeletonUtils) {
       return Promise.resolve(true);
     }
     if (enginePromise) return enginePromise;
@@ -47,12 +52,24 @@
           await loadScriptOnce(THREE_CDN + '/examples/js/loaders/GLTFLoader.js');
         }
         if (window.THREE && !window.THREE.DRACOLoader) {
-          await loadScriptOnce(THREE_CDN + '/examples/js/loaders/DRACOLoader.js').catch(function () {});
+          try {
+            await loadScriptOnce(THREE_CDN + '/examples/js/loaders/DRACOLoader.js');
+          } catch (drErr) {
+            console.warn('[w3d] DRACOLoader failed:', drErr);
+          }
         }
         if (window.THREE && !window.THREE.SkeletonUtils) {
-          await loadScriptOnce(THREE_CDN + '/examples/js/utils/SkeletonUtils.js').catch(function () {});
+          try {
+            await loadScriptOnce(THREE_CDN + '/examples/js/utils/SkeletonUtils.js');
+          } catch (skErr) {
+            console.warn('[w3d] SkeletonUtils failed:', skErr);
+          }
         }
-        return !!(window.THREE && window.THREE.GLTFLoader);
+        const ok = !!(window.THREE && window.THREE.GLTFLoader);
+        if (!ok || !window.THREE.DRACOLoader || !window.THREE.SkeletonUtils) {
+          enginePromise = null;
+        }
+        return ok;
       } catch (e) {
         enginePromise = null;
         return false;
@@ -73,32 +90,108 @@
       try {
         if (!dracoLoaderInstance) {
           dracoLoaderInstance = new THREE.DRACOLoader();
-          dracoLoaderInstance.setDecoderPath(THREE_CDN + '/examples/js/libs/draco/');
+          dracoLoaderInstance.setDecoderPath(DRACO_DECODER_PATH);
         }
         loader.setDRACOLoader(dracoLoaderInstance);
-      } catch (e) {}
+      } catch (e) {
+        console.warn('[w3d] DRACOLoader init warning:', e);
+      }
     }
     return loader;
+  }
+
+  function validateGLBBuffer(buf, url) {
+    if (!buf || buf.byteLength < 12) {
+      throw new Error('Empty/corrupt GLB (' + (buf ? buf.byteLength : 0) + ' B)');
+    }
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf, 0, Math.min(40, buf.byteLength));
+    const head4 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+
+    if (head4 === 'glTF') {
+      const version = view.getUint32(4, true);
+      const declaredLen = view.getUint32(8, true);
+      if (version !== 2) {
+        throw new Error('Unsupported GLB v' + version + ' (need v2)');
+      }
+      if (declaredLen > buf.byteLength) {
+        throw new Error('Truncated GLB (' + buf.byteLength + '/' + declaredLen + ' B)');
+      }
+      return;
+    }
+
+    const sampleLen = Math.min(24, bytes.length);
+    let headStr = '';
+    for (let i = 0; i < sampleLen; i++) headStr += String.fromCharCode(bytes[i]);
+
+    if (/^version\s+https:\/\/git-lfs/i.test(headStr)) {
+      throw new Error('Git LFS pointer, not real GLB');
+    }
+    if (/^\s*<(!do|htm)/i.test(headStr)) {
+      throw new Error('HTML page returned (check path/404)');
+    }
+    if (/^\s*\{/.test(headStr)) {
+      return; // JSON glTF fallback
+    }
+    throw new Error('Invalid GLB header (' + buf.byteLength + ' B): ' + url);
+  }
+
+  function formatParseError(err, url) {
+    const raw = (err && err.message) ? String(err.message) : ('Load failed: ' + url);
+    if (/meshopt/i.test(raw)) return 'Meshopt GLB unsupported — re-export plain GLB';
+    if (/ktx2|basisu/i.test(raw)) return 'KTX2 texture unsupported — re-export plain GLB';
+    if (/draco/i.test(raw) && !(window.THREE && window.THREE.DRACOLoader)) {
+      return 'DRACOLoader missing — check internet';
+    }
+    return raw;
+  }
+
+  function clearGLBCache(url) {
+    if (url) {
+      delete gltfCache[url];
+      delete gltfLoading[url];
+    } else {
+      Object.keys(gltfCache).forEach(function (k) { delete gltfCache[k]; });
+      Object.keys(gltfLoading).forEach(function (k) { delete gltfLoading[k]; });
+    }
   }
 
   function loadGLBSingle(url) {
     if (gltfCache[url]) return Promise.resolve(gltfCache[url]);
     if (gltfLoading[url]) return gltfLoading[url];
 
-    gltfLoading[url] = ensureEngine().then(function (ok) {
+    gltfLoading[url] = ensureEngine().then(async function (ok) {
       if (!ok) throw new Error('Three.js not loaded');
-      return new Promise(function (resolve, reject) {
+
+      const res = await fetch(url, { cache: 'no-cache' });
+      if (!res.ok) {
+        throw new Error('HTTP ' + res.status + ' (' + url + ')');
+      }
+      const buf = await res.arrayBuffer();
+      validateGLBBuffer(buf, url);
+
+      const slashIdx = url.lastIndexOf('/');
+      const basePath = slashIdx >= 0 ? url.substring(0, slashIdx + 1) : './';
+
+      return await new Promise(function (resolve, reject) {
         const loader = getGLTFLoader();
-        loader.load(url, function (gltf) {
-          gltfCache[url] = gltf;
-          delete gltfLoading[url];
-          resolve(gltf);
-        }, undefined, function (err) {
-          delete gltfLoading[url];
-          const msg = (err && err.message) ? err.message : ('Load failed: ' + url);
-          reject(new Error(msg));
-        });
+        try {
+          loader.parse(buf, basePath, function (gltf) {
+            gltfCache[url] = gltf;
+            resolve(gltf);
+          }, function (err) {
+            reject(new Error(formatParseError(err, url)));
+          });
+        } catch (syncErr) {
+          reject(new Error(formatParseError(syncErr, url)));
+        }
       });
+    }).catch(function (err) {
+      delete gltfLoading[url];
+      throw err;
+    }).then(function (gltf) {
+      delete gltfLoading[url];
+      return gltf;
     });
 
     return gltfLoading[url];
@@ -112,7 +205,10 @@
         try {
           return await loadGLBSingle(fallbackUrl);
         } catch (e2) {
-          throw e2;
+          // Always preserve primary error so missing fallback (e.g. 404 Kodiak.glb) never hides real cause
+          const m1 = e1 && e1.message ? e1.message : 'Primary failed';
+          const m2 = e2 && e2.message ? e2.message : '';
+          throw new Error(/HTTP 404/i.test(m2) ? m1 : (m1 + ' | ' + m2));
         }
       }
       throw e1;
@@ -204,7 +300,6 @@
           cm.envMapIntensity = 0.62;
         }
         if (cm.map) {
-          // Textured guns keep original rich albedo — only prevent mirror-black metalness
           if (typeof cm.metalness === 'number') cm.metalness = Math.min(cm.metalness, 0.68);
           if (typeof cm.roughness === 'number') cm.roughness = Math.max(cm.roughness, 0.28);
         } else {
@@ -348,14 +443,12 @@
     return tex;
   }
 
-  // Nested-group standardization: avoids ALL Euler axis gimbal bugs!
-  // Guarantees: barrel along +Z, height upright along +Y (fixes lying-sideways gepard.glb!), thin width along X
-  function analyzeAndStandardizeWeapon(rawScene, targetLength, weaponId) {
+  // Nested-group standardization: barrel along +Z, height upright along +Y, thin width along X
+  function analyzeAndStandardizeWeapon(rawScene, targetLength) {
     const THREE = window.THREE;
     const inner = rawScene.clone(true);
     brightenModel(inner);
 
-    // Step 1: Align longest axis (barrel length) onto Z
     const gLen = new THREE.Group();
     gLen.add(inner);
     gLen.updateMatrixWorld(true);
@@ -368,7 +461,6 @@
       gLen.rotation.x = Math.PI / 2;
     }
 
-    // Step 2: Ensure gun stands UPRIGHT (fixes models exported lying flat on their side like gepard.glb!)
     const gRoll = new THREE.Group();
     gRoll.add(gLen);
     gRoll.updateMatrixWorld(true);
@@ -380,7 +472,6 @@
       gRoll.updateMatrixWorld(true);
     }
 
-    // Step 2b: Check if upside-down (on real guns, heavy receiver/barrel sits above center Y, grip/mag drops below)
     const vTmp = new THREE.Vector3();
     box = new THREE.Box3().setFromObject(gRoll);
     const midY = (box.min.y + box.max.y) * 0.5;
@@ -400,7 +491,6 @@
       gRoll.updateMatrixWorld(true);
     }
 
-    // Step 3: Ensure barrel muzzle faces +Z (stock/grip end is taller vertically than slim barrel tip)
     const gFlip = new THREE.Group();
     gFlip.add(gRoll);
     gFlip.updateMatrixWorld(true);
@@ -438,7 +528,6 @@
       }
     }
 
-    // Step 4: Center at (0,0,0) BEFORE scaling normWrap
     box = new THREE.Box3().setFromObject(gFlip);
     const center = box.getCenter(new THREE.Vector3());
     size = box.getSize(new THREE.Vector3());
@@ -451,7 +540,6 @@
     normWrap.scale.setScalar(scale);
     normWrap.updateMatrixWorld(true);
 
-    // Measure muzzle tip coordinates cleanly for tracer/laser spawn
     const normBox = new THREE.Box3().setFromObject(normWrap);
     const normSize = normBox.getSize(new THREE.Vector3());
     let tipSumX = 0, tipSumY = 0, tipCnt = 0;
@@ -480,7 +568,6 @@
     muzzleAnchor.position.set(muzzleX, muzzleY, muzzleZ);
     normWrap.add(muzzleAnchor);
 
-    // Optional clean 3D Charm (NO clunky procedural muzzle/silencer/optic blocks on guns)
     const anchors = {
       muzzle: new THREE.Vector3(muzzleX, muzzleY, muzzleZ),
       charm: new THREE.Vector3((normSize.x * 0.54) * invS, (muzzleY - normSize.y * 0.14) * invS, (-normSize.z * 0.14) * invS),
@@ -505,10 +592,12 @@
     };
     const cc = charmColors[charmId] || 0x38bdf8;
     const charmPivot = new THREE.Group();
+
     const chain = new THREE.Mesh(
       new THREE.CylinderGeometry(0.008 * u, 0.008 * u, 0.08 * u, 6),
       new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.7 })
     );
+    chain.userData._lwOwnGeo = true;
     chain.position.y = -0.04 * u;
     charmPivot.add(chain);
 
@@ -517,6 +606,7 @@
         : new THREE.OctahedronGeometry(0.055 * u, 0),
       new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 0.25, roughness: 0.3, metalness: 0.5 })
     );
+    body.userData._lwOwnGeo = true;
     body.position.y = -0.105 * u;
     charmPivot.add(body);
     charmPivot.position.copy(anchors.charm);
@@ -532,9 +622,9 @@
     const paths = getWeaponGLBPath(weaponId);
     const gltf = await loadGLB(paths.primary, paths.fallback);
 
-    const std = analyzeAndStandardizeWeapon(gltf.scene, o.targetLength || 2.15, weaponId);
+    const std = analyzeAndStandardizeWeapon(gltf.scene, o.targetLength || 2.15);
     const finishTex = applyFinishToModel(std.normWrap, o.finish || 'FACTORY');
-    const charmPivot = SHOW_PROCEDURAL_ATTACHMENTS ? buildOptionalCharm(std.normWrap, std.anchors, o.charm) : buildOptionalCharm(std.normWrap, std.anchors, o.charm);
+    const charmPivot = buildOptionalCharm(std.normWrap, std.anchors, o.charm);
 
     return {
       group: std.normWrap,
@@ -542,16 +632,24 @@
       muzzleAnchor: std.muzzleAnchor,
       charmPivot: charmPivot,
       dispose: function () {
-        if (finishTex) { try { finishTex.dispose(); } catch (e) {} }
+        const disposedMats = new Set();
         std.normWrap.traverse(function (n) {
-          if (n.isMesh) {
-            if (n.geometry && n.geometry.dispose) { try { n.geometry.dispose(); } catch (e) {} }
-            if (n.material) {
-              const ms = Array.isArray(n.material) ? n.material : [n.material];
-              ms.forEach(function (m) { try { m.dispose(); } catch (e) {} });
-            }
+          if (!n.isMesh) return;
+          // Only dispose procedurally created charm geometries; NEVER dispose cached GLB geometries!
+          if (n.userData && n.userData._lwOwnGeo && n.geometry && n.geometry.dispose) {
+            try { n.geometry.dispose(); } catch (e) {}
+          }
+          if (n.material) {
+            const ms = Array.isArray(n.material) ? n.material : [n.material];
+            ms.forEach(function (m) {
+              if (!m || disposedMats.has(m)) return;
+              disposedMats.add(m);
+              // Do NOT dispose shared m.map from gltfCache; finishTex is disposed separately below
+              try { m.dispose(); } catch (e) {}
+            });
           }
         });
+        if (finishTex) { try { finishTex.dispose(); } catch (e) {} }
       }
     };
   }
@@ -737,9 +835,12 @@
           if (typeof o.onReady === 'function') o.onReady();
         });
       } catch (err) {
-        const reason = err && err.message ? String(err.message).slice(0, 80) : 'Check GLB file';
+        const reason = escText(err && err.message ? String(err.message).slice(0, 120) : 'Check GLB file');
         if (loaderEl) {
-          loaderEl.innerHTML = '<div class="lw-3d-loader-txt" style="color:#f87171;text-align:center;padding:0 12px;">MODEL LOAD FAILED<br><span style="font-size:9px;color:#cbd5e1;font-family:sans-serif;">' + reason + '</span></div>';
+          loaderEl.innerHTML =
+            '<div class="lw-3d-loader-txt" style="color:#f87171;text-align:center;padding:0 12px;">' +
+            'MODEL LOAD FAILED<br><span style="font-size:9px;color:#cbd5e1;font-family:sans-serif;">' +
+            reason + '</span></div>';
         }
       }
     }
@@ -891,6 +992,7 @@
     preloadEngine: preloadEngine,
     ensureEngine: ensureEngine,
     loadGLB: loadGLB,
+    clearGLBCache: clearGLBCache,
     getWeaponGLBPath: getWeaponGLBPath,
     createStudioEnvironment: createStudioEnvironment,
     addStudioLights: addStudioLights,

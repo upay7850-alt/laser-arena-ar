@@ -1,4 +1,4 @@
-/* core_state.js - Central State, Shared Inventory, Custom Camera & HUD Sync + Supabase-Ready Bridge */
+/* core_state.js - Central State, Shared Inventory, Permanent UID, Friends-Ready Structure & Camera/HUD Sync (v3.4) */
 (function () {
   const STORAGE_KEY = 'lwar2_master_v2';
   const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -17,6 +17,14 @@
     return String(Math.floor(min + Math.random() * (max - min + 1)));
   }
 
+  function generateUID() {
+    return 'LA-' + randDigits(6);
+  }
+
+  function normalizeUID(raw) {
+    return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9-]/g, '').trim().slice(0, 12);
+  }
+
   function safeParse(raw, fallback) {
     try {
       const parsed = JSON.parse(raw);
@@ -29,9 +37,11 @@
   function createDefaultState() {
     let savedName = 'Guest' + randDigits(4);
     let savedLang = 'hi';
+    let savedUID = null;
     try {
       savedName = localStorage.getItem('lw_username') || savedName;
       savedLang = localStorage.getItem('lwar2_lang') || savedLang;
+      savedUID = localStorage.getItem('lwar2_uid') || null;
     } catch (e) {}
 
     let sound = true;
@@ -63,8 +73,9 @@
     } catch (e) {}
 
     return {
-      version: 3,
+      version: 4,
       id: 'WAR' + randDigits(4),
+      uid: savedUID ? normalizeUID(savedUID) : generateUID(),
       name: savedName,
       authProvider: 'guest',
       email: null,
@@ -72,6 +83,10 @@
       onboarded: false,
       ageGroup: null,
       shareGameData: true,
+
+      // Friends & Requests (Supabase-Ready for Guest <-> Guest & Google <-> Guest)
+      friends: [],
+      friendRequests: [],
 
       // Audio & Safety Settings
       sound: sound,
@@ -81,7 +96,7 @@
       notifications: notifications,
       bugReports: bugReports,
 
-      // Clash 3D Custom Camera Preset (Closer over-the-shoulder default)
+      // Clash 3D Custom Camera Preset
       arenaCam: {
         dist: 2.65,
         height: 1.72,
@@ -166,6 +181,23 @@
     merged.equippedTracers = Object.assign({}, baseDef.equippedTracers, raw.equippedTracers || {});
     merged.equippedCharms = Object.assign({}, baseDef.equippedCharms, raw.equippedCharms || {});
 
+    merged.uid = normalizeUID(raw.uid || baseDef.uid) || generateUID();
+    merged.version = 4;
+
+    if (!Array.isArray(merged.friends)) merged.friends = [];
+    merged.friends = merged.friends.filter(function (f) {
+      return f && typeof f === 'object' && normalizeUID(f.uid).length >= 4;
+    }).map(function (f) {
+      return {
+        uid: normalizeUID(f.uid),
+        name: String(f.name || ('Player-' + normalizeUID(f.uid).slice(-4))).slice(0, 16),
+        status: String(f.status || 'PENDING_CLOUD'),
+        addedAt: Number(f.addedAt) || Date.now()
+      };
+    });
+
+    if (!Array.isArray(merged.friendRequests)) merged.friendRequests = [];
+
     if (!Array.isArray(merged.unlockedWeapons) || merged.unlockedWeapons.length === 0) {
       merged.unlockedWeapons = ['viper'];
     }
@@ -200,12 +232,14 @@
     return merged;
   }
 
+  let needsUidPersist = false;
   function loadState() {
     const def = createDefaultState();
     let raw = null;
     try {
       raw = safeParse(localStorage.getItem(STORAGE_KEY), null);
     } catch (e) {}
+    if (!raw || !raw.uid) needsUidPersist = true;
     return sanitizeAndMerge(def, raw);
   }
 
@@ -229,6 +263,7 @@
     try {
       localStorage.setItem('lw_username', state.name);
       localStorage.setItem('lwar2_lang', state.lang);
+      localStorage.setItem('lwar2_uid', state.uid);
       localStorage.setItem('lw_coins', String(state.coins));
       localStorage.setItem('lw_wins', String(state.wins));
       if (state.hudLayout) {
@@ -258,6 +293,55 @@
         backendSyncAdapter.pushState(exportState());
       }
     } catch (e) {}
+  }
+
+  function getUID() {
+    return state.uid;
+  }
+
+  function setUsername(newName) {
+    const clean = String(newName == null ? '' : newName).replace(/[\r\n\t<>]/g, '').trim().slice(0, 16);
+    if (clean.length < 2) return { ok: false, reason: 'MIN_2' };
+    state.name = clean;
+    save();
+    emit('profile', { name: state.name, uid: state.uid });
+    return { ok: true, name: state.name };
+  }
+
+  function addFriendLocal(uidInput, nameInput) {
+    const uid = normalizeUID(uidInput);
+    if (uid.length < 4) return { ok: false, reason: 'INVALID_UID' };
+    if (uid === state.uid || uid === normalizeUID(state.id)) {
+      return { ok: false, reason: 'SELF' };
+    }
+    if (!Array.isArray(state.friends)) state.friends = [];
+    const exists = state.friends.some(function (f) { return f && normalizeUID(f.uid) === uid; });
+    if (exists) return { ok: false, reason: 'EXISTS' };
+
+    const cleanName = String(nameInput || '').replace(/[\r\n\t<>]/g, '').trim().slice(0, 16) || ('Player-' + uid.slice(-4));
+    const entry = {
+      uid: uid,
+      name: cleanName,
+      status: 'PENDING_CLOUD',
+      addedAt: Date.now()
+    };
+    state.friends.push(entry);
+    save();
+    emit('friends', state.friends);
+    return { ok: true, friend: entry };
+  }
+
+  function removeFriendLocal(uidInput) {
+    const uid = normalizeUID(uidInput);
+    if (!Array.isArray(state.friends)) state.friends = [];
+    const before = state.friends.length;
+    state.friends = state.friends.filter(function (f) { return !f || normalizeUID(f.uid) !== uid; });
+    if (state.friends.length !== before) {
+      save();
+      emit('friends', state.friends);
+      return true;
+    }
+    return false;
   }
 
   function updateGlobalHUD() {
@@ -502,6 +586,7 @@
       localStorage.removeItem('lw_coins');
       localStorage.removeItem('lw_wins');
       localStorage.removeItem('lw_hud_layout_v1');
+      localStorage.removeItem('lwar2_uid');
       localStorage.removeItem('lwar_cloud_session_v1');
     } catch (e) {}
     location.reload();
@@ -515,6 +600,10 @@
   window.LW.on = on;
   window.LW.emit = emit;
   window.LW.updateHUD = updateGlobalHUD;
+  window.LW.getUID = getUID;
+  window.LW.setUsername = setUsername;
+  window.LW.addFriendLocal = addFriendLocal;
+  window.LW.removeFriendLocal = removeFriendLocal;
   window.LW.getCoins = getCoins;
   window.LW.setCoins = setCoins;
   window.LW.addCoins = addCoins;
@@ -541,5 +630,10 @@
   window.toggleSoundSetting = function (val) { state.sound = !!val; save(false); };
   window.toggleFlickSetting = function (val) { state.flickReload = !!val; save(false); };
 
+  if (needsUidPersist) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {}
+  }
   syncLegacyMirrors();
 })();
