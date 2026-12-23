@@ -12,10 +12,10 @@
   <meta name="apple-mobile-web-app-title" content="Laser Arena" />
   <link rel="icon" type="image/png" href="images/icon.png" />
   <link rel="apple-touch-icon" href="images/icon.png" />
-  <link rel="manifest" href="manifest.json?v=3.8.2" />
+  <link rel="manifest" href="manifest.json?v=3.9.1" />
   <link rel="preload" as="image" href="images/loading_bg.png" />
   <link rel="preload" as="image" href="images/lobby_bg.png" />
-  <link rel="stylesheet" href="style_v2.css?v=3.8.2" />
+  <link rel="stylesheet" href="style_v2.css?v=3.9.1" />
   <script>
     (function () {
       var p = 'https:' + '//';
@@ -34,29 +34,30 @@
   </div>
 
   <!-- Core State, Vault Single-Source, Gift Codes & Supabase / Play Console Adapter -->
-  <script src="core_state.js?v=3.8.2"></script>
-  <script src="backend_bridge.js?v=3.8.2"></script>
-  <script src="vault_v2.js?v=3.8.2"></script>
-  <script src="gift_codes.js?v=3.8.2"></script>
-  <script src="sfx_pack.js?v=3.8.2"></script>
-  <script src="translations_v2.js?v=3.8.2"></script>
-  <script src="weapons_v2.js?v=3.8.2"></script>
-  <script src="weapon3d.js?v=3.8.2"></script>
-  <script src="lobby_char3d.js?v=3.8.2"></script>
+  <script src="core_state.js?v=3.9.1"></script>
+  <script src="backend_bridge.js?v=3.9.1"></script>
+  <script src="vault_v2.js?v=3.9.1"></script>
+  <script src="gift_codes.js?v=3.9.1"></script>
+  <script src="sfx_pack.js?v=3.9.1"></script>
+  <script src="translations_v2.js?v=3.9.1"></script>
+  <script src="weapons_v2.js?v=3.9.1"></script>
+  <script src="weapon3d.js?v=3.9.1"></script>
+  <script src="lobby_char3d.js?v=3.9.1"></script>
 
   <!-- UI, Progression & Game Modes -->
-  <script src="onboarding_v2.js?v=3.8.2"></script>
-  <script src="ranks_v2.js?v=3.8.2"></script>
-  <script src="light_pass.js?v=3.8.2"></script>
-  <script src="coins_wheel.js?v=3.8.2"></script>
-  <script src="store_v2.js?v=3.8.2"></script>
-  <script src="armory_looks.js?v=3.8.2"></script>
-  <script src="standings_v2.js?v=3.8.2"></script>
-  <script src="lobby_v2.js?v=3.8.2"></script>
-  <script src="combat_v2.js?v=3.8.2"></script>
-  <script src="arena3d_core.js?v=3.8.2"></script>
-  <script src="arena3d.js?v=3.8.2"></script>
-  <script src="settings.js?v=3.8.2"></script>
+  <script src="onboarding_v2.js?v=3.9.1"></script>
+  <script src="ranks_v2.js?v=3.9.1"></script>
+  <script src="light_pass.js?v=3.9.1"></script>
+  <script src="coins_wheel.js?v=3.9.1"></script>
+  <script src="store_v2.js?v=3.9.1"></script>
+  <script src="armory_looks.js?v=3.9.1"></script>
+  <script src="standings_v2.js?v=3.9.1"></script>
+  <script src="lobby_friends.js?v=3.9.1"></script>
+  <script src="lobby_v2.js?v=3.9.1"></script>
+  <script src="combat_v2.js?v=3.9.1"></script>
+  <script src="arena3d_core.js?v=3.9.1"></script>
+  <script src="arena3d.js?v=3.9.1"></script>
+  <script src="settings.js?v=3.9.1"></script>
 
   <!-- Boot, Safe Landscape Lock & Non-Blocking Background SDKs -->
   <script>
@@ -101,10 +102,13 @@
         try {
           var qs = new URLSearchParams(window.location.search);
           var jc = (qs.get('join') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-          var jm = (qs.get('mode') || 'ONLINE_AR').trim().toUpperCase();
+          var jm = (qs.get('mode') || 'PARTY').trim().toUpperCase();
+          if (['FFA', 'TEAMS', 'ONLINE_AR', 'PARTY'].indexOf(jm) === -1) jm = 'PARTY';
+          var jt = (qs.get('target') || (jm === 'PARTY' ? 'HOME' : 'SQUAD')).trim().toUpperCase();
+          if (jt !== 'HOME' && jt !== 'SQUAD') jt = (jm === 'PARTY' ? 'HOME' : 'SQUAD');
           if (jc.length === 4) {
             window.LW = window.LW || {};
-            window.LW._pendingInvite = { code: jc, mode: jm };
+            window.LW._pendingInvite = { code: jc, mode: jm, target: jt };
           }
         } catch (err) {}
       }
@@ -161,7 +165,7 @@
         }, 1200);
 
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('./sw.js?v=3.8.2').then(function (reg) {
+          navigator.serviceWorker.register('./sw.js?v=3.9.1').then(function (reg) {
             try { reg.update(); } catch (err) {}
           }).catch(function () {});
         }

@@ -1,4 +1,4 @@
-/* coins_wheel.js - Laser Arena AR v3.7 (Bigger Left Wheel, Right Spin+Glowing Gift Box, No Overlap & BLITZ-5/VOLTEX Slices) */
+/* coins_wheel.js - Laser Arena AR v3.9.1 (Synced PBR Skin Slices: CARBON_WEAVE & TACTICAL_SPLINTER, BLITZ-5/VOLTEX, Clean Gift Code Copy & Safe Reward Check) */
 (function () {
   let isSpinning = false;
   let currentDeg = 0;
@@ -9,24 +9,23 @@
   const SLICE_COUNT = 7;
   const SLICE_DEG = 360 / SLICE_COUNT;
 
-  // 7 स्लाइस: 3 गोल्डन C टोकन स्लॉट (87%) + 2 नई SMG गन + 2 गन स्किन्स (13%)
+  // 7 स्लाइस: 3 गोल्डन C टोकन स्लॉट (87%) + 2 SMG गन + 2 v3.9.1 PBR गन स्किन्स (13%)
   const WHEEL_SLICES = [
-    { id: 'c10',    label: '10 C',    sub: 'TOKENS', type: 'COINS',  val: 10,             weight: 36,  bg: '#1e3a8a', accent: '#facc15' },
-    { id: 'blitz5', label: 'BLITZ-5', sub: 'SMG',    type: 'WEAPON', val: 'blitz5',       weight: 3,   bg: '#065f46', accent: '#4ade80' },
-    { id: 'c15',    label: '15 C',    sub: 'TOKENS', type: 'COINS',  val: 15,             weight: 30,  bg: '#1d4ed8', accent: '#fde047' },
-    { id: 'carbon', label: 'CARBON',  sub: 'SKIN',   type: 'SKIN',   val: 'CARBON_WEAVE', weight: 3.5, bg: '#581c87', accent: '#c084fc' },
-    { id: 'c20',    label: '20 C',    sub: 'TOKENS', type: 'COINS',  val: 20,             weight: 21,  bg: '#0f2942', accent: '#facc15' },
-    { id: 'voltex', label: 'VOLTEX',  sub: 'SMG',    type: 'WEAPON', val: 'voltex',       weight: 2.5, bg: '#7c2d12', accent: '#fb923c' },
-    { id: 'arctic', label: 'ARCTIC',  sub: 'SKIN',   type: 'SKIN',   val: 'ARCTIC_SHIFT', weight: 4,   bg: '#0e7490', accent: '#67e8f9' }
+    { id: 'c10',      label: '10 C',    sub: 'TOKENS', type: 'COINS',  val: 10,                  weight: 36,  bg: '#1e3a8a', accent: '#facc15' },
+    { id: 'blitz5',   label: 'BLITZ-5', sub: 'SMG',    type: 'WEAPON', val: 'blitz5',            weight: 3,   bg: '#065f46', accent: '#4ade80' },
+    { id: 'c15',      label: '15 C',    sub: 'TOKENS', type: 'COINS',  val: 15,                  weight: 30,  bg: '#1d4ed8', accent: '#fde047' },
+    { id: 'carbon',   label: 'CARBON',  sub: 'SKIN',   type: 'SKIN',   val: 'CARBON_WEAVE',      weight: 3.5, bg: '#581c87', accent: '#c084fc' },
+    { id: 'c20',      label: '20 C',    sub: 'TOKENS', type: 'COINS',  val: 20,                  weight: 21,  bg: '#0f2942', accent: '#facc15' },
+    { id: 'voltex',   label: 'VOLTEX',  sub: 'SMG',    type: 'WEAPON', val: 'voltex',            weight: 2.5, bg: '#7c2d12', accent: '#fb923c' },
+    { id: 'splinter', label: 'CAMO',    sub: 'SKIN',   type: 'SKIN',   val: 'TACTICAL_SPLINTER', weight: 4,   bg: '#0e7490', accent: '#67e8f9' }
   ];
 
-  // Top 5 Golden C Token / Ad Options
   const TOKEN_OPTIONS = [
-    { id: 'ad50',   amount: '50',    tag: 'WATCH AD', sub: '15–30 SEC VIDEO', btn: 'WATCH AD',  isAd: true },
-    { id: 'c100',   amount: '100',   tag: 'STARTER',  sub: 'COMING SOON',     btn: '₹110.00',   isAd: false },
-    { id: 'c500',   amount: '500',   tag: 'POPULAR',  sub: 'COMING SOON',     btn: '₹450.00',   isAd: false },
-    { id: 'c600',   amount: '600',   tag: 'VALUE',    sub: 'COMING SOON',     btn: '₹550.00',   isAd: false },
-    { id: 'c1200',  amount: '1,200', tag: 'ELITE',    sub: 'COMING SOON',     btn: '₹1,100.00', isAd: false }
+    { id: 'ad50',  amount: '50',    tag: 'WATCH AD', sub: '15–30 SEC VIDEO', btn: 'WATCH AD',  isAd: true },
+    { id: 'c100',  amount: '100',   tag: 'STARTER',  sub: 'COMING SOON',     btn: '₹110.00',   isAd: false },
+    { id: 'c500',  amount: '500',   tag: 'POPULAR',  sub: 'COMING SOON',     btn: '₹450.00',   isAd: false },
+    { id: 'c600',  amount: '600',   tag: 'VALUE',    sub: 'COMING SOON',     btn: '₹550.00',   isAd: false },
+    { id: 'c1200', amount: '1,200', tag: 'ELITE',    sub: 'COMING SOON',     btn: '₹1,100.00', isAd: false }
   ];
 
   function t(k) {
@@ -224,7 +223,7 @@
       clearTimeout(tickTimer);
       sfxUI('wheel_win');
 
-      const res = window.LW.grantReward({ type: winSlice.type, val: winSlice.val });
+      const res = window.LW.grantReward({ type: winSlice.type, val: winSlice.val }) || {};
       syncCoinCounters();
       updateSpinTimerUI();
 
@@ -232,7 +231,7 @@
       if (winSlice.type === 'COINS') {
         msg = 'You won ' + winSlice.val + ' Golden C Tokens!';
       } else if (res.duplicate) {
-        msg = 'You rolled ' + winSlice.label + ' (already owned) → +' + res.bonusCoins + ' C bonus!';
+        msg = 'You rolled ' + winSlice.label + ' (already owned) → +' + (res.bonusCoins || 30) + ' C bonus!';
       } else if (winSlice.type === 'WEAPON') {
         msg = 'RARE UNLOCK! ' + winSlice.label + ' is now unlocked in ARMORY!';
       } else {
@@ -322,7 +321,7 @@
       '<span class="font-hud" style="font-size:13.5px;font-weight:900;">SPIN WHEEL</span>' +
       '<span style="background:#00a84f;color:#031f10;font-size:9px;font-weight:900;padding:1px 7px;">7 SLOTS</span></div>' +
       '<div id="lwcw-spin-status" style="font-size:10.5px;font-weight:900;letter-spacing:0.8px;"></div>' +
-      '<div style="font-size:10.5px;color:#cbd5e1;font-weight:600;line-height:1.25;">10 / 15 / 20 C tokens. Rare: BLITZ-5, VOLTEX &amp; 2 Skins!</div>' +
+      '<div style="font-size:10.5px;color:#cbd5e1;font-weight:600;line-height:1.25;">10 / 15 / 20 C tokens. Rare: BLITZ-5, VOLTEX &amp; 2 PBR Skins!</div>' +
       '<button class="lw-btn-green" id="lwcw-spin-btn" style="width:100%;padding:7px;font-size:11.5px;">' + esc(t('spin_free')) + '</button>' +
       '</div>' +
       '<div class="lwcw-gift-card" data-no-fs="1">' +
@@ -330,10 +329,10 @@
       '<span class="font-hud" style="font-size:11.5px;font-weight:900;color:#fde047;">🎁 GIFT CODE</span>' +
       '<span style="font-size:9px;font-weight:900;color:#67e8f9;letter-spacing:0.7px;">REDEEM REWARD</span></div>' +
       '<div class="lwcw-gift-row">' +
-      '<input id="lwcw-gift-inp" class="lwcw-gift-inp" data-no-fs="1" maxlength="24" placeholder="ENTER GIFT CODE" autocomplete="off" spellcheck="false" />' +
+      '<input id="lwcw-gift-inp" class="lwcw-gift-inp" data-no-fs="1" maxlength="24" placeholder="ENTER GIFT CODE" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" />' +
       '<button id="lwcw-gift-btn" class="lwcw-gift-btn" data-no-fs="1">CLAIM</button>' +
       '</div>' +
-      '<div id="lwcw-gift-msg" style="font-size:10px;font-weight:800;min-height:12px;color:#94a3b8;">कोड डालकर CLAIM दबाएँ — सीधे C/ड्रेस/इमोट/गन पाएं!</div>' +
+      '<div id="lwcw-gift-msg" style="font-size:10px;font-weight:800;min-height:12px;color:#94a3b8;">कोड डालकर CLAIM दबाएँ — सीधे C/स्किन/इमोट/गन पाएं!</div>' +
       '</div>' +
       '</div></div>';
 

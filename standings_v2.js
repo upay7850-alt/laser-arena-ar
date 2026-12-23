@@ -1,4 +1,4 @@
-/* standings_v2.js - Laser Arena AR v3.7 (8-Gun IDs, KODIAK Removed, Top 50 Leaderboard & Reusable 2-Sided Team Match Scoreboard Popup) */
+/* standings_v2.js - Laser Arena AR v3.9.1 (7 Active Guns, SOLARIS Removed, Top 50 Leaderboard & Reusable 2-Sided Team Match Scoreboard Popup) */
 (function () {
   let standMode = 'SOLO';
   let customDataProvider = null; // Future Supabase async provider: function(mode) => Promise<Array>
@@ -6,8 +6,8 @@
   let isRefreshing = false;
 
   const FALLBACK_SOLO = [
-    { name: 'FX VANSH 08', weapon: 'solaris', flag: '🇮🇳', score: 200 },
-    { name: 'HIYO',        weapon: 'solaris', flag: '🇰🇷', score: 200 },
+    { name: 'FX VANSH 08', weapon: 'kronos',  flag: '🇮🇳', score: 200 },
+    { name: 'HIYO',        weapon: 'swarm40', flag: '🇰🇷', score: 200 },
     { name: 'INAM',        weapon: 'kronos',  flag: '🇧🇩', score: 200 },
     { name: 'KSZENX',      weapon: 'spark9',  flag: '🇹🇷', score: 200 },
     { name: 'MATEEN.01',   weapon: 'blitz5',  flag: '🇮🇶', score: 200 },
@@ -16,7 +16,7 @@
     { name: 'SHADOW_IND',  weapon: 'breaker', flag: '🇮🇳', score: 185 },
     { name: 'SPARK_X',     weapon: 'swarm40', flag: '🇺🇸', score: 178 },
     { name: 'NOVA_AR',     weapon: 'voltex',  flag: '🇬🇧', score: 171 },
-    { name: 'ARJUN_OP',    weapon: 'solaris', flag: '🇮🇳', score: 164 },
+    { name: 'ARJUN_OP',    weapon: 'voltex',  flag: '🇮🇳', score: 164 },
     { name: 'KYRO_99',     weapon: 'magno8',  flag: '🇩🇪', score: 158 },
     { name: 'ZAIN_TAG',    weapon: 'kronos',  flag: '🇦🇪', score: 150 },
     { name: 'ROHIT_AR',    weapon: 'swarm40', flag: '🇮🇳', score: 142 },
@@ -24,7 +24,7 @@
     { name: 'MIKE_LASER',  weapon: 'breaker', flag: '🇺🇸', score: 129 },
     { name: 'SORA_JP',     weapon: 'voltex',  flag: '🇯🇵', score: 122 },
     { name: 'KABIR_77',    weapon: 'spark9',  flag: '🇮🇳', score: 114 },
-    { name: 'ELITE_TR',    weapon: 'solaris', flag: '🇹🇷', score: 108 },
+    { name: 'ELITE_TR',    weapon: 'breaker', flag: '🇹🇷', score: 108 },
     { name: 'MAX_DE',      weapon: 'blitz5',  flag: '🇩🇪', score: 96 },
     { name: 'DEV_GAMER',   weapon: 'kronos',  flag: '🇮🇳', score: 88 },
     { name: 'TANGO_MX',    weapon: 'kronos',  flag: '🇲🇽', score: 76 },
@@ -39,31 +39,31 @@
   ];
 
   const FALLBACK_SQUADS = [
-    { name: 'SHR8',           weapon: 'solaris', flag: '🇸🇦', score: 248 },
-    { name: 'LBY0303',        weapon: 'swarm40', flag: '🇹🇼', score: 234 },
-    { name: 'SHIVAM',         weapon: 'breaker', flag: '🇮🇳', score: 226 },
-    { name: 'AJAY_FITNESS',   weapon: 'kronos',  flag: '🇮🇳', score: 221 },
-    { name: 'MYSTERIO',       weapon: 'solaris', flag: '🇮🇳', score: 218 },
-    { name: 'BARKI',          weapon: 'kronos',  flag: '🇲🇽', score: 208 },
-    { name: 'VIKRAM_OP',      weapon: 'solaris', flag: '🇮🇳', score: 195 },
-    { name: 'GHOST_SQUAD',    weapon: 'breaker', flag: '🇺🇸', score: 184 },
-    { name: 'NIGHT_OWL',      weapon: 'voltex',  flag: '🇬🇧', score: 176 },
-    { name: 'RAHUL_AR',       weapon: 'blitz5',  flag: '🇮🇳', score: 162 },
-    { name: 'FALCON_AE',      weapon: 'kronos',  flag: '🇦🇪', score: 154 },
-    { name: 'KAGE_JP',        weapon: 'swarm40', flag: '🇯🇵', score: 145 },
-    { name: 'THOR_BR',        weapon: 'breaker', flag: '🇧🇷', score: 138 },
-    { name: 'AMAN_PRO',       weapon: 'kronos',  flag: '🇮🇳', score: 125 },
-    { name: 'CYBER_TR',       weapon: 'voltex',  flag: '🇹🇷', score: 112 },
-    { name: 'DRIFT_DE',       weapon: 'spark9',  flag: '🇩🇪', score: 98 },
-    { name: 'LUNA_FR',        weapon: 'magno8',  flag: '🇫🇷', score: 86 },
-    { name: 'TIGER_TH',       weapon: 'blitz5',  flag: '🇹🇭', score: 74 },
-    { name: 'SUNNY_IN',       weapon: 'swarm40', flag: '🇮🇳', score: 62 },
-    { name: 'STORM_ID',       weapon: 'kronos',  flag: '🇮🇩', score: 50 },
-    { name: 'NEO_RU',         weapon: 'swarm40', flag: '🇷🇺', score: 38 },
-    { name: 'MARCO_IT',       weapon: 'breaker', flag: '🇮🇹', score: 26 },
-    { name: 'KAI_CN',         weapon: 'spark9',  flag: '🇨🇳', score: 16 },
-    { name: 'MAX_99',         weapon: 'magno8',  flag: '🇺🇸', score: 8 },
-    { name: 'ZERO_TAG',       weapon: 'spark9',  flag: '🇮🇳', score: 3 }
+    { name: 'SHR8',         weapon: 'kronos',  flag: '🇸🇦', score: 248 },
+    { name: 'LBY0303',      weapon: 'swarm40', flag: '🇹🇼', score: 234 },
+    { name: 'SHIVAM',       weapon: 'breaker', flag: '🇮🇳', score: 226 },
+    { name: 'AJAY_FITNESS', weapon: 'kronos',  flag: '🇮🇳', score: 221 },
+    { name: 'MYSTERIO',     weapon: 'voltex',  flag: '🇮🇳', score: 218 },
+    { name: 'BARKI',        weapon: 'kronos',  flag: '🇲🇽', score: 208 },
+    { name: 'VIKRAM_OP',    weapon: 'swarm40', flag: '🇮🇳', score: 195 },
+    { name: 'GHOST_SQUAD',  weapon: 'breaker', flag: '🇺🇸', score: 184 },
+    { name: 'NIGHT_OWL',    weapon: 'voltex',  flag: '🇬🇧', score: 176 },
+    { name: 'RAHUL_AR',     weapon: 'blitz5',  flag: '🇮🇳', score: 162 },
+    { name: 'FALCON_AE',    weapon: 'kronos',  flag: '🇦🇪', score: 154 },
+    { name: 'KAGE_JP',      weapon: 'swarm40', flag: '🇯🇵', score: 145 },
+    { name: 'THOR_BR',      weapon: 'breaker', flag: '🇧🇷', score: 138 },
+    { name: 'AMAN_PRO',     weapon: 'kronos',  flag: '🇮🇳', score: 125 },
+    { name: 'CYBER_TR',     weapon: 'voltex',  flag: '🇹🇷', score: 112 },
+    { name: 'DRIFT_DE',     weapon: 'spark9',  flag: '🇩🇪', score: 98 },
+    { name: 'LUNA_FR',      weapon: 'magno8',  flag: '🇫🇷', score: 86 },
+    { name: 'TIGER_TH',     weapon: 'blitz5',  flag: '🇹🇭', score: 74 },
+    { name: 'SUNNY_IN',     weapon: 'swarm40', flag: '🇮🇳', score: 62 },
+    { name: 'STORM_ID',     weapon: 'kronos',  flag: '🇮🇩', score: 50 },
+    { name: 'NEO_RU',       weapon: 'swarm40', flag: '🇷🇺', score: 38 },
+    { name: 'MARCO_IT',     weapon: 'breaker', flag: '🇮🇹', score: 26 },
+    { name: 'KAI_CN',       weapon: 'spark9',  flag: '🇨🇳', score: 16 },
+    { name: 'MAX_99',       weapon: 'magno8',  flag: '🇺🇸', score: 8 },
+    { name: 'ZERO_TAG',     weapon: 'spark9',  flag: '🇮🇳', score: 3 }
   ];
 
   function t(k) {
@@ -207,7 +207,6 @@
     );
   }
 
-  // किसी भी मोड में रैंक टैप करने पर व मैच समाप्त होने पर खुलने वाला 2-साइड टीम स्कोरबोर्ड पॉप-अप
   function showMatchScoreboard(data, opts) {
     injectCSS();
     closeMatchScoreboard();
