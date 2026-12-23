@@ -1,4 +1,4 @@
-/* settings.js - Laser Arena AR v3.7 (7-Control HUD Customizer, KODIAK Removed, 8-Gun Sketchfab CC-BY Credits & Clash 3D Camera) */
+/* settings.js - Laser Arena AR v3.8 (Invert-Y Clash 3D Toggle, 7-Control HUD Customizer, 8-Gun Sketchfab CC-BY Credits & TPP Camera) */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -107,6 +107,7 @@
     language: getLangLabelByCode(getSavedLangCode()),
     sound: true,
     flickReload: true,
+    invertY: false,
     notifications: false,
     bugReports: true
   };
@@ -123,6 +124,7 @@
       if (typeof m.haptics === 'boolean') st.haptics = m.haptics;
       if (typeof m.hideFlashes === 'boolean') st.hideFlashes = m.hideFlashes;
       if (typeof m.flickReload === 'boolean') st.flickReload = m.flickReload;
+      if (typeof m.invertY === 'boolean') st.invertY = m.invertY;
       if (typeof m.notifications === 'boolean') st.notifications = m.notifications;
       if (typeof m.bugReports === 'boolean') st.bugReports = m.bugReports;
     }
@@ -157,6 +159,7 @@
       m.hideFlashes = st.hideFlashes;
       m.sound = st.sound;
       m.flickReload = st.flickReload;
+      m.invertY = !!st.invertY;
       m.notifications = st.notifications;
       m.bugReports = st.bugReports;
       if (typeof window.LW.save === 'function') window.LW.save();
@@ -288,9 +291,6 @@
     }
   }
 
-  // =========================================================
-  // 1. FULL 7-CONTROL HUD CUSTOMIZER (Chat Removed)
-  // =========================================================
   function openHudCustomizer() {
     closeModalById('lws-hud-editor');
     let draft = loadHudLayout();
@@ -438,9 +438,6 @@
     applyVisuals();
   }
 
-  // =========================================================
-  // 2. CLASH 3D TPP CAMERA CUSTOMIZER
-  // =========================================================
   function openArenaCamCustomizer() {
     closeModalById('lws-cam-modal');
     let draft = loadArenaCam();
@@ -647,6 +644,7 @@
         '<div class="lws-sec-lbl">CONTROLS &amp; CAMERA</div>',
         '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, AIM, RELOAD, SPRINT, CROUCH, SWITCH &amp; JOYSTICK.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
         '<div class="lws-card"><div><div class="lws-card-title">CLASH 3D CAMERA (TPP)</div><div class="lws-card-sub">Adjust camera distance, height &amp; shoulder.</div></div><button class="lws-btn-green" onclick="window._lwsOpenCam()">ADJUST CAMERA</button></div>',
+        '<div class="lws-card"><div><div class="lws-card-title">INVERT Y-AXIS (CLASH 3D)</div><div class="lws-card-sub">Reverse vertical up/down aiming direction.</div></div>' + toggleHtml('invertY') + '</div>',
         '<div class="lws-card"><div><div class="lws-card-title">FLICK TO RELOAD</div><div class="lws-card-sub">Snap the phone down to reload.</div></div>' + toggleHtml('flickReload') + '</div>'
       ].join('');
     }
@@ -691,7 +689,7 @@
     }).join('');
 
     root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.7 • LASER ARENA AR • SEASON 1</div></div>',
+      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.8 • LASER ARENA AR • SEASON 1</div></div>',
       '<div class="lws-main" id="lws-elastic-display">',
       '<div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div>',
       '<div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div>',
@@ -754,5 +752,11 @@
   window._lwsClose = closeSettings;
 
   window.LW = window.LW || {};
-  window.LW.settings = { open: openSettings, close: closeSettings, openHudCustomizer: openHudCustomizer, openArenaCamCustomizer: openArenaCamCustomizer };
+  window.LW.settings = {
+    open: openSettings,
+    close: closeSettings,
+    openHudCustomizer: openHudCustomizer,
+    openArenaCamCustomizer: openArenaCamCustomizer,
+    isInvertY: function () { syncFromMasterState(); return !!st.invertY; }
+  };
 })();

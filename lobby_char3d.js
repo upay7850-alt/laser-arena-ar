@@ -1,41 +1,64 @@
-/* lobby_char3d.js - Laser Arena AR v3.7 (Mixamo Y-Bot 1.85m/y=0 Normalizer, Without-Skin Emote Retargeter, Height Shader & Bone Accessories) */
+/* lobby_char3d.js - Laser Arena AR v3.8 (Real soldier_alpha.glb Lobby/Vault Soldier, Smart T-Pose Relax, anim_idle Auto-Detect, Bone-Alias Emote Retargeter & Real Textures) */
 (function () {
-  const CHAR_GLB_PATH = 'models/lobby_char.glb';
+  const CHAR_GLB_PATH = 'models/soldier_alpha.glb';
+  const FALLBACK_CHAR_PATHS = ['models/soldier_bravo.glb', 'models/lobby_char.glb'];
+  const OPTIONAL_IDLE_ANIM_PATH = 'models/anim_idle.glb';
   const TARGET_HEIGHT = 1.85;
-  const DEFAULT_SKIN_HEX = '#d8b499';
 
-  const emoteClipCache = {};
-  const emoteLoading = {};
+  const animClipCache = {};
+  const animLoading = {};
   let charGltfPromise = null;
+  let loadedCharPath = CHAR_GLB_PATH;
+  let optionalIdleTried = false;
 
-  const PATTERN_MAP = {
-    solid: 0,
-    stripe: 1,
-    camo: 2,
-    tropical: 3,
-    grid: 4,
-    sunset: 5
-  };
+  // अलग-अलग रिग (Mixamo, bip01, ValveBiped, generic) के लिए कॉमन बोन-नाम मैपिंग
+  const BONE_ALIAS_RULES = [
+    ['hips', /^(mixamorig)?(hips|pelvis|root|hip|bip01pelvis|bip01)$/i],
+    ['spine', /^(mixamorig)?(spine|spine01|torso|bip01spine)$/i],
+    ['spine1', /^(mixamorig)?(spine1|spine02|abdomen|bip01spine1)$/i],
+    ['spine2', /^(mixamorig)?(spine2|spine03|chest|upperchest|bip01spine2)$/i],
+    ['neck', /^(mixamorig)?(neck|neck01|bip01neck)$/i],
+    ['head', /^(mixamorig)?(head|headtop|bip01head)$/i],
+    ['leftshoulder', /^(mixamorig)?(leftshoulder|lshoulder|lclavicle|claviclel|bip01lclavicle)$/i],
+    ['leftarm', /^(mixamorig)?(leftarm|leftupperarm|lupperarm|upperarml|arml|bip01lupperarm)$/i],
+    ['leftforearm', /^(mixamorig)?(leftforearm|leftlowerarm|llowerarm|forearml|lowerarml|bip01lforearm)$/i],
+    ['lefthand', /^(mixamorig)?(lefthand|lhand|handl|bip01lhand)$/i],
+    ['rightshoulder', /^(mixamorig)?(rightshoulder|rshoulder|rclavicle|clavicler|bip01rclavicle)$/i],
+    ['rightarm', /^(mixamorig)?(rightarm|rightupperarm|rupperarm|upperarmr|armr|bip01rupperarm)$/i],
+    ['rightforearm', /^(mixamorig)?(rightforearm|rightlowerarm|rlowerarm|forearmr|lowerarmr|bip01rforearm)$/i],
+    ['righthand', /^(mixamorig)?(righthand|rhand|handr|bip01rhand)$/i],
+    ['leftupleg', /^(mixamorig)?(leftupleg|leftthigh|lthigh|thighl|uplegl|bip01lthigh)$/i],
+    ['leftleg', /^(mixamorig)?(leftleg|leftcalf|leftshin|lcalf|calfl|legl|bip01lcalf)$/i],
+    ['leftfoot', /^(mixamorig)?(leftfoot|lfoot|footl|bip01lfoot)$/i],
+    ['rightupleg', /^(mixamorig)?(rightupleg|rightthigh|rthigh|thighr|uplegr|bip01rthigh)$/i],
+    ['rightleg', /^(mixamorig)?(rightleg|rightcalf|rightshin|rcalf|calfr|legr|bip01rcalf)$/i],
+    ['rightfoot', /^(mixamorig)?(rightfoot|rfoot|footr|bip01rfoot)$/i]
+  ];
 
   function getTHREE() {
     return window.THREE || null;
   }
 
-  function hexToThreeColor(hex, fallback) {
-    const THREE = getTHREE();
-    try {
-      return new THREE.Color(hex || fallback || '#334155');
-    } catch (e) {
-      return new THREE.Color(fallback || '#334155');
+  function parseColorInt(val, fallback) {
+    const s = String(val || '').trim();
+    if (/^#[0-9a-f]{6}$/i.test(s)) return parseInt(s.slice(1), 16);
+    if (/^#[0-9a-f]{3}$/i.test(s)) {
+      return parseInt(s[1] + s[1] + s[2] + s[2] + s[3] + s[3], 16);
     }
+    return fallback || 0x38bdf8;
   }
 
   function normBoneName(raw) {
-    return String(raw || '')
+    const cleaned = String(raw || '')
       .replace(/^.*\|/, '')
+      .replace(/^.*:/, '')
       .replace(/^mixamorig[:_]?/i, '')
       .replace(/[^a-z0-9]/gi, '')
       .toLowerCase();
+    for (let i = 0; i < BONE_ALIAS_RULES.length; i++) {
+      if (BONE_ALIAS_RULES[i][1].test(cleaned)) return BONE_ALIAS_RULES[i][0];
+    }
+    return cleaned;
   }
 
   function ensureW3D() {
@@ -45,20 +68,42 @@
     return Promise.resolve(!!(window.THREE && window.THREE.GLTFLoader));
   }
 
+  function tryLoadPath(path) {
+    return ensureW3D().then(function (ok) {
+      if (!ok || !window.LW || !window.LW.w3d) throw new Error('Engine missing');
+      return window.LW.w3d.loadGLB(path);
+    });
+  }
+
   function loadCharacterGLTF() {
     if (charGltfPromise) return charGltfPromise;
-    charGltfPromise = ensureW3D().then(function (ok) {
-      if (!ok || !window.LW || !window.LW.w3d) throw new Error('Engine missing');
-      return window.LW.w3d.loadGLB(CHAR_GLB_PATH);
-    }).catch(function (err) {
+    const queue = [CHAR_GLB_PATH].concat(FALLBACK_CHAR_PATHS);
+    charGltfPromise = (async function () {
+      let lastErr = null;
+      for (let i = 0; i < queue.length; i++) {
+        try {
+          const gltf = await tryLoadPath(queue[i]);
+          if (gltf && gltf.scene) {
+            loadedCharPath = queue[i];
+            return gltf;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
+      }
       charGltfPromise = null;
-      throw err;
-    });
+      throw lastErr || new Error('No soldier GLB loaded');
+    })();
     return charGltfPromise;
   }
 
   function preload() {
     loadCharacterGLTF().catch(function () {});
+    // वैकल्पिक anim_idle.glb पहले से मौजूद हो तो चुपचाप प्रीलोड करें
+    if (!optionalIdleTried) {
+      optionalIdleTried = true;
+      loadRawAnimClip(OPTIONAL_IDLE_ANIM_PATH).catch(function () {});
+    }
   }
 
   function resolveEmotePath(emoteIdOrPath) {
@@ -72,36 +117,39 @@
     return '';
   }
 
-  function loadRawEmoteClip(emoteIdOrPath) {
-    const url = resolveEmotePath(emoteIdOrPath);
+  function loadRawAnimClip(urlOrId) {
+    const url = resolveEmotePath(urlOrId);
     if (!url) return Promise.resolve(null);
-    if (emoteClipCache[url]) return Promise.resolve(emoteClipCache[url]);
-    if (emoteLoading[url]) return emoteLoading[url];
+    if (animClipCache[url] !== undefined) return Promise.resolve(animClipCache[url]);
+    if (animLoading[url]) return animLoading[url];
 
-    emoteLoading[url] = ensureW3D().then(function (ok) {
+    animLoading[url] = ensureW3D().then(function (ok) {
       if (!ok || !window.LW || !window.LW.w3d) return null;
       return window.LW.w3d.loadGLB(url);
     }).then(function (gltf) {
       const clip = (gltf && Array.isArray(gltf.animations) && gltf.animations.length > 0)
         ? gltf.animations[0]
         : null;
-      if (clip) emoteClipCache[url] = clip;
-      delete emoteLoading[url];
-      return clip;
+      animClipCache[url] = clip || null;
+      delete animLoading[url];
+      return clip || null;
     }).catch(function () {
-      delete emoteLoading[url];
+      animClipCache[url] = null;
+      delete animLoading[url];
       return null;
     });
 
-    return emoteLoading[url];
+    return animLoading[url];
   }
 
-  // Mixamo "Without Skin" emote clip को मौजूदा पुतले की हड्डियों के exact नाम पर रीटारगेट करें
+  // किसी भी Without-Skin क्लिप (emote / anim_idle) को सुरक्षित तरीके से बोन पर रीटारगेट करें
   function retargetClipToBones(rawClip, boneMap, allowHipYBounce) {
     const THREE = getTHREE();
     if (!rawClip || !THREE) return null;
 
     const newTracks = [];
+    let matchedRotTracks = 0;
+
     for (let i = 0; i < rawClip.tracks.length; i++) {
       const tr = rawClip.tracks[i];
       const dotIdx = tr.name.lastIndexOf('.');
@@ -116,8 +164,9 @@
         const cloned = tr.clone();
         cloned.name = targetBone.name + '.quaternion';
         newTracks.push(cloned);
-      } else if (prop === 'position' && allowHipYBounce && normKey === 'hips') {
-        // केवल बहुत हल्का relative Y bounce सुरक्षित रखें ताकि पैरों का y=0 कभी न टूटे
+        matchedRotTracks++;
+      } else if (prop === 'position' && normKey === 'hips') {
+        // X/Z पूरी तरह लॉक (In Place) ताकि फौजी पेडेस्टल से कभी बाहर न फिसले
         const vals = tr.values;
         if (vals && vals.length >= 3) {
           const baseX = targetBone.position.x;
@@ -125,10 +174,10 @@
           const baseZ = targetBone.position.z;
           const srcY0 = vals[1];
           const span = Math.max(0.01, Math.abs(srcY0));
-          const maxSafe = Math.max(0.04, Math.abs(baseY) * 0.14);
+          const maxSafe = allowHipYBounce ? Math.max(0.03, Math.abs(baseY) * 0.1) : 0;
           const out = new Float32Array(vals.length);
           for (let j = 0; j < vals.length; j += 3) {
-            const dy = (vals[j + 1] - srcY0) * (Math.abs(baseY) / span);
+            const dy = allowHipYBounce ? ((vals[j + 1] - srcY0) * (Math.abs(baseY) / span)) : 0;
             out[j] = baseX;
             out[j + 1] = baseY + Math.max(-maxSafe, Math.min(maxSafe, dy));
             out[j + 2] = baseZ;
@@ -138,143 +187,104 @@
       }
     }
 
-    if (!newTracks.length) return null;
-    return new THREE.AnimationClip(rawClip.name || 'emote', rawClip.duration, newTracks);
+    // यदि कम से कम 3 रोटेशन हड्डियाँ मैच न हों तो शरीर को टूटने से बचाने के लिए रद्द करें
+    if (matchedRotTracks < 3 || !newTracks.length) return null;
+    return new THREE.AnimationClip(rawClip.name || 'anim', rawClip.duration, newTracks);
   }
 
-  function createHeightOutfitMaterial(bounds, visual, isSkinned) {
-    const THREE = getTHREE();
-    const v = visual || {};
-    const uniforms = {
-      uLwMinY: { value: bounds.minY },
-      uLwMaxY: { value: bounds.maxY },
-      uLwHalfW: { value: Math.max(0.1, bounds.halfW) },
-      uShirtCol: { value: hexToThreeColor(v.shirtColor, '#475569') },
-      uShirtAcc: { value: hexToThreeColor(v.shirtAccent, '#94a3b8') },
-      uPantCol: { value: hexToThreeColor(v.pantColor, '#1f2937') },
-      uPantAcc: { value: hexToThreeColor(v.pantAccent, '#4b5563') },
-      uBeltCol: { value: hexToThreeColor(v.beltColor, '#111827') },
-      uShoeCol: { value: hexToThreeColor(v.shoeColor, '#0f172a') },
-      uSkinCol: { value: hexToThreeColor(DEFAULT_SKIN_HEX, '#d8b499') },
-      uShirtPat: { value: PATTERN_MAP[v.shirtPattern] || 0 },
-      uPantPat: { value: PATTERN_MAP[v.pantPattern] || 0 }
-    };
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.64,
-      metalness: 0.08,
-      skinning: !!isSkinned
-    });
-
-    mat.userData._lwUniforms = uniforms;
-    mat.customProgramCacheKey = function () { return isSkinned ? 'lw-outfit-skin-v1' : 'lw-outfit-stat-v1'; };
-
-    mat.onBeforeCompile = function (shader) {
-      Object.keys(uniforms).forEach(function (k) {
-        shader.uniforms[k] = uniforms[k];
-      });
-
-      shader.vertexShader =
-        'varying vec3 vLwLocalPos;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\n  vLwLocalPos = position;'
-        );
-
-      const fragHeader =
-        'varying vec3 vLwLocalPos;\n' +
-        'uniform float uLwMinY;\n' +
-        'uniform float uLwMaxY;\n' +
-        'uniform float uLwHalfW;\n' +
-        'uniform vec3 uShirtCol;\n' +
-        'uniform vec3 uShirtAcc;\n' +
-        'uniform vec3 uPantCol;\n' +
-        'uniform vec3 uPantAcc;\n' +
-        'uniform vec3 uBeltCol;\n' +
-        'uniform vec3 uShoeCol;\n' +
-        'uniform vec3 uSkinCol;\n' +
-        'uniform float uShirtPat;\n' +
-        'uniform float uPantPat;\n' +
-        'vec3 lwApplyPattern(vec3 baseC, vec3 accC, float pat, vec3 lp, float h) {\n' +
-        '  if (pat < 0.5) return baseC;\n' +
-        '  if (pat < 1.5) {\n' +
-        '    float s = step(0.62, fract(h * 11.0));\n' +
-        '    return mix(baseC, accC, s * 0.65);\n' +
-        '  }\n' +
-        '  if (pat < 2.5) {\n' +
-        '    float c1 = sin(lp.x * 16.0 / uLwHalfW + h * 18.0) * sin(lp.z * 14.0 / uLwHalfW + h * 14.0);\n' +
-        '    return mix(baseC, accC, step(0.18, c1) * 0.58);\n' +
-        '  }\n' +
-        '  if (pat < 3.5) {\n' +
-        '    float w = sin(h * 26.0 + lp.x * 9.0 / uLwHalfW);\n' +
-        '    return mix(baseC, accC, smoothstep(0.25, 0.72, w) * 0.6);\n' +
-        '  }\n' +
-        '  if (pat < 4.5) {\n' +
-        '    float gx = step(0.84, fract((lp.x / uLwHalfW) * 6.0));\n' +
-        '    float gy = step(0.84, fract(h * 16.0));\n' +
-        '    return mix(baseC, accC, max(gx, gy) * 0.42);\n' +
-        '  }\n' +
-        '  float g = smoothstep(0.45, 0.85, h);\n' +
-        '  return mix(baseC, accC, g * 0.72);\n' +
-        '}\n';
-
-      const fragColorBlock =
-        '#include <color_fragment>\n' +
-        '  float lwH = clamp((vLwLocalPos.y - uLwMinY) / max(0.001, uLwMaxY - uLwMinY), 0.0, 1.0);\n' +
-        '  vec3 lwShoe = uShoeCol;\n' +
-        '  vec3 lwPant = lwApplyPattern(uPantCol, uPantAcc, uPantPat, vLwLocalPos, lwH);\n' +
-        '  vec3 lwShirt = lwApplyPattern(uShirtCol, uShirtAcc, uShirtPat, vLwLocalPos, lwH);\n' +
-        '  vec3 lwCol = lwShoe;\n' +
-        '  lwCol = mix(lwCol, lwPant, smoothstep(0.095, 0.115, lwH));\n' +
-        '  lwCol = mix(lwCol, uBeltCol, smoothstep(0.485, 0.495, lwH) * (1.0 - smoothstep(0.53, 0.545, lwH)));\n' +
-        '  lwCol = mix(lwCol, lwShirt, smoothstep(0.535, 0.555, lwH));\n' +
-        '  lwCol = mix(lwCol, uSkinCol, smoothstep(0.805, 0.825, lwH));\n' +
-        '  float armDist = abs(vLwLocalPos.x) / max(0.001, uLwHalfW);\n' +
-        '  if (lwH > 0.53 && lwH < 0.74 && armDist > 0.72) lwCol = mix(lwCol, uSkinCol, 0.78);\n' +
-        '  diffuseColor.rgb = lwCol;\n';
-
-      shader.fragmentShader = fragHeader + shader.fragmentShader.replace('#include <color_fragment>', fragColorBlock);
-    };
-
-    return mat;
-  }
-
-  function updateUniformsFromVisual(materials, visual) {
-    if (!visual) return;
-    materials.forEach(function (m) {
-      const u = m && m.userData && m.userData._lwUniforms;
-      if (!u) return;
-      u.uShirtCol.value.copy(hexToThreeColor(visual.shirtColor, '#475569'));
-      u.uShirtAcc.value.copy(hexToThreeColor(visual.shirtAccent, '#94a3b8'));
-      u.uPantCol.value.copy(hexToThreeColor(visual.pantColor, '#1f2937'));
-      u.uPantAcc.value.copy(hexToThreeColor(visual.pantAccent, '#4b5563'));
-      u.uBeltCol.value.copy(hexToThreeColor(visual.beltColor, '#111827'));
-      u.uShoeCol.value.copy(hexToThreeColor(visual.shoeColor, '#0f172a'));
-      u.uShirtPat.value = PATTERN_MAP[visual.shirtPattern] || 0;
-      u.uPantPat.value = PATTERN_MAP[visual.pantPattern] || 0;
-    });
-  }
-
-  function attachWithNormalizedScale(parentBone, group, localOffsetMeters) {
-    const THREE = getTHREE();
-    if (!parentBone || !group) return;
-    parentBone.updateMatrixWorld(true);
-    const ws = new THREE.Vector3(1, 1, 1);
-    parentBone.getWorldScale(ws);
-    const sx = Math.max(0.0001, Math.abs(ws.x));
-    const sy = Math.max(0.0001, Math.abs(ws.y));
-    const sz = Math.max(0.0001, Math.abs(ws.z));
-
-    group.scale.set(1 / sx, 1 / sy, 1 / sz);
-    if (localOffsetMeters) {
-      group.position.set(
-        localOffsetMeters.x / sx,
-        localOffsetMeters.y / sy,
-        localOffsetMeters.z / sz
-      );
+  function pickBestStandingClip(animations) {
+    if (!Array.isArray(animations) || !animations.length) return null;
+    const idleRe = /idle|stand|breath|wait|calm/i;
+    for (let i = 0; i < animations.length; i++) {
+      if (idleRe.test(animations[i].name || '')) return animations[i];
     }
-    parentBone.add(group);
+    const moveRe = /walk|run|sprint|jump|die|death|fall|shoot|fire/i;
+    for (let i = 0; i < animations.length; i++) {
+      if (!moveRe.test(animations[i].name || '')) return animations[i];
+    }
+    return null;
+  }
+
+  // यदि मॉडल T-Pose में खड़ा हो (हाथ सीधे साइड में फैले हों), तो World-Space वेक्टर से हाथ नीचे रिलैक्स करें
+  function relaxLimbToWorldDir(upperBone, lowerBone, targetDirWorld) {
+    const THREE = getTHREE();
+    if (!THREE || !upperBone || !lowerBone) return false;
+    upperBone.updateMatrixWorld(true);
+    lowerBone.updateMatrixWorld(true);
+
+    const pUpper = new THREE.Vector3();
+    const pLower = new THREE.Vector3();
+    upperBone.getWorldPosition(pUpper);
+    lowerBone.getWorldPosition(pLower);
+
+    const curDir = pLower.sub(pUpper);
+    if (curDir.lengthSq() < 0.0001) return false;
+    curDir.normalize();
+
+    // यदि हाथ पहले से नीचे झुके हैं (T-Pose नहीं है), तो कुछ न बदलें
+    if (Math.abs(curDir.y) >= 0.42 && curDir.y < 0) return false;
+
+    const tgt = targetDirWorld.clone().normalize();
+    const deltaWorld = new THREE.Quaternion().setFromUnitVectors(curDir, tgt);
+    const upperWorldQ = new THREE.Quaternion();
+    upperBone.getWorldQuaternion(upperWorldQ);
+
+    const newWorldQ = deltaWorld.multiply(upperWorldQ);
+    if (upperBone.parent) {
+      const parentWorldQ = new THREE.Quaternion();
+      upperBone.parent.getWorldQuaternion(parentWorldQ);
+      upperBone.quaternion.copy(parentWorldQ.invert().multiply(newWorldQ));
+    } else {
+      upperBone.quaternion.copy(newWorldQ);
+    }
+    upperBone.updateMatrixWorld(true);
+    return true;
+  }
+
+  function applySafeRelaxPose(boneMap) {
+    const THREE = getTHREE();
+    if (!THREE || !boneMap) return false;
+    const lMoved = relaxLimbToWorldDir(boneMap.leftarm, boneMap.leftforearm, new THREE.Vector3(-0.24, -0.96, 0.08));
+    const rMoved = relaxLimbToWorldDir(boneMap.rightarm, boneMap.rightforearm, new THREE.Vector3(0.24, -0.96, 0.08));
+    return !!(lMoved || rMoved);
+  }
+
+  // असली फौजी के मटेरियल सुरक्षित रखें; केवल optional टीम/स्क्वाड टिंट लगाना हो तो क्लोन पर हल्का शेड दें
+  function cloneAndPreserveMaterials(inner, tintHex) {
+    const THREE = getTHREE();
+    const clonedMats = [];
+    const baseColors = [];
+
+    inner.traverse(function (n) {
+      if (!n.isMesh) return;
+      n.frustumCulled = false;
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      const nextMats = mats.map(function (m) {
+        if (!m || typeof m.clone !== 'function') return m;
+        const c = m.clone();
+        if (c.color) baseColors.push({ mat: c, base: c.color.clone() });
+        clonedMats.push(c);
+        return c;
+      });
+      n.material = Array.isArray(n.material) ? nextMats : nextMats[0];
+    });
+
+    function applyTint(hex) {
+      if (!THREE) return;
+      if (!hex) {
+        baseColors.forEach(function (entry) { entry.mat.color.copy(entry.base); });
+        return;
+      }
+      let tint = null;
+      try { tint = new THREE.Color(hex); } catch (e) { return; }
+      baseColors.forEach(function (entry) {
+        // केवल बहुत हल्का 24% कॉम्बैट शेड ताकि असली वर्दी/टेक्सचर साफ़ रहें
+        entry.mat.color.copy(entry.base).lerp(tint, 0.24);
+      });
+    }
+
+    if (tintHex) applyTint(tintHex);
+    return { clonedMats: clonedMats, applyTint: applyTint };
   }
 
   function disposeGroup(group) {
@@ -283,210 +293,63 @@
     group.traverse(function (n) {
       if (!n.isMesh) return;
       if (n.geometry && n.geometry.dispose) { try { n.geometry.dispose(); } catch (e) {} }
-      if (n.material && n.material.dispose) { try { n.material.dispose(); } catch (e) {} }
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      mats.forEach(function (m) {
+        if (m && m.dispose) { try { m.dispose(); } catch (e) {} }
+      });
     });
   }
 
-  function buildHairGroup(hair) {
-    const THREE = getTHREE();
-    if (!hair || !hair.style) return null;
-    const g = new THREE.Group();
-    const col = hexToThreeColor(hair.color, '#27201b');
-    const hi = hexToThreeColor(hair.highlight, '#64748b');
-    const mMain = new THREE.MeshStandardMaterial({ color: col, roughness: 0.72, metalness: 0.08 });
-    const mHi = new THREE.MeshStandardMaterial({ color: hi, roughness: 0.48, metalness: 0.16 });
-
-    if (hair.style === 'hat') {
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.125, 0.10, 14), mMain);
-      crown.position.set(0, 0.165, 0);
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.195, 0.018, 16), mHi);
-      brim.position.set(0, 0.115, 0.01);
-      g.add(crown, brim);
-    } else if (hair.style === 'helmet') {
-      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.138, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), mMain);
-      shell.position.set(0, 0.115, 0);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.03), mHi);
-      rail.position.set(0, 0.165, 0.125);
-      g.add(shell, rail);
-    } else if (hair.style === 'hood') {
-      const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.142, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.68), mMain);
-      wrap.position.set(0, 0.115, -0.01);
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.018, 8, 16), mHi);
-      band.rotation.x = Math.PI / 2;
-      band.position.set(0, 0.155, 0);
-      g.add(wrap, band);
-    } else if (hair.style === 'spike') {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.122, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), mMain);
-      cap.position.set(0, 0.12, -0.005);
-      g.add(cap);
-      for (let i = -1; i <= 1; i++) {
-        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.105, 6), i === 0 ? mHi : mMain);
-        sp.position.set(i * 0.055, 0.225, 0.025);
-        sp.rotation.x = 0.28;
-        sp.rotation.z = -i * 0.22;
-        g.add(sp);
-      }
-    } else if (hair.style === 'wave') {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.126, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), mMain);
-      cap.position.set(0, 0.12, -0.01);
-      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.06, 0.13), mHi);
-      crest.position.set(0.02, 0.195, 0.04);
-      crest.rotation.z = -0.18;
-      g.add(cap, crest);
-    } else {
-      // crop (default)
-      const crop = new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mMain);
-      crop.position.set(0, 0.12, -0.006);
-      g.add(crop);
-    }
-    return g;
-  }
-
-  function buildMaskGroup(mask) {
-    const THREE = getTHREE();
-    if (!mask || !mask.style || mask.style === 'none') return null;
-    const g = new THREE.Group();
-    const col = hexToThreeColor(mask.color, '#1e293b');
-    const acc = hexToThreeColor(mask.accent, '#38bdf8');
-    const mMain = new THREE.MeshStandardMaterial({ color: col, roughness: 0.42, metalness: 0.35 });
-    const mAcc = new THREE.MeshStandardMaterial({
-      color: acc,
-      emissive: mask.glow ? acc : new THREE.Color(0x000000),
-      emissiveIntensity: mask.glow ? 0.55 : 0,
-      roughness: 0.25,
-      metalness: 0.45
-    });
-
-    if (mask.style === 'shades' || mask.style === 'visor' || mask.style === 'goggles') {
-      const barW = mask.style === 'visor' ? 0.175 : 0.165;
-      const barH = mask.style === 'shades' ? 0.046 : 0.056;
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(barW, barH, 0.036), mAcc);
-      lens.position.set(0, 0.105, 0.108);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(barW + 0.018, barH + 0.014, 0.022), mMain);
-      frame.position.set(0, 0.105, 0.098);
-      g.add(frame, lens);
-    } else if (mask.style === 'bandana') {
-      const cloth = new THREE.Mesh(new THREE.CylinderGeometry(0.106, 0.094, 0.095, 12), mMain);
-      cloth.position.set(0, 0.035, 0.022);
-      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.103, 0.01, 6, 14), mAcc);
-      trim.rotation.x = Math.PI / 2;
-      trim.position.set(0, 0.068, 0.022);
-      g.add(cloth, trim);
-    } else {
-      // half respirator
-      const face = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.088, 0.085), mMain);
-      face.position.set(0, 0.04, 0.08);
-      const filtL = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 10), mAcc);
-      filtL.rotation.x = Math.PI / 2;
-      filtL.position.set(-0.048, 0.03, 0.125);
-      const filtR = filtL.clone();
-      filtR.position.x = 0.048;
-      g.add(face, filtL, filtR);
-    }
-    return g;
-  }
-
-  function buildVestGroup(visual) {
-    const THREE = getTHREE();
-    if (!visual || !visual.hasVest) return null;
-    const g = new THREE.Group();
-    const col = hexToThreeColor(visual.shirtAccent, '#334155');
-    const plateCol = hexToThreeColor(visual.shirtColor, '#1e293b').multiplyScalar(0.72);
-    const mPlate = new THREE.MeshStandardMaterial({ color: plateCol, roughness: 0.65, metalness: 0.25 });
-    const mTrim = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.22 });
-
-    const front = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.06), mPlate);
-    front.position.set(0, 0.06, 0.115);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.29, 0.055), mPlate);
-    back.position.set(0, 0.06, -0.105);
-    const pouchL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.04), mTrim);
-    pouchL.position.set(-0.075, -0.02, 0.155);
-    const pouchR = pouchL.clone();
-    pouchR.position.x = 0.075;
-    g.add(front, back, pouchL, pouchR);
-    return g;
-  }
-
-  function buildBeltGroup(visual) {
-    const THREE = getTHREE();
-    const g = new THREE.Group();
-    const mBelt = new THREE.MeshStandardMaterial({ color: hexToThreeColor(visual.beltColor, '#111827'), roughness: 0.55, metalness: 0.25 });
-    const mBuckle = new THREE.MeshStandardMaterial({ color: hexToThreeColor(visual.shirtAccent, '#d97706'), roughness: 0.32, metalness: 0.65 });
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.055, 16), mBelt);
-    band.position.set(0, 0.02, 0);
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.048, 0.03), mBuckle);
-    buckle.position.set(0, 0.02, 0.165);
-    g.add(band, buckle);
-    return g;
-  }
-
-  function buildFallbackActor(loadout) {
+  function buildFallbackActor(tintHex) {
     const THREE = getTHREE();
     const root = new THREE.Group();
-    const visual = (loadout && loadout.visual) || {};
-    const mSkin = new THREE.MeshStandardMaterial({ color: DEFAULT_SKIN_HEX, roughness: 0.65 });
-    const mShirt = new THREE.MeshStandardMaterial({ color: hexToThreeColor(visual.shirtColor, '#475569'), roughness: 0.62 });
-    const mPant = new THREE.MeshStandardMaterial({ color: hexToThreeColor(visual.pantColor, '#1f2937'), roughness: 0.65 });
-    const mShoe = new THREE.MeshStandardMaterial({ color: hexToThreeColor(visual.shoeColor, '#0f172a'), roughness: 0.72 });
+    const col = tintHex ? parseColorInt(tintHex, 0x2a6f97) : 0x2a6f97;
+    const mArmor = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.25 });
+    const mSuit = new THREE.MeshStandardMaterial({ color: col, roughness: 0.68 });
+    const mSkin = new THREE.MeshStandardMaterial({ color: 0xd8b499, roughness: 0.7 });
 
-    const headBone = new THREE.Group(); headBone.position.set(0, 1.56, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), mSkin);
-    headBone.add(head);
-
-    const torsoBone = new THREE.Group(); torsoBone.position.set(0, 1.18, 0);
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.22), mShirt);
-    torsoBone.add(torso);
-
-    const hipBone = new THREE.Group(); hipBone.position.set(0, 0.92, 0);
-    const legGeo = new THREE.BoxGeometry(0.14, 0.78, 0.15);
-    const legL = new THREE.Mesh(legGeo, mPant); legL.position.set(-0.10, -0.45, 0);
-    const legR = new THREE.Mesh(legGeo, mPant); legR.position.set(0.10, -0.45, 0);
-    const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.24), mShoe); shoeL.position.set(-0.10, -0.87, 0.04);
-    const shoeR = shoeL.clone(); shoeR.position.x = 0.10;
-    hipBone.add(legL, legR, shoeL, shoeR);
-
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.56, 0.11), mShirt); armL.position.set(-0.25, 1.14, 0);
-    const armR = armL.clone(); armR.position.x = 0.25;
-
-    root.add(hipBone, torsoBone, headBone, armL, armR);
-
-    let hairG = null, maskG = null, vestG = null, beltG = null;
-    function applyLoadout(nextLoadout) {
-      const nv = (nextLoadout && nextLoadout.visual) || {};
-      mShirt.color.copy(hexToThreeColor(nv.shirtColor, '#475569'));
-      mPant.color.copy(hexToThreeColor(nv.pantColor, '#1f2937'));
-      mShoe.color.copy(hexToThreeColor(nv.shoeColor, '#0f172a'));
-      disposeGroup(hairG); disposeGroup(maskG); disposeGroup(vestG); disposeGroup(beltG);
-      hairG = buildHairGroup(nv.hair); if (hairG) headBone.add(hairG);
-      maskG = buildMaskGroup(nv.mask); if (maskG) headBone.add(maskG);
-      vestG = buildVestGroup(nv); if (vestG) torsoBone.add(vestG);
-      beltG = buildBeltGroup(nv); if (beltG) hipBone.add(beltG);
-    }
-    applyLoadout(loadout);
+    const body = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), mSkin);
+    head.position.set(0, 1.62, 0);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), mSuit);
+    helm.position.set(0, 1.64, 0);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.5, 0.22), mSuit);
+    torso.position.set(0, 1.24, 0);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.34, 0.25), mArmor);
+    vest.position.set(0, 1.25, 0);
+    const legGeo = new THREE.BoxGeometry(0.14, 0.84, 0.15);
+    const legL = new THREE.Mesh(legGeo, mSuit); legL.position.set(-0.1, 0.44, 0);
+    const legR = legL.clone(); legR.position.x = 0.1;
+    const armGeo = new THREE.BoxGeometry(0.11, 0.54, 0.11);
+    const armL = new THREE.Mesh(armGeo, mSuit); armL.position.set(-0.26, 1.18, 0); armL.rotation.z = 0.14;
+    const armR = new THREE.Mesh(armGeo, mSuit); armR.position.set(0.26, 1.18, 0); armR.rotation.z = -0.14;
+    body.add(head, helm, torso, vest, legL, legR, armL, armR);
+    root.add(body);
 
     return {
       root: root,
       isFallback: true,
       update: function (dt, t) {
-        torsoBone.position.y = 1.18 + Math.sin(t * 2.2) * 0.012;
-        headBone.position.y = 1.56 + Math.sin(t * 2.2) * 0.012;
+        body.position.y = Math.sin(t * 2.1) * 0.012;
       },
-      applyLoadout: applyLoadout,
+      applyLoadout: function () {},
+      setTint: function (hex) {
+        if (!hex) return;
+        try { mSuit.color.set(hex); } catch (e) {}
+      },
       playEmote: function () {},
-      dispose: function () {
-        disposeGroup(hairG); disposeGroup(maskG); disposeGroup(vestG); disposeGroup(beltG);
-        disposeGroup(root);
-      }
+      dispose: function () { disposeGroup(root); }
     };
   }
 
-  async function createCharacterActor(loadout) {
+  async function createCharacterActor(loadout, opts) {
     const THREE = getTHREE();
+    const o = opts || {};
     let gltf = null;
     try {
       gltf = await loadCharacterGLTF();
     } catch (e) {
-      return buildFallbackActor(loadout);
+      return buildFallbackActor(o.tintColor || null);
     }
 
     const cloneFn = (THREE.SkeletonUtils && typeof THREE.SkeletonUtils.clone === 'function')
@@ -496,7 +359,7 @@
     const inner = cloneFn(gltf.scene);
     inner.updateMatrixWorld(true);
 
-    // 1. पहले पैरों को y=0 व लंबाई को ~1.85m पर normalize करें (unitScaleFactor + y=26.193 फ़िक्स)
+    // 1. असली फौजी को 1.85m ऊँचाई व पैरों को ज़मीन (y=0) पर normalize करें
     const rawBox = new THREE.Box3().setFromObject(inner);
     const rawSize = rawBox.getSize(new THREE.Vector3());
     const scaleFactor = rawSize.y > 0.0001 ? (TARGET_HEIGHT / rawSize.y) : 1;
@@ -513,89 +376,56 @@
     inner.position.y -= normBox.min.y;
     root.updateMatrixWorld(true);
 
-    // 2. Bind-pose local Y सीमा निकालें ताकि Height Shader बिल्कुल सही कपड़े बनाए
-    let minY = Infinity, maxY = -Infinity, maxAbsX = 0;
-    const meshes = [];
-    inner.traverse(function (n) {
-      if (!n.isMesh || !n.geometry || !n.geometry.attributes || !n.geometry.attributes.position) return;
-      meshes.push(n);
-      const pos = n.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(pos.count / 1200));
-      for (let i = 0; i < pos.count; i += step) {
-        const py = pos.getY(i);
-        const ax = Math.abs(pos.getX(i));
-        if (py < minY) minY = py;
-        if (py > maxY) maxY = py;
-        if (ax > maxAbsX) maxAbsX = ax;
-      }
-    });
-    if (!isFinite(minY) || maxY <= minY) { minY = 0; maxY = 1.85; maxAbsX = 0.5; }
-    const bounds = { minY: minY, maxY: maxY, halfW: maxAbsX || 0.5 };
+    // 2. असली वर्दी/टेक्सचर बचाकर मटेरियल क्लोन करें (प्लास्टिक हाइट-शेडर बंद)
+    const matCtrl = cloneAndPreserveMaterials(inner, o.tintColor || null);
 
-    const outfitMats = [];
-    const curVisual = (loadout && loadout.visual) || {};
-    meshes.forEach(function (mesh) {
-      const m = createHeightOutfitMaterial(bounds, curVisual, !!mesh.isSkinnedMesh);
-      outfitMats.push(m);
-      mesh.material = m;
-      mesh.frustumCulled = false;
-    });
-
-    // 3. Skeleton हड्डियों का नक्शा बनाएँ (Emotes व Accessories के लिए)
+    // 3. Skeleton हड्डियों का सामान्यीकृत नक्शा बनाएँ
     const boneMap = {};
     inner.traverse(function (n) {
-      if (n.isBone || n.type === 'Bone' || /mixamorig/i.test(n.name || '')) {
+      if (n.isBone || n.type === 'Bone' || /mixamorig|bip01|arm|leg|spine|hips|head/i.test(n.name || '')) {
         const k = normBoneName(n.name);
         if (k && !boneMap[k]) boneMap[k] = n;
       }
     });
-    const headBone = boneMap.head || boneMap.neck || null;
-    const spineBone = boneMap.spine2 || boneMap.spine1 || boneMap.spine || null;
-    const hipsBone = boneMap.hips || null;
 
-    // 4. Breathing Idle एनिमेशन मिक्सर
+    // 4. Standing / Breathing Idle एनिमेशन सेटअप
     const mixer = new THREE.AnimationMixer(inner);
     let idleAction = null;
     let curEmoteAction = null;
     let emoteEndTimer = null;
+    let usingProceduralBreath = false;
 
-    if (Array.isArray(gltf.animations) && gltf.animations.length > 0) {
-      idleAction = mixer.clipAction(gltf.animations[0]);
+    const baseIdleClip = pickBestStandingClip(gltf.animations);
+    if (baseIdleClip) {
+      const safeIdle = retargetClipToBones(baseIdleClip, boneMap, false) || baseIdleClip;
+      idleAction = mixer.clipAction(safeIdle);
       idleAction.setLoop(THREE.LoopRepeat, Infinity);
       idleAction.play();
+      mixer.update(0.001);
+    } else {
+      // कोई Idle क्लिप न होने पर T-Pose हाथ नीचे रिलैक्स करें
+      applySafeRelaxPose(boneMap);
+      usingProceduralBreath = true;
     }
-
-    let hairG = null, maskG = null, vestG = null, beltG = null;
-    function applyLoadout(nextLoadout) {
-      const nv = (nextLoadout && nextLoadout.visual) || {};
-      updateUniformsFromVisual(outfitMats, nv);
-
-      disposeGroup(hairG); hairG = null;
-      disposeGroup(maskG); maskG = null;
-      disposeGroup(vestG); vestG = null;
-      disposeGroup(beltG); beltG = null;
-
-      if (headBone) {
-        hairG = buildHairGroup(nv.hair);
-        if (hairG) attachWithNormalizedScale(headBone, hairG, { x: 0, y: 0, z: 0 });
-        maskG = buildMaskGroup(nv.mask);
-        if (maskG) attachWithNormalizedScale(headBone, maskG, { x: 0, y: 0, z: 0 });
-      }
-      if (spineBone) {
-        vestG = buildVestGroup(nv);
-        if (vestG) attachWithNormalizedScale(spineBone, vestG, { x: 0, y: 0, z: 0 });
-      }
-      if (hipsBone) {
-        beltG = buildBeltGroup(nv);
-        if (beltG) attachWithNormalizedScale(hipsBone, beltG, { x: 0, y: 0, z: 0 });
-      }
-    }
-    applyLoadout(loadout);
 
     let disposed = false;
+
+    // 5. बाद में models/anim_idle.glb जोड़ने पर अपने-आप स्मूथ Idle चालू हो जाएगा
+    loadRawAnimClip(OPTIONAL_IDLE_ANIM_PATH).then(function (rawIdle) {
+      if (disposed || !rawIdle || curEmoteAction) return;
+      const retargeted = retargetClipToBones(rawIdle, boneMap, false);
+      if (!retargeted) return;
+      const nextIdle = mixer.clipAction(retargeted);
+      nextIdle.setLoop(THREE.LoopRepeat, Infinity);
+      nextIdle.reset().fadeIn(0.2).play();
+      if (idleAction && idleAction !== nextIdle) idleAction.fadeOut(0.2);
+      idleAction = nextIdle;
+      usingProceduralBreath = false;
+    }).catch(function () {});
+
     function playEmote(emoteIdOrPath) {
       if (disposed) return;
-      loadRawEmoteClip(emoteIdOrPath).then(function (rawClip) {
+      loadRawAnimClip(emoteIdOrPath).then(function (rawClip) {
         if (disposed || !rawClip) return;
         const retargeted = retargetClipToBones(rawClip, boneMap, true);
         if (!retargeted) return;
@@ -620,40 +450,62 @@
           if (curEmoteAction === nextAction) {
             nextAction.fadeOut(0.24);
             curEmoteAction = null;
-            if (idleAction) idleAction.reset().fadeIn(0.24).play();
+            if (idleAction) {
+              idleAction.reset().fadeIn(0.24).play();
+            } else {
+              applySafeRelaxPose(boneMap);
+            }
           }
         }, durMs);
       });
     }
 
+    const baseInnerY = inner.position.y;
+    const baseSpine = boneMap.spine1 || boneMap.spine || null;
+    const baseSpineRotX = baseSpine ? baseSpine.rotation.x : 0;
+
     return {
       root: root,
       isFallback: false,
-      update: function (dt) {
-        if (!disposed) mixer.update(dt);
+      modelPath: loadedCharPath,
+      update: function (dt, t) {
+        if (disposed) return;
+        if (idleAction || curEmoteAction) {
+          mixer.update(dt);
+        }
+        // यदि सिर्फ़ स्टैटिक रिलैक्स पोज़ हो तो हल्की जीवंत साँस की गति दें
+        if (usingProceduralBreath && !curEmoteAction) {
+          const b = Math.sin((t || 0) * 2.0);
+          inner.position.y = baseInnerY + b * 0.008;
+          if (baseSpine) baseSpine.rotation.x = baseSpineRotX + b * 0.014;
+        }
       },
-      applyLoadout: applyLoadout,
+      // Vault/Profile में कॉल टूटने से बचाने के लिए सुरक्षित no-op (कपड़े अभी बंद हैं)
+      applyLoadout: function (nextLoadout) {
+        if (nextLoadout && nextLoadout.tintColor) matCtrl.applyTint(nextLoadout.tintColor);
+      },
+      setTint: function (hex) {
+        matCtrl.applyTint(hex || null);
+      },
       playEmote: playEmote,
       dispose: function () {
         disposed = true;
         clearTimeout(emoteEndTimer);
         try { mixer.stopAllAction(); } catch (e) {}
-        disposeGroup(hairG);
-        disposeGroup(maskG);
-        disposeGroup(vestG);
-        disposeGroup(beltG);
-        outfitMats.forEach(function (m) { try { m.dispose(); } catch (e) {} });
+        matCtrl.clonedMats.forEach(function (m) {
+          if (m && m.dispose) { try { m.dispose(); } catch (e) {} }
+        });
       }
     };
   }
 
   function setupSceneLighting(scene) {
     const THREE = getTHREE();
-    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95));
-    const key = new THREE.DirectionalLight(0xffffff, 1.15);
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.05));
+    const key = new THREE.DirectionalLight(0xffffff, 1.25);
     key.position.set(2.5, 4.2, 3.8);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.72);
     rim.position.set(-2.8, 3.2, -3.5);
     scene.add(rim);
   }
@@ -668,7 +520,7 @@
     disc.position.y = -0.02;
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(radius * 0.96, 0.015, 8, 36),
-      new THREE.MeshBasicMaterial({ color: colorHex || 0x38bdf8, transparent: true, opacity: 0.8 })
+      new THREE.MeshBasicMaterial({ color: colorHex || 0x38bdf8, transparent: true, opacity: 0.85 })
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.004;
@@ -676,7 +528,7 @@
     return g;
   }
 
-  // Vault और Profile टैब के लिए एकल घूमने वाला 3D पुतला
+  // Vault और Profile टैब के लिए घूमने वाला असली फौजी प्रीव्यू
   function mountPreview(containerEl, opts) {
     const o = opts || {};
     if (!containerEl) return null;
@@ -754,7 +606,7 @@
         resizeObs.observe(containerEl);
       }
 
-      actor = await createCharacterActor(pendingLoadout);
+      actor = await createCharacterActor(pendingLoadout, { tintColor: o.tintColor || null });
       if (!alive) {
         if (actor) actor.dispose();
         return;
@@ -782,6 +634,9 @@
         pendingLoadout = nextLoadout;
         if (actor) actor.applyLoadout(nextLoadout);
       },
+      setTint: function (hex) {
+        if (actor && actor.setTint) actor.setTint(hex);
+      },
       playEmote: function (emoteId) {
         if (actor) actor.playEmote(emoteId);
         else pendingEmote = emoteId;
@@ -806,7 +661,7 @@
     return ctrl;
   }
 
-  // होम लॉबी में 1–4 खिलाड़ी साइड-बाई-साइड (एक ही WebGL कॉन्टैक्स्ट, लाइव ड्रेस व इमोट सिंक!)
+  // होम लॉबी में 1–4 असली फौजी साइड-बाई-साइड (एक ही WebGL कॉन्टैक्स्ट + हल्का कॉम्बैट शेड + लाइव इमोट)
   function mountSquad(containerEl, opts) {
     const o = opts || {};
     if (!containerEl) return null;
@@ -820,7 +675,7 @@
     let camera = null;
     let animId = null;
     let resizeObs = null;
-    const slots = {}; // id -> { group, actor, badgeEl }
+    const slots = {};
     let members = Array.isArray(o.members) ? o.members.slice(0, 4) : [];
     const labelLayer = document.createElement('div');
     labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;';
@@ -877,7 +732,6 @@
       const wanted = {};
       members.forEach(function (m) { wanted[String(m.id)] = m; });
 
-      // बाहर गए खिलाड़ियों को साफ़ करें
       Object.keys(slots).forEach(function (id) {
         if (!wanted[id]) {
           const old = slots[id];
@@ -895,23 +749,26 @@
         const m = members[i];
         const id = String(m.id);
         const pos = posList[i] || { x: 0, z: 0 };
+        const ringHex = parseColorInt(m.color, 0x38bdf8);
+        // एक से ज़्यादा खिलाड़ी होने पर ही हल्का शेड दें ताकि सब अलग दिखें
+        const tintColor = members.length > 1 ? (m.tintColor || m.color || null) : (m.tintColor || null);
 
         if (!slots[id]) {
           const THREE = getTHREE();
           const grp = new THREE.Group();
           grp.position.set(pos.x, 0, pos.z);
-          grp.add(createPedestal(0.46, m.color ? parseInt(String(m.color).replace('#', ''), 16) : 0x38bdf8));
+          grp.add(createPedestal(0.46, ringHex));
           scene.add(grp);
 
           const badge = document.createElement('div');
           badge.className = 'lw-squad-3d-name';
-          badge.style.cssText = 'position:absolute;transform:translateX(-50%);padding:2px 8px;border-radius:999px;background:rgba(4,13,31,0.76);border:1px solid ' + (m.color || '#38bdf8') + ';color:#f8fafc;font:800 10px/1.3 sans-serif;white-space:nowrap;text-shadow:0 1px 2px #000;';
+          badge.style.cssText = 'position:absolute;transform:translateX(-50%);padding:2px 8px;border-radius:999px;background:rgba(4,13,31,0.78);border:1px solid ' + (m.color || '#38bdf8') + ';color:#f8fafc;font:800 10px/1.3 sans-serif;white-space:nowrap;text-shadow:0 1px 2px #000;';
           badge.textContent = (m.isHost ? '👑 ' : '') + (m.name || 'PLAYER');
           labelLayer.appendChild(badge);
 
           slots[id] = { group: grp, actor: null, badgeEl: badge };
 
-          const created = await createCharacterActor(m.loadout);
+          const created = await createCharacterActor(m.loadout, { tintColor: tintColor });
           if (!alive || !slots[id]) {
             if (created) created.dispose();
             return;
@@ -921,7 +778,7 @@
         } else {
           slots[id].group.position.set(pos.x, 0, pos.z);
           slots[id].badgeEl.textContent = (m.isHost ? '👑 ' : '') + (m.name || 'PLAYER');
-          if (slots[id].actor && m.loadout) slots[id].actor.applyLoadout(m.loadout);
+          if (slots[id].actor && slots[id].actor.setTint) slots[id].actor.setTint(tintColor);
         }
       }
     }
@@ -1011,7 +868,9 @@
   window.LW = window.LW || {};
   window.LW.char3d = {
     preload: preload,
-    loadEmoteClip: loadRawEmoteClip,
+    loadEmoteClip: loadRawAnimClip,
+    loadAnimClip: loadRawAnimClip,
+    getPrimaryModelPath: function () { return loadedCharPath; },
     mountPreview: mountPreview,
     mountSquad: mountSquad
   };

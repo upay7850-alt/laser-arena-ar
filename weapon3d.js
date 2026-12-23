@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.7 (models/ Paths, KODIAK Removed, 3D Bounding Sphere Fit + near=0.02, Finish Thumbnails & Safe Dispose) */
+/* weapon3d.js - Laser Arena AR v3.8 (models/ Paths, Smart Resize Cache, Auto-Refit Bounding Fit for Light Pass/Store, Zero Clipping & Safe Dispose) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -175,7 +175,6 @@
     return raw;
   }
 
-  // पूरे async parse के दौरान TextureLoader सुरक्षित रखें
   function parseWithTextureLoader(buf, basePath, url) {
     return new Promise(function (resolve, reject) {
       const loader = getGLTFLoader();
@@ -201,7 +200,6 @@
     });
   }
 
-  // टूटे टेक्सचर/OOM वाले GLB से सिर्फ़ इमेज हटाकर मेश, बोन और एनिमेशन बचाए रखें
   function stripBrokenGLBImages(buf) {
     try {
       if (typeof TextDecoder === 'undefined' || typeof TextEncoder === 'undefined') return null;
@@ -359,7 +357,6 @@
     }
   }
 
-  // सभी 8 गनों का एकीकृत models/ पथ (KODIAK पूरी तरह हटी)
   function getWeaponGLBPath(weaponId) {
     const id = String(weaponId || 'spark9').toLowerCase();
     const mapped = (window.LW && window.LW.weapons && window.LW.weapons.MODEL_PATHS && window.LW.weapons.MODEL_PATHS[id]) || null;
@@ -683,7 +680,13 @@
     normWrap.scale.setScalar(scale);
     normWrap.updateMatrixWorld(true);
 
-    const normBox = new THREE.Box3().setFromObject(normWrap);
+    // v3.8: स्केल के बाद एक बार फिर (0,0,0) पर री-सेंटर करें ताकि किसी मॉडल का ऑफ़सेट न बचे
+    let normBox = new THREE.Box3().setFromObject(normWrap);
+    const normCenter = normBox.getCenter(new THREE.Vector3());
+    normWrap.position.sub(normCenter);
+    normWrap.updateMatrixWorld(true);
+    normBox = new THREE.Box3().setFromObject(normWrap);
+
     const normSize = normBox.getSize(new THREE.Vector3());
     let tipSumX = 0, tipSumY = 0, tipCnt = 0;
     const tipZThresh = normBox.max.z - normSize.z * 0.1;
@@ -795,27 +798,32 @@
     };
   }
 
-  // 3D Bounding Sphere + camera.near = 0.02 — घूमते समय मॉडल किसी भी कोण से नहीं कटेगा
+  // v3.8: Box3 X/Y/Z + hFov/vFov डबल-फिट — कोई भी गन (SOLARIS/KRONOS/PISTOL) कभी क्लिप या ओवर-ज़ूम नहीं होगी
   function fitCameraToObject(camera, obj, padding) {
     const THREE = window.THREE;
+    if (!camera || !obj || !THREE) return;
     obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
     if (box.isEmpty()) return;
 
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const center = sphere.center;
-    const radius = Math.max(0.15, sphere.radius);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const pad = padding || 1.16;
 
+    const aspect = Math.max(0.35, camera.aspect || 1.5);
     const vFov = THREE.MathUtils.degToRad(camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.25, camera.aspect || 1));
-    const minHalfFov = Math.min(vFov, hFov) * 0.5;
-    const dist = (radius / Math.sin(minHalfFov)) * (padding || 1.04);
+    const halfTanV = Math.max(0.05, Math.tan(vFov * 0.5));
+    const halfTanH = Math.max(0.05, halfTanV * aspect);
+
+    const distV = (Math.max(0.1, size.y) * 0.5) / halfTanV;
+    const distH = (Math.max(0.1, size.x) * 0.5) / halfTanH;
+    const dist = Math.max(distV, distH) * pad + Math.max(0.1, size.z) * 0.54;
 
     camera.near = 0.02;
-    camera.far = Math.max(60, dist + radius * 4);
+    camera.far = Math.max(60, dist + Math.max(size.x, size.y, size.z) * 4);
     camera.updateProjectionMatrix();
 
-    camera.position.set(center.x, center.y, center.z + Math.max(radius + 0.25, dist));
+    camera.position.set(center.x, center.y, center.z + Math.max(0.6, dist));
     camera.lookAt(center);
   }
 
@@ -840,6 +848,9 @@
     let activeRig = null;
     let animId = null;
     let resizeObs = null;
+    let lastW = 0;
+    let lastH = 0;
+    let needsRefit = false;
     const activeBeams = [];
 
     let curWeaponId = o.weaponId || 'spark9';
@@ -850,13 +861,27 @@
 
     function updateSize() {
       if (!renderer || !camera || !containerEl) return false;
-      const w = containerEl.clientWidth;
-      const h = containerEl.clientHeight;
-      if (w <= 2 || h <= 2) return false;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      const w = Math.round(containerEl.clientWidth || 0);
+      const h = Math.round(containerEl.clientHeight || 0);
+      if (w <= 4 || h <= 4) return false;
+      if (w !== lastW || h !== lastH) {
+        lastW = w;
+        lastH = h;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        needsRefit = true;
+      }
       return true;
+    }
+
+    function refitNow() {
+      if (!isAlive || !camera || !pivot || !activeRig) return;
+      updateSize();
+      if (lastW > 4 && lastH > 4) {
+        fitCameraToObject(camera, pivot, o.fillPadding || 1.16);
+        needsRefit = false;
+      }
     }
 
     async function loadCurrentWeapon() {
@@ -918,7 +943,9 @@
 
         if (typeof ResizeObserver !== 'undefined') {
           resizeObs = new ResizeObserver(function () {
-            if (updateSize() && activeRig) fitCameraToObject(camera, pivot, o.fillPadding || 1.04);
+            lastW = 0; lastH = 0;
+            updateSize();
+            if (activeRig) refitNow();
           });
           resizeObs.observe(containerEl);
         }
@@ -948,7 +975,10 @@
             }
           }
 
-          if (updateSize()) renderer.render(scene, camera);
+          if (updateSize()) {
+            if (needsRefit && activeRig) refitNow();
+            renderer.render(scene, camera);
+          }
           animId = requestAnimationFrame(loop);
         }
         animId = requestAnimationFrame(loop);
@@ -971,16 +1001,20 @@
           activeRig.dispose();
           activeRig = null;
         }
+        pivot.position.set(0, 0, 0);
         activeRig = rig;
         pivot.add(activeRig.group);
+        needsRefit = true;
 
         requestAnimationFrame(function () {
-          if (!isAlive || !activeRig) return;
-          updateSize();
-          fitCameraToObject(camera, pivot, o.fillPadding || 1.04);
+          if (!isAlive || myTicket !== loadTicket || !activeRig) return;
+          refitNow();
           if (loaderEl) loaderEl.style.display = 'none';
           if (typeof o.onReady === 'function') o.onReady();
         });
+        // CSS मोडल एनिमेशन सेटल होने के बाद डबल-चेक रीफिट
+        setTimeout(function () { if (isAlive && myTicket === loadTicket && activeRig) refitNow(); }, 70);
+        setTimeout(function () { if (isAlive && myTicket === loadTicket && activeRig) refitNow(); }, 230);
       } catch (err) {
         const reason = escText(err && err.message ? String(err.message).slice(0, 120) : 'Check GLB file');
         if (loaderEl) {
@@ -1002,8 +1036,11 @@
         if (next.finish !== undefined) curFinish = next.finish;
         if (next.parts !== undefined) curParts = next.parts;
         if (next.charm !== undefined) curCharm = next.charm;
+        needsRefit = true;
         loadCurrentWeapon();
       },
+      updateSize: updateSize,
+      refit: refitNow,
       fireTracer: function (colorHexStr) {
         if (!isAlive || !scene || !activeRig || !window.THREE) return;
         const THREE = window.THREE;
@@ -1105,7 +1142,7 @@
         piv.add(rig.group);
         scene.add(piv);
 
-        fitCameraToObject(camera, piv, 1.04);
+        fitCameraToObject(camera, piv, 1.12);
         thumbRenderer.render(scene, camera);
         const dataUrl = thumbRenderer.domElement.toDataURL('image/png');
         thumbCache[task.cacheKey] = dataUrl;

@@ -1,4 +1,4 @@
-/* arena3d_core.js - Laser Arena AR Clash 3D v3.7 (Open-Air World, Railing Perimeter, Sky Dome, Distant Mountains/City, soldier_alpha/bravo GLB, Pitch Sign Fix & Emote Hook) */
+/* arena3d_core.js - Laser Arena AR Clash 3D v3.8 (Root-Motion X/Z Lock, Uniform soldier_alpha Rig + Team Tints, anim_idle/run/sprint Auto-Detect, Clamped Aim Pitch & No T-Pose) */
 (function () {
   const ARENA_W = 44; // -22 .. +22
   const ARENA_D = 34; // -17 .. +17
@@ -7,18 +7,51 @@
 
   const CHAT_SLOT_COLORS = ['#38bdf8', '#4ade80', '#fb7185', '#facc15'];
 
+  // सभी खिलाड़ी/बॉट एक ही रिग (soldier_alpha.glb) + अलग कॉम्बैट कलर टिंट से साफ़ पहचान
   const DRESS_PALETTES = {
     ALPHA: [
       { id: 'ALPHA_ORIG', tint: null, mix: 0, ring: 0x38bdf8, css: '#38bdf8' },
-      { id: 'ALPHA_OLIVE', tint: 0x84cc16, mix: 0.42, ring: 0x22c55e, css: '#4ade80' },
-      { id: 'ALPHA_COBALT', tint: 0x60a5fa, mix: 0.44, ring: 0x3b82f6, css: '#93c5fd' }
+      { id: 'ALPHA_OLIVE', tint: 0x22c55e, mix: 0.36, ring: 0x22c55e, css: '#4ade80' },
+      { id: 'ALPHA_COBALT', tint: 0x3b82f6, mix: 0.40, ring: 0x3b82f6, css: '#93c5fd' }
     ],
     BRAVO: [
+      { id: 'BRAVO_CRIMSON', tint: 0xf43f5e, mix: 0.46, ring: 0xf43f5e, css: '#fb7185' },
       { id: 'BRAVO_DESERT', tint: 0xd6b47c, mix: 0.46, ring: 0xf59e0b, css: '#fcd34d' },
-      { id: 'BRAVO_CRIMSON', tint: 0xf43f5e, mix: 0.44, ring: 0xf43f5e, css: '#fb7185' },
-      { id: 'BRAVO_AMBER', tint: 0xfbbf24, mix: 0.46, ring: 0xeab308, css: '#fde047' }
+      { id: 'BRAVO_AMBER', tint: 0xf97316, mix: 0.44, ring: 0xeab308, css: '#fde047' }
     ]
   };
+
+  // वैकल्पिक Mixamo Without-Skin एनिमेशन फाइलें (बाद में models/ में डालते ही ऑटो-डिटेक्ट होंगी)
+  const OPTIONAL_ANIM_PATHS = {
+    idle: 'models/anim_idle.glb',
+    walk: 'models/anim_run.glb',
+    sprint: 'models/anim_sprint.glb'
+  };
+  const optionalClipCache = {};
+  const optionalClipPromises = {};
+
+  const BONE_ALIAS_RULES = [
+    ['hips', /^(mixamorig)?(hips|pelvis|root|hip|bip01pelvis|bip01)$/i],
+    ['spine', /^(mixamorig)?(spine|spine01|torso|bip01spine)$/i],
+    ['spine1', /^(mixamorig)?(spine1|spine02|abdomen|bip01spine1)$/i],
+    ['spine2', /^(mixamorig)?(spine2|spine03|chest|upperchest|bip01spine2)$/i],
+    ['neck', /^(mixamorig)?(neck|neck01|bip01neck)$/i],
+    ['head', /^(mixamorig)?(head|headtop|bip01head)$/i],
+    ['leftshoulder', /^(mixamorig)?(leftshoulder|lshoulder|lclavicle|claviclel|bip01lclavicle)$/i],
+    ['leftarm', /^(mixamorig)?(leftarm|leftupperarm|lupperarm|upperarml|arml|bip01lupperarm)$/i],
+    ['leftforearm', /^(mixamorig)?(leftforearm|leftlowerarm|llowerarm|forearml|lowerarml|bip01lforearm)$/i],
+    ['lefthand', /^(mixamorig)?(lefthand|lhand|handl|bip01lhand)$/i],
+    ['rightshoulder', /^(mixamorig)?(rightshoulder|rshoulder|rclavicle|clavicler|bip01rclavicle)$/i],
+    ['rightarm', /^(mixamorig)?(rightarm|rightupperarm|rupperarm|upperarmr|armr|bip01rupperarm)$/i],
+    ['rightforearm', /^(mixamorig)?(rightforearm|rightlowerarm|rlowerarm|forearmr|lowerarmr|bip01rforearm)$/i],
+    ['righthand', /^(mixamorig)?(righthand|rhand|handr|bip01rhand)$/i],
+    ['leftupleg', /^(mixamorig)?(leftupleg|leftthigh|lthigh|thighl|uplegl|bip01lthigh)$/i],
+    ['leftleg', /^(mixamorig)?(leftleg|leftcalf|leftshin|lcalf|calfl|legl|bip01lcalf)$/i],
+    ['leftfoot', /^(mixamorig)?(leftfoot|lfoot|footl|bip01lfoot)$/i],
+    ['rightupleg', /^(mixamorig)?(rightupleg|rightthigh|rthigh|thighr|uplegr|bip01rthigh)$/i],
+    ['rightleg', /^(mixamorig)?(rightleg|rightcalf|rightshin|rcalf|calfr|legr|bip01rcalf)$/i],
+    ['rightfoot', /^(mixamorig)?(rightfoot|rfoot|footr|bip01rfoot)$/i]
+  ];
 
   // टैक्टिकल कवर: शिपिंग कंटेनर व सप्लाई क्रेट
   const OBSTACLES = [
@@ -51,7 +84,127 @@
   }
 
   function normBoneKey(raw) {
-    return String(raw || '').replace(/^.*\|/, '').replace(/^mixamorig[:_]?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const cleaned = String(raw || '')
+      .replace(/^.*\|/, '')
+      .replace(/^.*:/, '')
+      .replace(/^mixamorig[:_]?/i, '')
+      .replace(/[^a-z0-9]/gi, '')
+      .toLowerCase();
+    for (let i = 0; i < BONE_ALIAS_RULES.length; i++) {
+      if (BONE_ALIAS_RULES[i][1].test(cleaned)) return BONE_ALIAS_RULES[i][0];
+    }
+    return cleaned;
+  }
+
+  // किसी भी क्लिप से Hips/Pelvis/Root का X/Z (root motion) हटाकर इन-प्लेस लॉक करें — गोला कभी पीछे नहीं छूटेगा!
+  function stripRootMotionFromClip(clip, allowYBounce) {
+    const THREE = window.THREE;
+    if (!clip || !THREE || !Array.isArray(clip.tracks)) return clip;
+    const tracks = [];
+    for (let i = 0; i < clip.tracks.length; i++) {
+      const tr = clip.tracks[i];
+      const dot = tr.name.lastIndexOf('.');
+      const boneName = dot > 0 ? tr.name.substring(0, dot) : tr.name;
+      const prop = dot > 0 ? tr.name.substring(dot + 1) : '';
+      const bk = normBoneKey(boneName);
+
+      if (prop === 'position' && (bk === 'hips' || /hips|pelvis|root|bip01$/i.test(boneName))) {
+        const vals = tr.values;
+        if (vals && vals.length >= 3) {
+          const baseX = vals[0];
+          const baseY = vals[1];
+          const baseZ = vals[2];
+          const out = new Float32Array(vals.length);
+          const maxDy = allowYBounce ? 0.08 : 0;
+          for (let j = 0; j < vals.length; j += 3) {
+            out[j] = baseX;
+            out[j + 1] = allowYBounce ? (baseY + Math.max(-maxDy, Math.min(maxDy, vals[j + 1] - baseY))) : baseY;
+            out[j + 2] = baseZ;
+          }
+          tracks.push(new THREE.VectorKeyframeTrack(tr.name, tr.times.slice(), out));
+        }
+      } else {
+        tracks.push(tr.clone());
+      }
+    }
+    return new THREE.AnimationClip(clip.name || 'locked_clip', clip.duration, tracks);
+  }
+
+  function loadOptionalAnimClip(kind) {
+    const path = OPTIONAL_ANIM_PATHS[kind];
+    if (!path) return Promise.resolve(null);
+    if (optionalClipCache[kind] !== undefined) return Promise.resolve(optionalClipCache[kind]);
+    if (optionalClipPromises[kind]) return optionalClipPromises[kind];
+
+    if (!window.LW || !window.LW.w3d || typeof window.LW.w3d.loadGLB !== 'function') {
+      return Promise.resolve(null);
+    }
+
+    optionalClipPromises[kind] = window.LW.w3d.loadGLB(path).then(function (gltf) {
+      const clip = (gltf && Array.isArray(gltf.animations) && gltf.animations.length > 0) ? gltf.animations[0] : null;
+      optionalClipCache[kind] = clip || null;
+      delete optionalClipPromises[kind];
+      return clip || null;
+    }).catch(function () {
+      optionalClipCache[kind] = null;
+      delete optionalClipPromises[kind];
+      return null;
+    });
+
+    return optionalClipPromises[kind];
+  }
+
+  function preloadAnims() {
+    loadOptionalAnimClip('idle');
+    loadOptionalAnimClip('walk');
+    loadOptionalAnimClip('sprint');
+  }
+
+  function retargetClipToRig(rawClip, boneMap, lockAllPos) {
+    const THREE = window.THREE;
+    if (!rawClip || !THREE || !boneMap) return null;
+    const tracks = [];
+    let matchedRot = 0;
+
+    for (let i = 0; i < rawClip.tracks.length; i++) {
+      const tr = rawClip.tracks[i];
+      const dot = tr.name.lastIndexOf('.');
+      if (dot <= 0) continue;
+      const srcBone = tr.name.substring(0, dot);
+      const prop = tr.name.substring(dot + 1);
+      const bk = normBoneKey(srcBone);
+      const target = boneMap[bk];
+      if (!target) continue;
+
+      if (prop === 'quaternion') {
+        const cl = tr.clone();
+        cl.name = target.name + '.quaternion';
+        tracks.push(cl);
+        matchedRot++;
+      } else if (prop === 'position' && bk === 'hips' && !lockAllPos) {
+        // X/Z हमेशा लॉक (In Place) ताकि पैर नीले गोले से बाहर कभी न जाएँ
+        const vals = tr.values;
+        if (vals && vals.length >= 3) {
+          const baseX = target.position.x;
+          const baseY = target.position.y;
+          const baseZ = target.position.z;
+          const srcY0 = vals[1];
+          const span = Math.max(0.01, Math.abs(srcY0));
+          const maxDy = Math.max(0.03, Math.abs(baseY) * 0.08);
+          const out = new Float32Array(vals.length);
+          for (let j = 0; j < vals.length; j += 3) {
+            const dy = (vals[j + 1] - srcY0) * (Math.abs(baseY) / span);
+            out[j] = baseX;
+            out[j + 1] = baseY + Math.max(-maxDy, Math.min(maxDy, dy));
+            out[j + 2] = baseZ;
+          }
+          tracks.push(new THREE.VectorKeyframeTrack(target.name + '.position', tr.times.slice(), out));
+        }
+      }
+    }
+
+    if (matchedRot < 3 || !tracks.length) return null;
+    return new THREE.AnimationClip(rawClip.name || 'retargeted', rawClip.duration, tracks);
   }
 
   function createConcreteFloorTexture(texList) {
@@ -61,7 +214,6 @@
     ctx.fillStyle = '#6c7785';
     ctx.fillRect(0, 0, 512, 512);
 
-    // रिच कंक्रीट ग्रिट, शेडिंग और हल्का वेदरिंग
     for (let i = 0; i < 3200; i++) {
       const x = (i * 97 + (i % 7) * 19) % 512;
       const y = (i * 151 + (i % 5) * 23) % 512;
@@ -70,7 +222,6 @@
       ctx.fillRect(x, y, s, s);
     }
 
-    // एक्सपेंशन जॉइंट्स व हल्की दरारें
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
     ctx.lineWidth = 3;
     for (let i = 0; i <= 512; i += 128) {
@@ -79,9 +230,7 @@
     }
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1.5;
-    for (let i = 0; i < 512; i += 128) {
-      ctx.strokeRect(i + 4, 4, 120, 120);
-    }
+    for (let i = 0; i < 512; i += 128) ctx.strokeRect(i + 4, 4, 120, 120);
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(64, 148); ctx.lineTo(92, 166); ctx.lineTo(106, 188); ctx.stroke();
@@ -110,7 +259,6 @@
       ctx.fillRect(x + 9, 14, 4, 228);
     }
 
-    // ऊपर-नीचे वेदरिंग ग्राइम
     const grime = ctx.createLinearGradient(0, 0, 0, 256);
     grime.addColorStop(0, 'rgba(0,0,0,0.22)');
     grime.addColorStop(0.18, 'rgba(0,0,0,0)');
@@ -125,7 +273,6 @@
     ctx.fillRect(0, 0, 14, 256);
     ctx.fillRect(242, 0, 14, 256);
 
-    // कॉर्नर एक्सेंट व स्टेंसिल कोड
     ctx.fillStyle = accentHex;
     ctx.fillRect(18, 22, 68, 9);
     ctx.fillRect(18, 224, 220, 6);
@@ -472,18 +619,18 @@
     bone.updateWorldMatrix(true, true);
   }
 
-  // SIGN FIX: aimPitch < 0 (फर्श की ओर देखना) -> +X अक्ष पर ऋणात्मक कोण (-Z से -Y नीचे झुके!)
+  // v3.8: सुरक्षित क्लैम्प्ड (+X right-hand rule: +pitch = ऊपर -Z->+Y, -pitch = नीचे -Z->-Y)
   function applyAimPitchToUpperBody(rig, soldierRoot, bodyGrp, aimPitch) {
     if (!rig || !rig.spine || !rig.spine.parent) return;
     ensureMathScratch();
-    const clamped = Math.max(-0.78, Math.min(0.78, aimPitch || 0));
+    const clamped = Math.max(-0.56, Math.min(0.56, aimPitch || 0));
     if (Math.abs(clamped) < 0.012) return;
 
     try {
       soldierRoot.updateMatrixWorld(true);
       bodyGrp.getWorldQuaternion(_tmpQ1);
       _tmpV1.set(1, 0, 0).applyQuaternion(_tmpQ1).normalize();
-      _tmpQ2.setFromAxisAngle(_tmpV1, clamped * 0.78);
+      _tmpQ2.setFromAxisAngle(_tmpV1, clamped * 0.55);
 
       rig.spine.getWorldQuaternion(_tmpQ3);
       _tmpQ3.premultiply(_tmpQ2);
@@ -492,9 +639,8 @@
       rig.spine.quaternion.copy(_tmpQ1).multiply(_tmpQ3);
       rig.spine.updateWorldMatrix(true, true);
 
-      // सिर को भी उसी दिशा में हल्का झुकाएँ ताकि नीचे फर्श पर देखना स्वाभाविक लगे
       if (rig.head && rig.head.parent) {
-        _tmpQ2.setFromAxisAngle(_tmpV1, clamped * 0.34);
+        _tmpQ2.setFromAxisAngle(_tmpV1, clamped * 0.35);
         rig.head.getWorldQuaternion(_tmpQ3);
         _tmpQ3.premultiply(_tmpQ2);
         rig.head.parent.getWorldQuaternion(_tmpQ1).invert();
@@ -528,13 +674,14 @@
       _tmpQ1.setFromUnitVectors(_tmpV3, _tmpV4);
       rig.lForeArm.getWorldQuaternion(_tmpQ2);
       const targetQ = _tmpQ2.clone().premultiply(_tmpQ1);
-      _tmpQ2.slerp(targetQ, 0.72);
+      _tmpQ2.slerp(targetQ, 0.56);
       rig.lForeArm.parent.getWorldQuaternion(_tmpQ3).invert();
       rig.lForeArm.quaternion.copy(_tmpQ3).multiply(_tmpQ2);
       rig.lForeArm.updateWorldMatrix(true, true);
     } catch (e) {}
   }
 
+  // सामान्य कॉम्बैट गन पकड़ने का पोज़ — कभी चौड़े हाथ (T-Pose) नहीं दिखेंगे!
   function applyWorldSpaceCombatPose(rig, soldierRoot, bodyGrp, walkPhase, moving, crouching, recoilKick, breathTime, isPistol, aimPitch) {
     if (!rig) return;
     ensureMathScratch();
@@ -546,26 +693,26 @@
     bodyGrp.getWorldQuaternion(_tmpQ1);
     const rootQ = _tmpQ1.clone();
 
-    const breath = Math.sin(breathTime * 0.003) * 0.025;
+    const breath = Math.sin(breathTime * 0.003) * 0.022;
     const stride = moving ? Math.sin(walkPhase) : 0;
     const recoil = recoilKick || 0;
 
     if (rig.rUpperArm && rig.rForeArm) {
-      aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, 0.20, -0.56 + breath + recoil * 0.35, -0.80);
+      aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, 0.22, -0.58 + breath + recoil * 0.35, -0.78);
     }
     if (rig.rForeArm && rig.rHand) {
-      aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, isPistol ? -0.18 : -0.22, 0.14 + recoil * 0.5, -0.96);
+      aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, isPistol ? -0.18 : -0.22, 0.14 + recoil * 0.45, -0.96);
     }
     if (rig.lUpperArm && rig.lForeArm) {
-      aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, isPistol ? 0.56 : 0.50, -0.56 + breath + recoil * 0.22, isPistol ? -0.60 : -0.66);
+      aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, isPistol ? 0.50 : 0.46, -0.58 + breath + recoil * 0.22, isPistol ? -0.62 : -0.68);
     }
     if (rig.lForeArm && rig.lHand) {
-      aimBoneLocal(rig.lForeArm, rig.lHand, rootQ, isPistol ? 0.72 : 0.62, 0.16 + recoil * 0.42, isPistol ? -0.68 : -0.76);
+      aimBoneLocal(rig.lForeArm, rig.lHand, rootQ, isPistol ? 0.68 : 0.58, 0.16 + recoil * 0.38, isPistol ? -0.70 : -0.78);
     }
 
     if (rig.hasLegs) {
-      const lSw = moving ? stride : 0.12;
-      const rSw = moving ? -stride : -0.10;
+      const lSw = moving ? stride : 0.10;
+      const rSw = moving ? -stride : -0.08;
       if (crouching) {
         aimBoneLocal(rig.lThigh, rig.lCalf, rootQ, -0.08, -0.56, -0.82);
         if (rig.lFoot) aimBoneLocal(rig.lCalf, rig.lFoot, rootQ, 0.0, -0.82, 0.56);
@@ -645,7 +792,17 @@
     return { idle: idle, walk: walk };
   }
 
-  // Clash 3D सैनिक पर Mixamo "Without Skin" इमोट चलाने का सेफ हुक (ड्रेस या हाइट कभी न बदले!)
+  function buildBoneMap(root) {
+    const map = {};
+    root.traverse(function (n) {
+      if (n.isBone || n.type === 'Bone' || /mixamorig|bip01|arm|leg|spine|hips|head/i.test(n.name || '')) {
+        const k = normBoneKey(n.name);
+        if (k && !map[k]) map[k] = n;
+      }
+    });
+    return map;
+  }
+
   function playUnitEmote(unit, emoteId, isActiveFn) {
     if (!unit || !unit.model || !unit.model.clonedRoot || !window.THREE) return;
     if (!window.LW || !window.LW.char3d || typeof window.LW.char3d.loadEmoteClip !== 'function') return;
@@ -653,34 +810,12 @@
 
     window.LW.char3d.loadEmoteClip(emoteId).then(function (rawClip) {
       if (!rawClip || (isActiveFn && !isActiveFn()) || !unit.model || !unit.model.clonedRoot) return;
-      if (!unit.model.mixer) {
-        unit.model.mixer = new THREE.AnimationMixer(unit.model.clonedRoot);
-      }
+      if (!unit.model.mixer) unit.model.mixer = new THREE.AnimationMixer(unit.model.clonedRoot);
 
-      const boneMap = {};
-      unit.model.clonedRoot.traverse(function (n) {
-        if (n.isBone || /mixamorig/i.test(n.name || '')) {
-          const k = normBoneKey(n.name);
-          if (k && !boneMap[k]) boneMap[k] = n;
-        }
-      });
+      const boneMap = buildBoneMap(unit.model.clonedRoot);
+      const clip = retargetClipToRig(rawClip, boneMap, true);
+      if (!clip) return;
 
-      const tracks = [];
-      for (let i = 0; i < rawClip.tracks.length; i++) {
-        const tr = rawClip.tracks[i];
-        const dot = tr.name.lastIndexOf('.');
-        if (dot <= 0) continue;
-        const prop = tr.name.substring(dot + 1);
-        if (prop !== 'quaternion') continue; // केवल रोटेशन ताकि सैनिक ज़मीन से न हिले
-        const target = boneMap[normBoneKey(tr.name.substring(0, dot))];
-        if (!target) continue;
-        const cl = tr.clone();
-        cl.name = target.name + '.quaternion';
-        tracks.push(cl);
-      }
-      if (!tracks.length) return;
-
-      const clip = new THREE.AnimationClip(rawClip.name || 'clash_emote', rawClip.duration, tracks);
       const act = unit.model.mixer.clipAction(clip);
       act.reset();
       act.setLoop(THREE.LoopOnce, 1);
@@ -733,7 +868,8 @@
   function createSoldierModel(opts, loadPromises, scene, isActiveFn) {
     const THREE = window.THREE;
     const palette = opts.palette || DRESS_PALETTES.ALPHA[0];
-    const soldierPath = opts.team === 'BRAVO' ? 'models/soldier_bravo.glb' : 'models/soldier_alpha.glb';
+    // दोनों टीमों के लिए एक ही असली SWAT फौजी (soldier_alpha.glb) + टीम टिंट
+    const soldierPath = 'models/soldier_alpha.glb';
 
     const root = new THREE.Group();
     const bodyGrp = new THREE.Group();
@@ -749,7 +885,7 @@
 
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.50, 0.57, 24),
-      new THREE.MeshBasicMaterial({ color: palette.ring, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: palette.ring, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.025;
@@ -790,9 +926,11 @@
       weaponRig: null,
       rig: null,
       clonedRoot: null,
+      boneMap: null,
       mixer: null,
       idleAction: null,
       walkAction: null,
+      sprintAction: null,
       emoteAction: null,
       emoteUntil: 0,
       _emTimer: null,
@@ -807,7 +945,7 @@
     };
 
     if (window.LW && window.LW.w3d) {
-      const p = window.LW.w3d.loadGLB(soldierPath, 'models/soldier_alpha.glb').then(function (gltf) {
+      const p = window.LW.w3d.loadGLB(soldierPath, 'models/soldier_bravo.glb').then(function (gltf) {
         if ((isActiveFn && !isActiveFn()) || !scene) return;
         const cloned = (THREE.SkeletonUtils && typeof THREE.SkeletonUtils.clone === 'function')
           ? THREE.SkeletonUtils.clone(gltf.scene)
@@ -836,26 +974,58 @@
 
         const rig = findRigNodes(cloned, bodyGrp);
         modelObj.rig = rig;
+        const boneMap = buildBoneMap(cloned);
+        modelObj.boneMap = boneMap;
+
+        const mixer = new THREE.AnimationMixer(cloned);
+        modelObj.mixer = mixer;
 
         const clips = pickIdleAndWalkClips(gltf.animations);
-        if (clips.idle || clips.walk) {
-          const mixer = new THREE.AnimationMixer(cloned);
-          modelObj.mixer = mixer;
-          if (clips.idle) {
-            modelObj.idleAction = mixer.clipAction(clips.idle);
-            modelObj.idleAction.play();
-          }
-          if (clips.walk) {
-            modelObj.walkAction = mixer.clipAction(clips.walk);
-            modelObj.walkAction.play();
-            modelObj.walkAction.setEffectiveWeight(clips.idle ? 0 : 1);
-          }
-          modelObj.curAnimState = 'idle';
-          modelObj.useProceduralPose = !clips.idle;
+        if (clips.idle) {
+          const lockedIdle = stripRootMotionFromClip(clips.idle, false);
+          modelObj.idleAction = mixer.clipAction(lockedIdle);
+          modelObj.idleAction.setLoop(THREE.LoopRepeat, Infinity);
+          modelObj.idleAction.play();
+          modelObj.useProceduralPose = false;
         } else {
+          // T-Pose से बचाव: जब तक anim_idle.glb न मिले तब तक नॉर्मल गन पकड़ने का कॉम्बैट पोज़ रखें
           modelObj.useProceduralPose = true;
           applyWorldSpaceCombatPose(rig, root, bodyGrp, 0, false, false, 0, 0, false, 0);
         }
+
+        if (clips.walk) {
+          const lockedWalk = stripRootMotionFromClip(clips.walk, true);
+          modelObj.walkAction = mixer.clipAction(lockedWalk);
+          modelObj.walkAction.setLoop(THREE.LoopRepeat, Infinity);
+          modelObj.walkAction.play();
+          modelObj.walkAction.setEffectiveWeight(0);
+        }
+
+        // वैकल्पिक anim_idle / anim_run / anim_sprint मौजूद होने पर ऑटो-अटैच करें
+        ['idle', 'walk', 'sprint'].forEach(function (k) {
+          loadOptionalAnimClip(k).then(function (rawClip) {
+            if (!rawClip || (isActiveFn && !isActiveFn()) || !modelObj.clonedRoot || !modelObj.mixer) return;
+            const ret = retargetClipToRig(rawClip, boneMap, false);
+            if (!ret) return;
+            const act = modelObj.mixer.clipAction(ret);
+            act.setLoop(THREE.LoopRepeat, Infinity);
+            act.play();
+            if (k === 'idle') {
+              if (modelObj.idleAction) modelObj.idleAction.stop();
+              modelObj.idleAction = act;
+              modelObj.idleAction.setEffectiveWeight(modelObj.curAnimState === 'idle' ? 1 : 0);
+              modelObj.useProceduralPose = false;
+            } else if (k === 'walk') {
+              if (modelObj.walkAction) modelObj.walkAction.stop();
+              modelObj.walkAction = act;
+              modelObj.walkAction.setEffectiveWeight(modelObj.curAnimState === 'walk' ? 1 : 0);
+            } else if (k === 'sprint') {
+              if (modelObj.sprintAction) modelObj.sprintAction.stop();
+              modelObj.sprintAction = act;
+              modelObj.sprintAction.setEffectiveWeight(modelObj.curAnimState === 'sprint' ? 1 : 0);
+            }
+          }).catch(function () {});
+        });
       }).catch(function () {});
 
       if (Array.isArray(loadPromises)) loadPromises.push(p);
@@ -881,13 +1051,11 @@
       grp.position.set(s.x, 0, s.z);
       grp.rotation.y = s.rotY;
 
-      // कम ऊँचा कंक्रीट कर्ब (बाहरी दुनिया खुली दिखे!)
       const curb = new THREE.Mesh(new THREE.BoxGeometry(s.len, 0.72, 0.55), curbMat);
       curb.position.y = 0.36;
       grp.add(curb);
       coverMeshes.push(curb);
 
-      // दो खुली मेटल रेलिंग छड़ें
       const topRail = new THREE.Mesh(barGeo, railMat);
       topRail.scale.x = s.len;
       topRail.position.y = 1.28;
@@ -908,7 +1076,6 @@
       scene.add(grp);
     });
 
-    // चारों कोनों पर लाइट टावर खंभे
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
@@ -926,8 +1093,6 @@
 
   function addOuterWorld(scene) {
     const THREE = window.THREE;
-
-    // अरीना के बाहर लंबा खुला मैदान
     const outerGround = new THREE.Mesh(
       new THREE.CircleGeometry(140, 32),
       new THREE.MeshStandardMaterial({ color: 0x5c6b57, roughness: 0.96, metalness: 0.02 })
@@ -936,7 +1101,6 @@
     outerGround.position.y = -0.18;
     scene.add(outerGround);
 
-    // दूर पहाड़ियों का घेरा
     const mtnMatA = new THREE.MeshStandardMaterial({ color: 0x5a6e82, roughness: 0.95 });
     const mtnMatB = new THREE.MeshStandardMaterial({ color: 0x7389a0, roughness: 0.95 });
     for (let i = 0; i < 18; i++) {
@@ -950,7 +1114,6 @@
       scene.add(peak);
     }
 
-    // दूर आधुनिक शहर की स्काईलाइन
     const cityMatA = new THREE.MeshStandardMaterial({ color: 0x7b8da3, roughness: 0.75, metalness: 0.18 });
     const cityMatB = new THREE.MeshStandardMaterial({ color: 0x62738a, roughness: 0.72, metalness: 0.22 });
     for (let i = 0; i < 24; i++) {
@@ -986,7 +1149,6 @@
     renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;';
     rootEl.appendChild(renderer.domElement);
 
-    // ओपन आसमान + डेलाइट प्रकाश व्यवस्था
     scene.add(createSkyDome());
     scene.add(new THREE.HemisphereLight(0xeef6ff, 0x6b7280, 0.96));
     const sun = new THREE.DirectionalLight(0xfff4e0, 1.28);
@@ -1005,7 +1167,6 @@
     floor.userData.isFloor = true;
     scene.add(floor);
 
-    // टैक्टिकल कोर्ट मार्किंग्स
     const midLine = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA_W, 0.22),
       new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.55 })
@@ -1022,7 +1183,6 @@
     centerRing.position.y = 0.012;
     scene.add(centerRing);
 
-    // टीम स्पॉन ज़ोन पेंट
     const spawnA = new THREE.Mesh(new THREE.PlaneGeometry(12, 5.2), new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.16 }));
     spawnA.rotation.x = -Math.PI / 2; spawnA.position.set(0, 0.01, 12.6); scene.add(spawnA);
     const spawnB = new THREE.Mesh(new THREE.PlaneGeometry(12, 5.2), new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.16 }));
@@ -1162,6 +1322,8 @@
     attachWeaponRigToUnit: attachWeaponRigToUnit,
     createSoldierModel: createSoldierModel,
     playUnitEmote: playUnitEmote,
+    stripRootMotionFromClip: stripRootMotionFromClip,
+    preloadAnims: preloadAnims,
     disposeUnitModel: disposeUnitModel,
     buildArenaScene: buildArenaScene,
     disposeArenaScene: disposeArenaScene

@@ -1,4 +1,4 @@
-/* arena3d.js - Laser Arena AR Clash 3D v3.7 (Realistic Floor Laser Dot/Ring, Parallax Crosshair, Emote Wheel, 2-Sided Scoreboard & 8-Gun IDs) */
+/* arena3d.js - Laser Arena AR Clash 3D v3.8 (Synced Vertical Aim + Invert-Y, No Always-On Cyan Line, 3-State Anim Blend, Persistent Voice & Return-To-Room) */
 (function () {
   const WIN_ROUNDS = 3; // Best of 5
   const ROUND_SECONDS = 90;
@@ -31,7 +31,7 @@
   let reloadTimer = null;
   let lastTs = 0;
   let lastSyncTs = 0;
-  let netBound = false;
+  let netHandlerRef = null;
   let muteDrawerOpen = false;
   let emoteWheelOpen = false;
 
@@ -62,8 +62,9 @@
   let isHoldingFire = false;
   let reticleSpread = 0;
 
+  // v3.8 मानक कोण: +pitch = ऊपर (+Y), -pitch = नीचे (-Y)
   let yaw = 0;
-  let pitch = 0.04;
+  let pitch = -0.04;
   let recoilPitch = 0;
   let camCfg = null;
 
@@ -81,15 +82,10 @@
   let fireStartX = 0;
   let fireStartY = 0;
 
-  // 3D Live Barrel Laser Sight (dot + surface ring + beam line)
-  let laserDot = null;
-  let laserRing = null;
-  let laserLine = null;
-  let laserRaycaster = null;
+  let aimRaycaster = null;
   let _v1 = null;
   let _v2 = null;
   let _v3 = null;
-  let _upN = null;
 
   function core() { return window.LW && window.LW.arenaCore; }
   function isActiveFn() { return active; }
@@ -99,9 +95,15 @@
       _v1 = new THREE.Vector3();
       _v2 = new THREE.Vector3();
       _v3 = new THREE.Vector3();
-      _upN = new THREE.Vector3(0, 0, 1);
-      laserRaycaster = new THREE.Raycaster();
+      aimRaycaster = new THREE.Raycaster();
     }
+  }
+
+  function isInvertY() {
+    if (window.LW && window.LW.settings && typeof window.LW.settings.isInvertY === 'function') {
+      return !!window.LW.settings.isInvertY();
+    }
+    return !!(window.LW && window.LW.state && window.LW.state.invertY);
   }
 
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
@@ -155,38 +157,16 @@
     } catch (e) { return def; }
   }
 
-  function initLaserSightObjects() {
-    if (!scene || !window.THREE) return;
-    const THREE = window.THREE;
-
-    const dotGeo = new THREE.SphereGeometry(0.052, 8, 8);
-    const dotMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.96, depthTest: true });
-    laserDot = new THREE.Mesh(dotGeo, dotMat);
-    laserDot.visible = false;
-    scene.add(laserDot);
-
-    const ringGeo = new THREE.RingGeometry(0.085, 0.14, 18);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
-    laserRing = new THREE.Mesh(ringGeo, ringMat);
-    laserRing.visible = false;
-    scene.add(laserRing);
-
-    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.42 });
-    laserLine = new THREE.Line(lineGeo, lineMat);
-    laserLine.frustumCulled = false;
-    laserLine.visible = false;
-    scene.add(laserLine);
+  function hasActiveRoom() {
+    return !!(window.LW && window.LW.lobby && typeof window.LW.lobby.getRoomInfo === 'function' && window.LW.lobby.getRoomInfo().code);
   }
 
-  function disposeLaserSightObjects() {
-    [laserDot, laserRing, laserLine].forEach(function (obj) {
-      if (!obj) return;
-      if (scene) scene.remove(obj);
-      if (obj.geometry) { try { obj.geometry.dispose(); } catch (e) {} }
-      if (obj.material) { try { obj.material.dispose(); } catch (e) {} }
-    });
-    laserDot = null; laserRing = null; laserLine = null;
+  function exitToRoomOrHome() {
+    if (hasActiveRoom() && typeof window.LW.lobby.returnToRoom === 'function') {
+      window.LW.lobby.returnToRoom();
+    } else if (window.LW && window.LW.lobby) {
+      window.LW.lobby.open('HOME');
+    }
   }
 
   function buildScorePayload(resultText) {
@@ -285,10 +265,10 @@
         cardId: cfg.cardId, effectId: cfg.effectId,
         isMe: cfg.isMe, isBot: cfg.isBot,
         isPistol: cfg.weapon === 'spark9' || cfg.weapon === 'magno8',
-        slot: slot, x: sp.x, z: sp.z, yaw: sp.yaw, pitch: 0.04,
-        targetX: sp.x, targetZ: sp.z, targetYaw: sp.yaw, targetPitch: 0.04,
+        slot: slot, x: sp.x, z: sp.z, yaw: sp.yaw, pitch: -0.04,
+        targetX: sp.x, targetZ: sp.z, targetYaw: sp.yaw, targetPitch: -0.04,
         hp: 200, maxHp: 200, dmgDealt: 0, kills: 0,
-        alive: true, crouch: false, moving: false,
+        alive: true, crouch: false, moving: false, sprinting: false,
         walkPhase: Math.random() * 6,
         flashTimer: 0, recoilKick: 0, aimPointWorld: null,
         botCD: 1.1 + Math.random() * 0.9,
@@ -306,7 +286,7 @@
     ]);
 
     const me = units[myId];
-    if (me) { yaw = me.yaw; pitch = 0.04; recoilPitch = 0; }
+    if (me) { yaw = me.yaw; pitch = -0.04; recoilPitch = 0; }
   }
 
   function resetRound() {
@@ -321,15 +301,19 @@
     isSprinting = false;
     syncSprintBtnUI();
 
+    if (window.LW.net && typeof window.LW.net.keepVoiceAlive === 'function') {
+      window.LW.net.keepVoiceAlive();
+    }
+
     const aList = Object.values(units).filter(function (u) { return u.team === 'ALPHA'; });
     const bList = Object.values(units).filter(function (u) { return u.team === 'BRAVO'; });
 
     Object.values(units).forEach(function (u) {
       const slot = u.team === 'ALPHA' ? aList.indexOf(u) : bList.indexOf(u);
       const sp = C.getSpawnPos(u.team, Math.max(0, slot));
-      u.x = sp.x; u.z = sp.z; u.yaw = sp.yaw; u.pitch = 0.04;
-      u.targetX = sp.x; u.targetZ = sp.z; u.targetYaw = sp.yaw; u.targetPitch = 0.04;
-      u.hp = u.maxHp; u.alive = true; u.crouch = false; u.moving = false;
+      u.x = sp.x; u.z = sp.z; u.yaw = sp.yaw; u.pitch = -0.04;
+      u.targetX = sp.x; u.targetZ = sp.z; u.targetYaw = sp.yaw; u.targetPitch = -0.04;
+      u.hp = u.maxHp; u.alive = true; u.crouch = false; u.moving = false; u.sprinting = false;
       u.recoilKick = 0; u.aimPointWorld = null;
       u.model.root.visible = true;
       u.model.bodyGrp.rotation.x = 0;
@@ -342,7 +326,7 @@
     });
 
     const me = units[myId];
-    if (me) { yaw = me.yaw; pitch = 0.04; }
+    if (me) { yaw = me.yaw; pitch = -0.04; recoilPitch = 0; }
     showBanner('ROUND ' + roundNum + ' • FIGHT!', '#00e676', 1400);
     updateHUD();
   }
@@ -353,8 +337,8 @@
     const dir = new THREE.Vector3().subVectors(endPos, startPos);
     const len = dir.length();
     if (len < 0.15) return;
-    const segLen = Math.min(len, 6.5);
-    const geo = new THREE.CylinderGeometry(0.022, 0.022, segLen, 6);
+    const segLen = Math.min(len, 18.0);
+    const geo = new THREE.CylinderGeometry(0.02, 0.02, segLen, 6);
     geo.rotateX(Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
     const mesh = new THREE.Mesh(geo, mat);
@@ -523,7 +507,8 @@
     updateHUD();
     if (window.LW.sfx) window.LW.sfx.playShot(wStats.id, wStats.suppressed);
 
-    recoilPitch = Math.max(-0.08, recoilPitch - wStats.climb * 0.02);
+    // असली रिकॉइल: गोली चलने पर नली ऊपर (+pitch) उछलेगी
+    recoilPitch = Math.min(0.08, recoilPitch + wStats.climb * 0.02);
     me.recoilKick = 0.28;
     me.flashTimer = 0.06;
 
@@ -719,7 +704,7 @@
       const dx = nearest.x - bot.x, dz = nearest.z - bot.z;
       const targetYaw = Math.atan2(-dx, -dz);
       bot.yaw = targetYaw;
-      bot.pitch = 0.04;
+      bot.pitch = -0.02;
 
       const eyeA = new THREE.Vector3(bot.x, 1.35, bot.z);
       const eyeB = new THREE.Vector3(nearest.x, 1.25, nearest.z);
@@ -742,6 +727,7 @@
       const len = Math.hypot(mvX, mvZ) || 1;
       const res = C.resolveCollisions(bot.x + (mvX / len) * BOT_SPEED * dt, bot.z + (mvZ / len) * BOT_SPEED * dt, C.PLAYER_RADIUS);
       bot.moving = Math.hypot(res.x - bot.x, res.z - bot.z) > 0.008;
+      bot.sprinting = false;
       bot.x = res.x; bot.z = res.z; bot.aimPointWorld = eyeB.clone();
 
       if (canSee) {
@@ -763,6 +749,13 @@
     });
   }
 
+  function getAnimAction(model, state) {
+    if (state === 'sprint' && model.sprintAction) return model.sprintAction;
+    if (state === 'walk' && model.walkAction) return model.walkAction;
+    if (state === 'idle' && model.idleAction) return model.idleAction;
+    return model.walkAction || model.idleAction || null;
+  }
+
   function updateUnitVisuals(dt, ts) {
     ensureScratch();
     const THREE = window.THREE;
@@ -779,7 +772,7 @@
         while (dY > Math.PI) dY -= Math.PI * 2;
         while (dY < -Math.PI) dY += Math.PI * 2;
         u.yaw += dY * lerpF;
-        u.pitch += ((u.targetPitch || 0.04) - u.pitch) * lerpF;
+        u.pitch += ((u.targetPitch || -0.04) - u.pitch) * lerpF;
       }
 
       u.model.root.position.set(u.x, 0, u.z);
@@ -792,7 +785,8 @@
       u.recoilKick = Math.max(0, (u.recoilKick || 0) - dt * 1.6);
 
       if (u.alive) {
-        if (u.moving) u.walkPhase += dt * (isSprinting && u.isMe ? 12.0 : 9.2);
+        const unitSprint = !!(u.moving && (u.isMe ? isSprinting : u.sprinting));
+        if (u.moving) u.walkPhase += dt * (unitSprint ? 12.0 : 9.2);
 
         const strideBob = u.moving ? Math.abs(Math.sin(u.walkPhase)) * 0.036 : 0;
         const targetY = (u.crouch ? -0.34 : 0) + strideBob;
@@ -801,7 +795,7 @@
         u.model.hitbox.scale.y = u.crouch ? 0.72 : 1;
         u.model.hitbox.position.y = u.crouch ? 0.7 : 0.98;
 
-        const unitPitch = u.isMe ? pitch : (u.pitch || 0.04);
+        const unitPitch = u.isMe ? pitch : (u.pitch || -0.04);
         const playingEmote = !!(u.model.emoteUntil && performance.now() < u.model.emoteUntil);
 
         if (!u.model.hasModelLoaded) {
@@ -816,33 +810,42 @@
         if (u.model.mixer && playingEmote) {
           u.model.mixer.update(dt);
         } else if (u.model.mixer) {
-          if (u.model.walkAction && u.model.idleAction) {
-            const want = u.moving ? 'walk' : 'idle';
-            if (want !== u.model.curAnimState) {
-              u.model.curAnimState = want;
-              if (want === 'walk') {
-                u.model.walkAction.setEffectiveWeight(1);
-                u.model.idleAction.crossFadeTo(u.model.walkAction, 0.18, false);
-              } else {
-                u.model.idleAction.setEffectiveWeight(1);
-                u.model.walkAction.crossFadeTo(u.model.idleAction, 0.18, false);
+          const wantState = u.moving
+            ? (unitSprint && u.model.sprintAction ? 'sprint' : (u.model.walkAction ? 'walk' : 'idle'))
+            : 'idle';
+
+          if (u.model.walkAction || u.model.sprintAction) {
+            if (u.model.idleAction) {
+              if (wantState !== u.model.curAnimState) {
+                const prevAct = getAnimAction(u.model, u.model.curAnimState);
+                const nextAct = getAnimAction(u.model, wantState);
+                u.model.curAnimState = wantState;
+                if (nextAct && nextAct !== prevAct) {
+                  nextAct.reset().setEffectiveWeight(1).play();
+                  if (prevAct) prevAct.crossFadeTo(nextAct, 0.16, false);
+                }
               }
-            }
-            u.model.mixer.update(dt);
-          } else if (u.model.idleAction) {
-            u.model.idleAction.setEffectiveTimeScale(u.moving ? 1.15 : 0.75);
-            u.model.mixer.update(dt);
-          } else if (u.model.walkAction) {
-            if (u.moving) {
-              u.model.walkAction.setEffectiveWeight(1);
-              u.model.walkAction.setEffectiveTimeScale(isSprinting && u.isMe ? 1.15 : 0.9);
               u.model.mixer.update(dt);
+            } else if (u.moving) {
+              const mvAct = (unitSprint && u.model.sprintAction) ? u.model.sprintAction : u.model.walkAction;
+              if (mvAct) {
+                mvAct.setEffectiveWeight(1);
+                mvAct.setEffectiveTimeScale(unitSprint ? 1.15 : 0.92);
+                u.model.mixer.update(dt);
+              }
             } else if (u.model.rig) {
               C.applyWorldSpaceCombatPose(u.model.rig, u.model.root, u.model.bodyGrp, 0, false, u.crouch, u.recoilKick, ts || 0, u.isPistol, unitPitch);
             }
+          } else if (u.model.idleAction) {
+            u.model.idleAction.setEffectiveTimeScale(u.moving ? 1.15 : 0.78);
+            u.model.mixer.update(dt);
+          } else if (u.model.rig) {
+            C.applyWorldSpaceCombatPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, u.moving, u.crouch, u.recoilKick, ts || 0, u.isPistol, unitPitch);
           }
-          if (u.model.rig) {
-            if (u.moving || u.model.idleAction) C.applyAimPitchToUpperBody(u.model.rig, u.model.root, u.model.bodyGrp, unitPitch);
+
+          // यदि वास्तविक एनिमेशन चल रहा हो तो ऊपर-नीचे Aiming कोण सिंक करें (T-Pose न बने)
+          if (u.model.rig && (u.moving || u.model.idleAction)) {
+            C.applyAimPitchToUpperBody(u.model.rig, u.model.root, u.model.bodyGrp, unitPitch);
             if (u.isPistol) C.nudgeLeftHandTowardPistol(u.model.rig);
           }
         } else if (u.model.useProceduralPose && u.model.rig) {
@@ -873,7 +876,7 @@
         } else {
           const pCos = Math.cos(unitPitch);
           const fwdX = -Math.sin(u.yaw) * pCos, fwdZ = -Math.cos(u.yaw) * pCos;
-          _v2.set(u.x + fwdX * 20, 1.35 - Math.sin(unitPitch) * 20, u.z + fwdZ * 20);
+          _v2.set(u.x + fwdX * 20, 1.35 + Math.sin(unitPitch) * 20, u.z + fwdZ * 20);
           u.model.gunMount.lookAt(_v2);
         }
 
@@ -890,7 +893,7 @@
     const THREE = window.THREE;
 
     recoilPitch += (0 - recoilPitch) * Math.min(1, dt * 12);
-    const effPitch = Math.max(-0.88, Math.min(0.98, pitch + recoilPitch));
+    const effPitch = Math.max(-0.82, Math.min(0.86, pitch + recoilPitch));
 
     const targetFov = isADS ? 40 : 60;
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
@@ -900,8 +903,9 @@
     const shoulder = isADS ? camCfg.shoulder * 0.88 : camCfg.shoulder;
     const headY = me.crouch ? camCfg.height - 0.34 : camCfg.height;
 
+    // v3.8: +effPitch = ऊपर (+Y), -effPitch = नीचे (-Y) -> शरीर व कैमरा पूरी तरह सिंक!
     const pCos = Math.cos(effPitch);
-    const aimDir = new THREE.Vector3(-Math.sin(yaw) * pCos, -Math.sin(effPitch), -Math.cos(yaw) * pCos).normalize();
+    const aimDir = new THREE.Vector3(-Math.sin(yaw) * pCos, Math.sin(effPitch), -Math.cos(yaw) * pCos).normalize();
     const rgtX = Math.cos(yaw), rgtZ = -Math.sin(yaw);
     const pivot = new THREE.Vector3(me.x + rgtX * shoulder, headY, me.z + rgtZ * shoulder);
     const backDir = aimDir.clone().negate();
@@ -947,8 +951,8 @@
     }
   }
 
-  // डायनामिक पैरालैक्स क्रॉसहेयर + फर्श/दीवार पर असली बैरल से जुड़ा 3D लेज़र डॉट/रिंग
-  function updateCrosshairAndLaserSight(dt) {
+  // v3.8: स्थायी cyan लेज़र लाइन हटाई — केवल साफ़ क्रॉसहेयर लॉक व गोली चलने पर सीधा ट्रेसर
+  function updateCrosshairOnly(dt) {
     ensureScratch();
     const ch = document.getElementById('lwa3-ch');
     if (!ch) return;
@@ -957,88 +961,23 @@
     const moveSpread = (me && me.moving) ? (isSprinting ? 5 : 2.5) : 0;
     const adsShrink = isADS ? -4 : 0;
     ch.style.setProperty('--ch-gap', Math.max(3, Math.round(6 + reticleSpread + moveSpread + adsShrink)) + 'px');
+    ch.style.left = RETICLE_LEFT_PCT + '%';
+    ch.style.top = RETICLE_TOP_PCT + '%';
 
     if (!camera || !window.THREE || !me || !me.alive) {
-      if (laserDot) laserDot.visible = false;
-      if (laserRing) laserRing.visible = false;
-      if (laserLine) laserLine.visible = false;
+      ch.classList.remove('locked');
       return;
     }
 
-    laserRaycaster.setFromCamera(new window.THREE.Vector2(RETICLE_NDC_X, RETICLE_NDC_Y), camera);
+    aimRaycaster.setFromCamera(new window.THREE.Vector2(RETICLE_NDC_X, RETICLE_NDC_Y), camera);
     const enemyBoxes = [];
     Object.values(units).forEach(function (u) { if (u.alive && u.team !== myTeam) enemyBoxes.push(u.model.hitbox); });
-    const eHits = laserRaycaster.intersectObjects(enemyBoxes, false);
-    const wHits = laserRaycaster.intersectObjects(coverMeshes, false);
+    const eHits = aimRaycaster.intersectObjects(enemyBoxes, false);
+    const wHits = aimRaycaster.intersectObjects(coverMeshes, false);
 
-    let maxW = wHits.length > 0 ? wHits[0].distance : 999;
-    let locked = (eHits.length > 0 && eHits[0].distance < maxW && eHits[0].distance > 0.45);
+    const maxW = wHits.length > 0 ? wHits[0].distance : 999;
+    const locked = (eHits.length > 0 && eHits[0].distance < maxW && eHits[0].distance > 0.45);
     ch.classList.toggle('locked', locked);
-
-    let targetHit = locked ? eHits[0] : (wHits.length > 0 ? wHits[0] : null);
-    let endPt = targetHit ? targetHit.point.clone() : laserRaycaster.ray.origin.clone().addScaledVector(laserRaycaster.ray.direction, 40);
-
-    // असली बैरल मज़ल से चेक करें ताकि फर्श/कवर के पास पैरालैक्स सटीक दिखे
-    const mPos = getGunMuzzleWorldPos(me);
-    const mDir = _v3.subVectors(endPt, mPos);
-    const mDist = mDir.length();
-    if (mDist > 0.18) {
-      laserRaycaster.set(mPos, mDir.normalize());
-      laserRaycaster.near = 0.06;
-      laserRaycaster.far = mDist - 0.06;
-      const mCover = laserRaycaster.intersectObjects(coverMeshes, false);
-      if (mCover.length > 0) {
-        targetHit = mCover[0];
-        endPt = mCover[0].point.clone();
-        locked = false;
-        ch.classList.remove('locked');
-      }
-      laserRaycaster.near = 0;
-      laserRaycaster.far = Infinity;
-    }
-
-    // पैरालैक्स क्रॉसहेयर को असली इम्पैक्ट पॉइंट की दिशा में स्मूथली शिफ्ट करें
-    const proj = endPt.clone().project(camera);
-    if (proj.z < 1.0 && rootEl) {
-      const px = Math.max(20, Math.min(80, (proj.x * 0.5 + 0.5) * 100));
-      const py = Math.max(15, Math.min(85, (-proj.y * 0.5 + 0.5) * 100));
-      const blend = (targetHit && targetHit.distance < 8) ? 0.85 : 0.45;
-      const tx = RETICLE_LEFT_PCT + (px - RETICLE_LEFT_PCT) * blend;
-      const ty = RETICLE_TOP_PCT + (py - RETICLE_TOP_PCT) * blend;
-      ch.style.left = tx.toFixed(2) + '%';
-      ch.style.top = ty.toFixed(2) + '%';
-    } else {
-      ch.style.left = RETICLE_LEFT_PCT + '%';
-      ch.style.top = RETICLE_TOP_PCT + '%';
-    }
-
-    // 3D लेज़र डॉट, सतह-अलाइन्ड रिंग और बैरल बीम अपडेट करें
-    const hideBeam = !!(window.LW.state && window.LW.state.hideFlashes);
-    if (laserDot && laserRing && laserLine && targetHit && !hideBeam) {
-      const dotCol = locked ? 0xef4444 : (pitch < -0.18 ? 0xfacc15 : 0x22d3ee);
-      laserDot.material.color.setHex(dotCol);
-      laserRing.material.color.setHex(dotCol);
-      laserLine.material.color.setHex(dotCol);
-
-      // सतह नॉर्मल से हल्का ऊपर उठाएँ ताकि Z-fighting न हो
-      const nrm = targetHit.face ? targetHit.face.normal.clone().transformDirection(targetHit.object.matrixWorld).normalize() : _v2.set(0, 1, 0);
-      laserDot.position.copy(endPt).addScaledVector(nrm, 0.028);
-      laserDot.visible = true;
-
-      laserRing.position.copy(endPt).addScaledVector(nrm, 0.022);
-      laserRing.quaternion.setFromUnitVectors(_upN, nrm);
-      laserRing.visible = true;
-
-      const posAttr = laserLine.geometry.attributes.position;
-      posAttr.setXYZ(0, mPos.x, mPos.y, mPos.z);
-      posAttr.setXYZ(1, laserDot.position.x, laserDot.position.y, laserDot.position.z);
-      posAttr.needsUpdate = true;
-      laserLine.visible = true;
-    } else {
-      if (laserDot) laserDot.visible = false;
-      if (laserRing) laserRing.visible = false;
-      if (laserLine) laserLine.visible = false;
-    }
   }
 
   function gameLoop(ts) {
@@ -1060,12 +999,15 @@
           const mz = rgtZ * joyX + fwdZ * (-joyY);
           const res = C.resolveCollisions(me.x + mx * spd * dt, me.z + mz * spd * dt, C.PLAYER_RADIUS);
           me.x = res.x; me.z = res.z; me.moving = true;
+          me.sprinting = !!(isSprinting && joyY < -0.5 && !me.crouch);
         } else if (isSprinting && !isCrouching && !isADS) {
           const res = C.resolveCollisions(me.x + fwdX * SPRINT_SPEED * dt, me.z + fwdZ * SPRINT_SPEED * dt, C.PLAYER_RADIUS);
           me.moving = Math.hypot(res.x - me.x, res.z - me.z) > 0.005;
+          me.sprinting = me.moving;
           me.x = res.x; me.z = res.z;
         } else {
           me.moving = false;
+          me.sprinting = false;
         }
 
         applySoftAimAssist(dt);
@@ -1077,7 +1019,7 @@
         window.LW.net.broadcast({
           type: 'a3d_pos',
           id: myId, x: me.x, z: me.z, yaw: me.yaw, pitch: me.pitch,
-          crouch: me.crouch, moving: me.moving, hp: me.hp, alive: me.alive,
+          crouch: me.crouch, moving: me.moving, sprinting: me.sprinting, hp: me.hp, alive: me.alive,
           dmgDealt: me.dmgDealt || 0, kills: me.kills || 0
         });
       }
@@ -1085,7 +1027,7 @@
       updateBots(dt);
       updateUnitVisuals(dt, ts);
       updateTPPCamera(dt);
-      updateCrosshairAndLaserSight(dt);
+      updateCrosshairOnly(dt);
       updateFX(dt);
       renderer.render(scene, camera);
     }
@@ -1141,7 +1083,7 @@
     s.textContent = [
       '#lw-arena3d-root { position:absolute; inset:0; z-index:28; overflow:hidden; background:#9bc4ec; touch-action:none; }',
       '#lwa3-hud, #lwa3-hud button { touch-action:none; }',
-      '.lwa3-ch { --ch-gap:6px; position:absolute; top:' + RETICLE_TOP_PCT + '%; left:' + RETICLE_LEFT_PCT + '%; transform:translate(-50%,-50%); width:0; height:0; z-index:15; pointer-events:none; transition:left 0.03s linear, top 0.03s linear; }',
+      '.lwa3-ch { --ch-gap:6px; position:absolute; top:' + RETICLE_TOP_PCT + '%; left:' + RETICLE_LEFT_PCT + '%; transform:translate(-50%,-50%); width:0; height:0; z-index:15; pointer-events:none; }',
       '.lwa3-ch-dot { position:absolute; left:-1.5px; top:-1.5px; width:3px; height:3px; border-radius:50%; background:#ffffff; box-shadow:0 0 4px #000; }',
       '.lwa3-ch-t { position:absolute; left:-1px; bottom:var(--ch-gap); width:2px; height:6px; background:#ffffff; box-shadow:0 0 3px #000; }',
       '.lwa3-ch-b { position:absolute; left:-1px; top:var(--ch-gap); width:2px; height:6px; background:#ffffff; box-shadow:0 0 3px #000; }',
@@ -1193,7 +1135,7 @@
     const st = window.LW.state;
     const hl = getHudLayout();
     const hasSecondGun = st.equippedPrimary && st.equippedSecondary && st.equippedPrimary !== st.equippedSecondary;
-    const micAlreadyOn = !!(window.LW.net && window.LW.net.micOn);
+    const micAlreadyOn = !!(window.LW.net && (window.LW.net.micOn || (window.LW.net.isMicDesired && window.LW.net.isMicDesired())));
 
     const hud = document.createElement('div');
     hud.id = 'lwa3-hud';
@@ -1240,6 +1182,12 @@
     bindControls();
   }
 
+  function applyVerticalDrag(dy, sens) {
+    // नॉर्मल: उंगली ऊपर (dy < 0) -> ऊपर देखना (pitch बढ़ेगा); Invert-Y पर उलटा
+    const inv = isInvertY() ? -1 : 1;
+    pitch = Math.max(-0.82, Math.min(0.86, pitch - dy * sens * inv));
+  }
+
   function bindControls() {
     const joyZone = document.getElementById('lwa3-joy-zone');
     const joyKnob = document.getElementById('lwa3-joy-knob');
@@ -1281,7 +1229,7 @@
       const d = toAppDelta(e.clientX - lookSX, e.clientY - lookSY);
       lookSX = e.clientX; lookSY = e.clientY;
       yaw -= d.dx * (isADS ? 0.0038 : 0.0062);
-      pitch = Math.max(-0.88, Math.min(0.98, pitch + d.dy * (isADS ? 0.0032 : 0.0052)));
+      applyVerticalDrag(d.dy, isADS ? 0.0032 : 0.0052);
     });
     function endLook(e) { if (e.pointerId === lookPointerId) lookPointerId = null; }
     lookZone.addEventListener('pointerup', endLook);
@@ -1301,7 +1249,7 @@
       const d = toAppDelta(e.clientX - fireSX, e.clientY - fireSY);
       fireSX = e.clientX; fireSY = e.clientY;
       yaw -= d.dx * (isADS ? 0.0036 : 0.0060);
-      pitch = Math.max(-0.88, Math.min(0.98, pitch + d.dy * (isADS ? 0.0030 : 0.0050)));
+      applyVerticalDrag(d.dy, isADS ? 0.0030 : 0.0050);
       const dBtn = toAppDelta(e.clientX - fireStartX, e.clientY - fireStartY);
       fireBtn.style.transform = 'translate3d(' + Math.max(-16, Math.min(16, dBtn.dx)).toFixed(1) + 'px,' + Math.max(-16, Math.min(16, dBtn.dy)).toFixed(1) + 'px,0) scale(0.92)';
     });
@@ -1417,6 +1365,7 @@
     const old = document.getElementById('lwa3-pause-modal');
     if (old) old.remove();
     const st = window.LW.state;
+    const inRoom = hasActiveRoom();
     const m = document.createElement('div');
     m.id = 'lwa3-pause-modal'; m.className = 'lw-modal-overlay'; m.style.zIndex = '65';
     m.innerHTML =
@@ -1428,23 +1377,22 @@
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
       '<button class="lw-btn-green" id="lwa3-res" style="width:100%;">▶ ' + esc(t('resume')) + '</button>' +
       '<button class="lw-btn-blue" id="lwa3-cam-rst" style="width:100%;">📷 RESET CAMERA DEFAULT</button>' +
-      '<button class="lw-btn-dark" id="lwa3-ext" style="width:100%;color:#f87171;">EXIT TO LOBBY</button></div></div>';
+      '<button class="lw-btn-dark" id="lwa3-ext" style="width:100%;color:#f87171;">' + (inRoom ? 'RETURN TO ROOM' : 'EXIT TO LOBBY') + '</button></div></div>';
     document.body.appendChild(m);
     document.getElementById('lwa3-snd').onclick = function () { st.sound = !st.sound; this.classList.toggle('on', st.sound); window.LW.save(); sfxUI(st.sound ? 'toggle_on' : 'toggle_off'); };
     document.getElementById('lwa3-cam-rst').onclick = function () { sfxUI('tip'); camCfg = Object.assign({}, core().DEFAULT_CAM); saveCamConfig(); m.remove(); paused = false; showBanner('CAMERA RESET', '#38bdf8', 900); };
     document.getElementById('lwa3-res').onclick = function () { sfxUI('continue'); m.remove(); paused = false; };
-    document.getElementById('lwa3-ext').onclick = function () { sfxUI('back'); m.remove(); stop(); if (window.LW.lobby) window.LW.lobby.open('HOME'); };
+    document.getElementById('lwa3-ext').onclick = function () { sfxUI('back'); m.remove(); stop(); exitToRoomOrHome(); };
   }
 
   function bindNet() {
-    if (netBound || !window.LW.net) return;
-    netBound = true;
-    window.LW.net.onDataListeners.push(function (pid, data) {
+    if (netHandlerRef || !window.LW.net) return;
+    netHandlerRef = function (pid, data) {
       if (!active || !data) return;
       if (data.type === 'a3d_pos' && units[pid]) {
         units[pid].targetX = data.x; units[pid].targetZ = data.z; units[pid].targetYaw = data.yaw;
         if (typeof data.pitch === 'number') units[pid].targetPitch = data.pitch;
-        units[pid].crouch = !!data.crouch; units[pid].moving = !!data.moving;
+        units[pid].crouch = !!data.crouch; units[pid].moving = !!data.moving; units[pid].sprinting = !!data.sprinting;
         if (typeof data.dmgDealt === 'number') units[pid].dmgDealt = data.dmgDealt;
         if (typeof data.kills === 'number') units[pid].kills = data.kills;
         if (typeof data.hp === 'number') {
@@ -1481,7 +1429,9 @@
         roundNum = Number(data.roundNum) || roundNum;
         triggerRoundEnd(data.winner || 'ALPHA', true);
       }
-    });
+    };
+    if (typeof window.LW.net.addDataListener === 'function') window.LW.net.addDataListener(netHandlerRef);
+    else window.LW.net.onDataListeners.push(netHandlerRef);
   }
 
   function finishMatch(won) {
@@ -1490,6 +1440,7 @@
     const fCoins = matchCoins + (won ? 50 : 15);
     const prevBots = useAiBots;
     const prevHost = isHost;
+    const inRoom = hasActiveRoom();
     const endPayload = buildScorePayload(won ? 'VICTORY' : 'DEFEAT');
 
     stop();
@@ -1510,11 +1461,14 @@
         '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:17px;">' + fKills + '</div></div>' +
         '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:17px;color:#facc15;">+' + fCoins + '</div></div>' +
         '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:17px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div>' +
-        '<div style="display:flex;gap:10px;"><button class="lw-btn-dark" id="lwa3-home" style="flex:1;">EXIT</button><button class="lw-btn-green" id="lwa3-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
+        '<div style="display:flex;gap:10px;">' +
+        '<button class="lw-btn-dark" id="lwa3-home" style="flex:1;">' + (inRoom ? 'BACK TO ROOM' : 'EXIT') + '</button>' +
+        '<button class="lw-btn-green" id="lwa3-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
       document.body.appendChild(wrap);
 
-      document.getElementById('lwa3-home').onclick = function () { sfxUI('back'); wrap.remove(); if (window.LW.lobby) window.LW.lobby.open('HOME'); };
-      document.getElementById('lwa3-again').onclick = function () { sfxUI('play'); wrap.remove(); start({ isHost: prevHost, aiBots: prevBots }); };
+      // कस्टम रूम व वॉइस बिना डिस्कनेक्ट किए वापस दोनों टीमों को रूम में लाएँ
+      document.getElementById('lwa3-home').onclick = function () { sfxUI('back'); wrap.remove(); exitToRoomOrHome(); };
+      document.getElementById('lwa3-again').onclick = function () { sfxUI('play'); wrap.remove(); start({ isHost: prevHost, aiBots: prevBots, keepRoom: true }); };
     }
 
     if (window.LW.standings && typeof window.LW.standings.showMatchScoreboard === 'function') {
@@ -1541,11 +1495,18 @@
     clearInterval(fireInterval); clearInterval(clockInt);
     window.removeEventListener('resize', onResize);
 
+    if (netHandlerRef && window.LW.net) {
+      if (typeof window.LW.net.removeDataListener === 'function') window.LW.net.removeDataListener(netHandlerRef);
+      else if (Array.isArray(window.LW.net.onDataListeners)) {
+        const idx = window.LW.net.onDataListeners.indexOf(netHandlerRef);
+        if (idx !== -1) window.LW.net.onDataListeners.splice(idx, 1);
+      }
+      netHandlerRef = null;
+    }
+
     if (window.LW.standings && typeof window.LW.standings.closeMatchScoreboard === 'function') {
       window.LW.standings.closeMatchScoreboard();
     }
-
-    disposeLaserSightObjects();
 
     const C = core();
     if (C) {
@@ -1592,9 +1553,11 @@
     if (!ok) {
       rootEl.remove(); rootEl = null;
       if (window.LW.ui) window.LW.ui.showAlert('3D Engine load failed! Check internet connection.', 'CLASH 3D');
-      if (window.LW.lobby) window.LW.lobby.open('HOME');
+      exitToRoomOrHome();
       return;
     }
+
+    if (core().preloadAnims) core().preloadAnims();
 
     active = true;
     isHost = o.isHost !== false;
@@ -1614,7 +1577,6 @@
     camera = arenaCtx.camera;
     renderer = arenaCtx.renderer;
     coverMeshes = arenaCtx.coverMeshes;
-    initLaserSightObjects();
 
     await spawnAllUnits();
     if (!active) return;
@@ -1623,6 +1585,7 @@
     if (ld) ld.remove();
 
     buildHUD(); bindNet(); updateHUD();
+    if (window.LW.net && typeof window.LW.net.keepVoiceAlive === 'function') window.LW.net.keepVoiceAlive();
     showBanner(hasOpposingTeam ? 'CLASH 3D • BEST OF 5 ROUNDS!' : 'PRACTICE VIEW • NO ENEMY TEAM', '#00e676', 1800);
 
     window.addEventListener('resize', onResize);

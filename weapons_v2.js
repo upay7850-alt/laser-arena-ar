@@ -1,8 +1,8 @@
-/* weapons_v2.js - Laser Arena AR v3.7 (8 Renamed Weapons, KODIAK Removed, images/ + models/ Paths, Per-Gun FPS Muzzle Coords & Safe rifle_fps Fallback) */
+/* weapons_v2.js - Laser Arena AR v3.8 (8 Renamed Weapons, Exact Per-Gun FPS Alignment & Barrel Muzzle Coords for Real Laser Beam) */
 (function () {
   let svgSeq = 0;
 
-  const VER = '?v=3.7';
+  const VER = '?v=3.8';
   const REAL_ASSETS = {
     spark9_side: 'images/spark9_side.jpg' + VER,
     rifle_fps: 'images/rifle_fps.png' + VER,
@@ -246,7 +246,7 @@
     return 'none';
   }
 
-  // 8 गन (KODIAK पूरी तरह हटाई गई) — fpsMuzzle: क्रॉप्ड *_fps.png के अंदर normalized [0..1] नली की नोक
+  // 8 गन (v3.8: style_v2.css के साथ 100% सिंक्ड per-gun alignment व सटीक muzzle टिप)
   const WEAPONS_DATA = [
     {
       id: 'spark9', name: 'SPARK-9', category: 'SECONDARY', classType: 'PISTOL', rarity: 'UNCOMMON',
@@ -255,8 +255,8 @@
       dmg: 25, rpm: 306, mag: 17, reload: 1.78, aimMs: 150, zoom: 1.2, weight: 0.90,
       handling: 100, climb: 0.55, stability: 0.06, autoFire: false,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Tactical Hi-Capa pistol with copper barrel hood.',
-      fpsMuzzle: { x: 0.36, y: 0.11, supShiftX: -0.02, supShiftY: -0.05 },
-      fpsAlign: { mode: 'pistol', shiftX: 11, scale: 1.0 },
+      fpsMuzzle: { x: 0.36, y: 0.09, supShiftX: -0.02, supShiftY: -0.04 },
+      fpsAlign: { mode: 'pistol', leftPct: 59.8, bottomPct: -4, widthPct: 42, heightPct: 54, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 186, opticY: 36, muzzleX: 280, muzzleY: 57, gripX: 234, gripY: 84, tacX: 252, tacY: 82, charmX: 136, charmY: 82 }
     },
     {
@@ -266,8 +266,8 @@
       dmg: 45, rpm: 170, mag: 8, reload: 2.35, aimMs: 180, zoom: 1.25, weight: 1.45,
       handling: 90, climb: 0.92, stability: 0.09, autoFire: false,
       rangeLabel: 'MID', storeDesc: 'Heavy vented-rib tactical revolver with high impact.',
-      fpsMuzzle: { x: 0.33, y: 0.09, supShiftX: -0.02, supShiftY: -0.05 },
-      fpsAlign: { mode: 'revolver', shiftX: 12, scale: 1.02 },
+      fpsMuzzle: { x: 0.34, y: 0.08, supShiftX: -0.02, supShiftY: -0.04 },
+      fpsAlign: { mode: 'revolver', leftPct: 60.5, bottomPct: -4, widthPct: 42, heightPct: 55, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 210, opticY: 55, muzzleX: 292, muzzleY: 67, gripX: 220, gripY: 92, tacX: 252, tacY: 92, charmX: 138, charmY: 86 }
     },
     {
@@ -277,8 +277,8 @@
       dmg: 16, rpm: 588, mag: 30, reload: 1.92, aimMs: 185, zoom: 1.25, weight: 2.65,
       handling: 94, climb: 0.48, stability: 0.07, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Compact rapid-fire SMG built for agile pushes.',
-      fpsMuzzle: { x: 0.11, y: 0.12, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
+      fpsMuzzle: { x: 0.10, y: 0.12, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'smg', rightPct: -2, bottomPct: -5, widthPct: 58, heightPct: 68, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 175, opticY: 58, muzzleX: 298, muzzleY: 70, gripX: 228, gripY: 94, tacX: 256, tacY: 84, charmX: 120, charmY: 86 }
     },
     {
@@ -289,7 +289,7 @@
       handling: 86, climb: 0.56, stability: 0.065, autoFire: true,
       rangeLabel: 'MID-LONG', storeDesc: 'Modular tactical assault rifle with balanced recoil.',
       fpsMuzzle: { x: 0.09, y: 0.11, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsAlign: { mode: 'rifle', shiftX: 0, scale: 1.0 },
+      fpsAlign: { mode: 'rifle', rightPct: -2, bottomPct: -5, widthPct: 58, heightPct: 68, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 172, opticY: 57, muzzleX: 312, muzzleY: 68, gripX: 234, gripY: 92, tacX: 266, tacY: 82, charmX: 118, charmY: 85 }
     },
     {
@@ -299,8 +299,8 @@
       dmg: 19, rpm: 620, mag: 32, reload: 1.85, aimMs: 175, zoom: 1.25, weight: 2.50,
       handling: 96, climb: 0.45, stability: 0.06, autoFire: true,
       rangeLabel: 'MID', storeDesc: 'High-tempo Vector PDW SMG with crisp recoil control.',
-      fpsMuzzle: { x: 0.13, y: 0.14, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
+      fpsMuzzle: { x: 0.07, y: 0.10, supShiftX: -0.02, supShiftY: -0.03 },
+      fpsAlign: { mode: 'smg', rightPct: -2, bottomPct: -14, widthPct: 56, heightPct: 62, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 176, opticY: 57, muzzleX: 292, muzzleY: 69, gripX: 222, gripY: 92, tacX: 254, tacY: 82, charmX: 116, charmY: 84 }
     },
     {
@@ -310,8 +310,8 @@
       dmg: 65, rpm: 143, mag: 6, reload: 2.65, aimMs: 220, zoom: 1.15, weight: 3.70,
       handling: 82, climb: 1.25, stability: 0.12, autoFire: false,
       rangeLabel: 'CLOSE', storeDesc: 'Pump-action tactical shotgun with devastating burst.',
-      fpsMuzzle: { x: 0.10, y: 0.11, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsAlign: { mode: 'shotgun', shiftX: 0, scale: 1.03 },
+      fpsMuzzle: { x: 0.08, y: 0.09, supShiftX: -0.02, supShiftY: -0.03 },
+      fpsAlign: { mode: 'shotgun', rightPct: -3, bottomPct: -5, widthPct: 64, heightPct: 72, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 162, opticY: 60, muzzleX: 318, muzzleY: 68, gripX: 224, gripY: 94, tacX: 264, tacY: 86, charmX: 112, charmY: 86 }
     },
     {
@@ -321,8 +321,8 @@
       dmg: 14, rpm: 750, mag: 40, reload: 2.08, aimMs: 170, zoom: 1.22, weight: 2.60,
       handling: 95, climb: 0.42, stability: 0.055, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Bullpup 40-round P90 SMG with ultra-fast RPM.',
-      fpsMuzzle: { x: 0.14, y: 0.15, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
+      fpsMuzzle: { x: 0.05, y: 0.20, supShiftX: -0.02, supShiftY: -0.03 },
+      fpsAlign: { mode: 'smg', rightPct: -2, bottomPct: -14, widthPct: 57, heightPct: 63, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 194, opticY: 52, muzzleX: 288, muzzleY: 69, gripX: 218, gripY: 92, tacX: 250, tacY: 82, charmX: 126, charmY: 84 }
     },
     {
@@ -332,8 +332,8 @@
       dmg: 32, rpm: 500, mag: 30, reload: 1.85, aimMs: 190, zoom: 1.48, weight: 3.40,
       handling: 92, climb: 0.48, stability: 0.05, autoFire: true,
       rangeLabel: 'LONG', storeDesc: 'Elite Light Pass T25 battle rifle with precision laser rail.',
-      fpsMuzzle: { x: 0.08, y: 0.10, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsAlign: { mode: 'rifle', shiftX: 0, scale: 1.02 },
+      fpsMuzzle: { x: 0.07, y: 0.10, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'rifle', rightPct: -2, bottomPct: -5, widthPct: 58, heightPct: 68, shiftX: 0, scale: 1.0 },
       mounts: { opticX: 176, opticY: 55, muzzleX: 320, muzzleY: 67, gripX: 234, gripY: 91, tacX: 270, tacY: 81, charmX: 120, charmY: 84 }
     }
   ];
@@ -448,7 +448,6 @@
     return TRACERS_DATA.find(function (tr) { return tr.id === id; }) || TRACERS_DATA[0];
   }
 
-  // सभी 8 गनों की अलग *_fps.png — अगर लोड न हो पाए तो rifle_fps बैकअप फ़ॉलबैक
   function getFPSAssetKey(weaponId) {
     const w = findWeapon(weaponId);
     const primary = w.fpsKey || (w.id + '_fps');
@@ -460,7 +459,7 @@
 
   function getFPSMuzzleNorm(weaponId, isSuppressed) {
     const w = findWeapon(weaponId);
-    const m = w.fpsMuzzle || { x: 0.12, y: 0.12, supShiftX: -0.02, supShiftY: -0.04 };
+    const m = w.fpsMuzzle || { x: 0.10, y: 0.12, supShiftX: -0.02, supShiftY: -0.03 };
     return {
       x: isSuppressed ? Math.max(0.02, m.x + (m.supShiftX || 0)) : m.x,
       y: isSuppressed ? Math.max(0.02, m.y + (m.supShiftY || 0)) : m.y
@@ -958,7 +957,6 @@
     return renderFPSWithAsset(assetKey, '<g transform="translate(0,15)">' + rifleFallback + '</g>', '0 0 380 230', filterCSS, centerOpticOverlay, { x: 35, y: 8, w: 345, h: 237 }, 'xMaxYMax meet');
   }
 
-  // combat_v2.js के लिए तेज़ ओवरले मेटाडेटा (सभी 8 अलग PNG + rifle_fps फ़ॉलबैक + सटीक muzzle/align)
   function getFPSHandData(weaponId, opts) {
     const o = opts || {};
     const w = findWeapon(weaponId);

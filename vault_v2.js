@@ -1,6 +1,8 @@
-/* vault_v2.js - Laser Arena AR v3.7 (Single Source of Truth: Dresses, Shirts, Pants, Masks, Hair & Emotes) */
+/* vault_v2.js - Laser Arena AR v3.8 (Real Soldier Vault: Emotes Active + Skins Coming Soon, Zero Plastic Clothes, Backward-Safe API) */
 (function () {
   const CATEGORIES = ['DRESS', 'SHIRT', 'PANT', 'MASK', 'HAIR', 'EMOTE'];
+  // UI टैब में केवल EMOTE (सक्रिय) और SKINS (असली वर्दी / जल्द आ रहा है) दिखेंगे
+  const UI_TABS = ['EMOTE', 'SKINS'];
 
   const CAT_LABELS = {
     DRESS: 'OUTFIT',
@@ -8,7 +10,8 @@
     PANT: 'PANT',
     MASK: 'MASK',
     HAIR: 'HAIR',
-    EMOTE: 'EMOTE'
+    EMOTE: 'EMOTE',
+    SKINS: 'SOLDIER'
   };
 
   const THEME_LABELS = {
@@ -28,7 +31,7 @@
     MYTHIC: '#dc2626'
   };
 
-  // नया आइटम या 4th इमोट जोड़ने के लिए नीचे सिर्फ़ 1 लाइन जोड़ें!
+  // पुराने सेव डेटा व Light Pass रिवॉर्ड रेफ़रेंस टूटने से बचाने के लिए कैटलॉग मेमोरी में सुरक्षित रखा गया है
   const VAULT_CATALOG = {
     SHIRT: [
       { id: 'SHIRT_DEFAULT', name: 'Basic Tee', free: true, price: 0, theme: 'STREET', rarity: 'COMMON', color: '#475569', accent: '#94a3b8', pattern: 'solid', vest: false },
@@ -88,7 +91,7 @@
     ]
   };
 
-  // #9 light_pass.js (30-Tier) के लिए 5 वेरिफ़ाइड Vault रिवॉर्ड IDs
+  // light_pass.js (30-Tier) के लिए 5 रिवॉर्ड IDs सुरक्षित
   const LIGHT_PASS_VAULT_IDS = {
     SHIRT: 'SHIRT_LP_SUNRISE',
     PANT: 'PANT_LP_DUNE',
@@ -97,7 +100,7 @@
     HAIR: 'HAIR_LP_CREST'
   };
 
-  let activeCat = 'DRESS';
+  let activeTab = 'EMOTE';
   let previewItem = null;
   let previewCtrl = null;
   let modalEl = null;
@@ -108,7 +111,7 @@
 
   function isHI() {
     const s = getState();
-    return s && s.lang === 'hi';
+    return !!(s && s.lang === 'hi');
   }
 
   function saveStateSafe() {
@@ -159,14 +162,13 @@
     return null;
   }
 
+  // v3.8: Store में केवल सक्रिय EMOTE आइटम ही बेचने के लिए दिखाएँ (प्लास्टिक कपड़े बंद हैं)
   function getAllStoreItems() {
     const out = [];
-    CATEGORIES.forEach(function (cat) {
-      VAULT_CATALOG[cat].forEach(function (it) {
-        if (!it.free && !it.passOnly && it.price > 0) {
-          out.push(Object.assign({ category: cat }, it));
-        }
-      });
+    VAULT_CATALOG.EMOTE.forEach(function (it) {
+      if (!it.free && !it.passOnly && it.price > 0) {
+        out.push(Object.assign({ category: 'EMOTE' }, it));
+      }
     });
     return out;
   }
@@ -245,16 +247,13 @@
     if (!st) return false;
 
     if (window.LW && typeof window.LW.equipVaultItem === 'function') {
-      try {
-        window.LW.equipVaultItem(c, item.id);
-      } catch (e) {}
+      try { window.LW.equipVaultItem(c, item.id); } catch (e) {}
     }
 
     ensureEquippedContainer(st);
     if (c === 'DRESS') {
       st.equippedVault.DRESS = item.id;
     } else if (c === 'SHIRT' || c === 'PANT') {
-      // Mix & Match: शर्ट या पैंट चुनते ही फुल ड्रेस हट जाएगी
       st.equippedVault.DRESS = '';
       st.equippedVault[c] = item.id;
     } else {
@@ -288,7 +287,7 @@
     unlockItem(c, item.id);
     equipItem(c, item.id);
     sfxUI('buy');
-    toast(isHI() ? (item.name + ' अनलॉक व पहना गया!') : (item.name + ' unlocked & equipped!'));
+    toast(isHI() ? (item.name + ' अनलॉक व सेट हो गया!') : (item.name + ' unlocked & equipped!'));
 
     try {
       window.dispatchEvent(new CustomEvent('lw:coins-updated', { detail: { coins: st.coins } }));
@@ -313,7 +312,7 @@
     };
   }
 
-  // lobby_char3d.js और PeerJS सिंक के लिए रिज़ॉल्व्ड लोडआउट
+  // lobby_char3d.js व PeerJS सिंक के लिए रिज़ॉल्व्ड लोडआउट (असली फौजी वर्दी सक्रिय, कपड़े बंद)
   function getLoadout(override) {
     const eq = Object.assign({}, getRawEquipped(), override || {});
     const dressObj = eq.DRESS ? findItem('DRESS', eq.DRESS) : null;
@@ -331,24 +330,15 @@
       MASK: maskObj,
       HAIR: hairObj,
       EMOTE: emoteObj,
-      // lobby_char3d.js सीधे यही रंग/पैर्न पढ़ता है
+      tintColor: null,
       visual: {
-        shirtColor: dressObj ? dressObj.shirtColor : shirtObj.color,
-        shirtAccent: dressObj ? dressObj.shirtAccent : shirtObj.accent,
-        shirtPattern: dressObj ? dressObj.pattern : shirtObj.pattern,
-        hasVest: dressObj ? !!dressObj.vest : !!shirtObj.vest,
-        pantColor: dressObj ? dressObj.pantColor : pantObj.color,
-        pantAccent: dressObj ? dressObj.pantAccent : pantObj.accent,
-        pantPattern: dressObj ? dressObj.pattern : pantObj.pattern,
-        beltColor: dressObj ? dressObj.belt : pantObj.belt,
-        shoeColor: dressObj ? dressObj.shoeColor : pantObj.shoeColor,
+        realSoldierOnly: true,
         mask: maskObj,
         hair: hairObj
       }
     };
   }
 
-  // 4-स्लॉट गोल इमोट सर्कल के लिए (लॉबी और Clash 3D दोनों यूज़ करेंगे)
   function getEquippedEmotes() {
     return VAULT_CATALOG.EMOTE.slice(0, 4).map(function (em) {
       return Object.assign({}, em, {
@@ -357,26 +347,13 @@
     });
   }
 
-  function buildPreviewLoadout(item) {
-    const cur = getRawEquipped();
-    if (!item) return cur;
-    if (item.category === 'DRESS') cur.DRESS = item.id;
-    else if (item.category === 'SHIRT' || item.category === 'PANT') {
-      cur.DRESS = '';
-      cur[item.category] = item.id;
-    } else {
-      cur[item.category] = item.id;
-    }
-    return cur;
-  }
-
   function getItemArtHTML(cat, item) {
     const it = (typeof item === 'string') ? findItem(cat, item) : item;
     if (!it) return '';
-    const c = String(cat || it.category || 'SHIRT').toUpperCase();
+    const c = String(cat || it.category || 'EMOTE').toUpperCase();
 
     if (c === 'EMOTE') {
-      return '<div style="font-size:30px;line-height:1;filter:drop-shadow(0 4px 8px rgba(0,0,0,0.45));">' + (it.icon || '🕺') + '</div>';
+      return '<div style="font-size:32px;line-height:1;filter:drop-shadow(0 4px 8px rgba(0,0,0,0.45));">' + (it.icon || '🕺') + '</div>';
     }
     if (c === 'DRESS') {
       return '<svg viewBox="0 0 64 74" width="54" height="62">' +
@@ -413,7 +390,6 @@
         '<line x1="20" y1="20" x2="44" y2="20" stroke="' + it.accent + '" stroke-width="1.8"/>' +
         '</svg>';
     }
-    // HAIR
     return '<svg viewBox="0 0 64 52" width="54" height="44">' +
       '<path d="M14,34 C12,16 22,6 32,6 C42,6 52,16 50,34 L44,30 C42,20 22,20 20,30 Z" fill="' + it.color + '" stroke="' + (it.highlight || '#94a3b8') + '" stroke-width="2"/>' +
       (it.style === 'hat' ? '<ellipse cx="32" cy="34" rx="26" ry="5" fill="' + (it.highlight || '#c2a375') + '"/>' : '') +
@@ -429,22 +405,32 @@
     const nameEl = modalEl.querySelector('.lw-vault-prev-name');
     const tagEl = modalEl.querySelector('.lw-vault-prev-tag');
     const btn = modalEl.querySelector('.lw-vault-action-btn');
-    if (!previewItem || !btn) return;
+    if (!btn) return;
 
+    if (activeTab === 'SKINS') {
+      if (nameEl) nameEl.textContent = 'SWAT ALPHA';
+      if (tagEl) tagEl.textContent = isHI() ? 'असली वर्दी सक्रिय' : 'DEFAULT REAL SOLDIER';
+      btn.className = 'lw-vault-action-btn is-equipped';
+      btn.textContent = isHI() ? 'सक्रिय' : 'ACTIVE';
+      btn.disabled = true;
+      return;
+    }
+
+    if (!previewItem) return;
     if (nameEl) nameEl.textContent = previewItem.name;
-    if (tagEl) tagEl.textContent = (THEME_LABELS[previewItem.theme] || previewItem.theme) + ' • ' + (previewItem.rarity || 'COMMON');
+    if (tagEl) tagEl.textContent = 'EMOTE • ' + (previewItem.rarity || 'COMMON');
 
-    const unlocked = isUnlocked(previewItem.category, previewItem.id);
+    const unlocked = isUnlocked('EMOTE', previewItem.id);
     const eq = getRawEquipped();
-    const isEq = (eq[previewItem.category] === previewItem.id);
+    const isEq = (eq.EMOTE === previewItem.id);
 
     btn.className = 'lw-vault-action-btn';
     if (isEq) {
-      btn.textContent = isHI() ? 'पहना हुआ' : 'EQUIPPED';
+      btn.textContent = isHI() ? 'लगा हुआ' : 'EQUIPPED';
       btn.classList.add('is-equipped');
       btn.disabled = true;
     } else if (unlocked) {
-      btn.textContent = isHI() ? 'पहनें' : 'EQUIP';
+      btn.textContent = isHI() ? 'लगाएँ' : 'EQUIP';
       btn.classList.add('is-equip');
       btn.disabled = false;
     } else if (previewItem.passOnly) {
@@ -459,18 +445,16 @@
   }
 
   function updateGridSelectionWithoutRebuild() {
-    if (!modalEl) return;
+    if (!modalEl || activeTab !== 'EMOTE') return;
     const eq = getRawEquipped();
-    const cards = modalEl.querySelectorAll('.lw-vault-card');
-    cards.forEach(function (card) {
+    modalEl.querySelectorAll('.lw-vault-card').forEach(function (card) {
       const cid = card.getAttribute('data-vid');
-      const ccat = card.getAttribute('data-vcat');
-      const item = findItem(ccat, cid);
+      const item = findItem('EMOTE', cid);
       if (!item) return;
 
       card.classList.toggle('is-selected', !!(previewItem && previewItem.id === cid));
-      const unlocked = isUnlocked(ccat, cid);
-      const isEq = (eq[ccat] === cid);
+      const unlocked = isUnlocked('EMOTE', cid);
+      const isEq = (eq.EMOTE === cid);
       card.classList.toggle('is-locked', !unlocked);
 
       const badge = card.querySelector('.lw-vault-badge');
@@ -484,9 +468,6 @@
         } else if (unlocked) {
           badge.textContent = 'OWNED';
           badge.style.background = '#334155';
-        } else if (item.passOnly) {
-          badge.textContent = 'PASS';
-          badge.style.background = '#d97706';
         } else {
           badge.textContent = item.price + ' C';
           badge.style.background = '#9333ea';
@@ -500,7 +481,7 @@
     const stage = modalEl.querySelector('.lw-vault-stage');
     if (!stage) return;
 
-    const previewLoadout = getLoadout(buildPreviewLoadout(item));
+    const previewLoadout = getLoadout();
     const has3D = window.LW && window.LW.char3d && typeof window.LW.char3d.mountPreview === 'function';
 
     if (has3D) {
@@ -510,53 +491,74 @@
           rotatable: true,
           autoEmote: (item && item.category === 'EMOTE') ? item.id : null
         });
-      } else {
-        if (typeof previewCtrl.updateLoadout === 'function') previewCtrl.updateLoadout(previewLoadout);
-        if (item && item.category === 'EMOTE' && typeof previewCtrl.playEmote === 'function') {
-          previewCtrl.playEmote(item.id);
-        }
+      } else if (item && item.category === 'EMOTE' && typeof previewCtrl.playEmote === 'function') {
+        previewCtrl.playEmote(item.id);
       }
     } else {
       const fb = stage.querySelector('.lw-vault-fb');
       if (fb) {
         fb.innerHTML =
-          getItemArtHTML(item ? item.category : 'DRESS', item || previewLoadout.DRESS || previewLoadout.SHIRT) +
+          getItemArtHTML(item ? item.category : 'EMOTE', item || previewLoadout.EMOTE) +
           '<div style="font-size:10px;color:#94a3b8;margin-top:8px;letter-spacing:0.6px;">3D PREVIEW LOADING</div>';
       }
     }
   }
 
-  function renderCategoryGrid(preserveScroll) {
+  function renderActiveTab() {
     if (!modalEl) return;
     const grid = modalEl.querySelector('.lw-vault-grid');
     if (!grid) return;
-    const savedScroll = preserveScroll ? grid.scrollTop : 0;
 
-    const items = getItems(activeCat);
+    if (activeTab === 'SKINS') {
+      grid.style.display = 'flex';
+      grid.style.flexDirection = 'column';
+      grid.style.justifyContent = 'center';
+      grid.style.alignItems = 'center';
+      grid.innerHTML =
+        '<div style="width:100%;max-width:340px;padding:18px 16px;border-radius:10px;background:#0c1c3a;border:1.5px solid rgba(56,189,248,0.45);text-align:center;">' +
+        '  <div style="font-size:34px;margin-bottom:6px;">🪖</div>' +
+        '  <div style="font-family:Orbitron,sans-serif;font-size:13px;font-weight:900;color:#38bdf8;letter-spacing:1px;">SWAT ALPHA • ACTIVE</div>' +
+        '  <div style="font-size:12px;color:#cbd5e1;margin-top:6px;line-height:1.45;">' +
+             (isHI()
+               ? 'अभी गेम में असली फौजी वर्दी सक्रिय है। नए कॉम्बैट आउटफिट और स्किन अगले अपडेट में जुड़ेंगे!'
+               : 'Real SWAT soldier uniform is currently active. New combat skins & outfits are coming in a future update!') +
+        '  </div>' +
+        '  <div style="margin-top:10px;display:inline-block;padding:4px 10px;border-radius:999px;background:#0f3d28;border:1px solid #00e676;color:#00e676;font-size:10px;font-weight:900;letter-spacing:0.8px;">' +
+             (isHI() ? 'COMING SOON' : 'COMING SOON') +
+        '  </div>' +
+        '</div>';
+      return;
+    }
+
+    grid.style.display = 'grid';
+    grid.style.flexDirection = '';
+    grid.style.justifyContent = '';
+    grid.style.alignItems = '';
+
+    const items = getItems('EMOTE');
     const eq = getRawEquipped();
     grid.innerHTML = items.map(function (it) {
-      const unlocked = isUnlocked(activeCat, it.id);
-      const isEq = (eq[activeCat] === it.id);
+      const unlocked = isUnlocked('EMOTE', it.id);
+      const isEq = (eq.EMOTE === it.id);
       const isSel = (previewItem && previewItem.id === it.id);
       const rarCol = RARITY_COLORS[it.rarity] || '#64748b';
-      const badgeTxt = isEq ? 'ON' : (it.free ? 'FREE' : (unlocked ? 'OWNED' : (it.passOnly ? 'PASS' : (it.price + ' C'))));
-      const badgeBg = isEq ? '#16a34a' : (it.free ? '#0284c7' : (unlocked ? '#334155' : (it.passOnly ? '#d97706' : '#9333ea')));
+      const badgeTxt = isEq ? 'ON' : (it.free ? 'FREE' : (unlocked ? 'OWNED' : (it.price + ' C')));
+      const badgeBg = isEq ? '#16a34a' : (it.free ? '#0284c7' : (unlocked ? '#334155' : '#9333ea'));
 
       return (
-        '<button type="button" class="lw-vault-card' + (isSel ? ' is-selected' : '') + (!unlocked ? ' is-locked' : '') + '" data-vcat="' + activeCat + '" data-vid="' + it.id + '" style="border-bottom:3px solid ' + rarCol + ';">' +
+        '<button type="button" class="lw-vault-card' + (isSel ? ' is-selected' : '') + (!unlocked ? ' is-locked' : '') + '" data-vcat="EMOTE" data-vid="' + it.id + '" style="border-bottom:3px solid ' + rarCol + ';">' +
         '<span class="lw-vault-badge" style="background:' + badgeBg + ';">' + badgeTxt + '</span>' +
-        '<div class="lw-vault-art">' + getItemArtHTML(activeCat, it) + '</div>' +
+        '<div class="lw-vault-art">' + getItemArtHTML('EMOTE', it) + '</div>' +
         '<div class="lw-vault-cname">' + it.name + '</div>' +
-        '<div class="lw-vault-ctheme">' + (THEME_LABELS[it.theme] || it.theme) + '</div>' +
+        '<div class="lw-vault-ctheme">SLOT ' + (it.slot || 1) + '</div>' +
         '</button>'
       );
     }).join('');
 
     grid.querySelectorAll('.lw-vault-card').forEach(function (card) {
       card.addEventListener('click', function () {
-        const c = card.getAttribute('data-vcat');
         const id = card.getAttribute('data-vid');
-        const picked = findItem(c, id);
+        const picked = findItem('EMOTE', id);
         if (!picked) return;
         sfxUI('card');
         previewItem = picked;
@@ -565,8 +567,6 @@
         sync3DPreview(picked);
       });
     });
-
-    if (preserveScroll) grid.scrollTop = savedScroll;
   }
 
   function closeModal() {
@@ -580,17 +580,20 @@
 
   function openModal(initialCat) {
     closeModal();
-    if (initialCat && VAULT_CATALOG[String(initialCat).toUpperCase()]) {
-      activeCat = String(initialCat).toUpperCase();
-    }
+    const req = String(initialCat || '').toUpperCase();
+    // यदि कोई पुराना बटन DRESS/SHIRT/PANT खोले तो साफ़ SOLDIER टैब दिखे, वरना EMOTE
+    activeTab = (req === 'DRESS' || req === 'SHIRT' || req === 'PANT' || req === 'MASK' || req === 'HAIR' || req === 'SKINS')
+      ? 'SKINS'
+      : 'EMOTE';
 
     const eq = getRawEquipped();
-    const firstList = getItems(activeCat);
-    previewItem = findItem(activeCat, eq[activeCat]) || (firstList[0] ? Object.assign({ category: activeCat }, firstList[0]) : null);
+    const emoteList = getItems('EMOTE');
+    previewItem = findItem('EMOTE', eq.EMOTE) || (emoteList[0] ? Object.assign({ category: 'EMOTE' }, emoteList[0]) : null);
 
     modalEl = document.createElement('div');
     modalEl.id = 'lw-vault-modal';
     modalEl.className = 'lw-vault-overlay';
+    modalEl.style.backgroundColor = '#040d1f';
     modalEl.innerHTML =
       '<div class="lw-vault-shell">' +
       '  <div class="lw-vault-top">' +
@@ -609,8 +612,8 @@
       '    </div>' +
       '    <div class="lw-vault-right">' +
       '      <div class="lw-vault-tabs">' +
-               CATEGORIES.map(function (c) {
-                 return '<button type="button" class="lw-vault-tab' + (c === activeCat ? ' is-active' : '') + '" data-vtab="' + c + '">' + CAT_LABELS[c] + '</button>';
+               UI_TABS.map(function (c) {
+                 return '<button type="button" class="lw-vault-tab' + (c === activeTab ? ' is-active' : '') + '" data-vtab="' + c + '">' + CAT_LABELS[c] + '</button>';
                }).join('') +
       '      </div>' +
       '      <div class="lw-vault-grid"></div>' +
@@ -627,40 +630,37 @@
 
     modalEl.querySelectorAll('.lw-vault-tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
-        const nextCat = tab.getAttribute('data-vtab');
-        if (!nextCat || nextCat === activeCat) return;
+        const nextTab = tab.getAttribute('data-vtab');
+        if (!nextTab || nextTab === activeTab) return;
         sfxUI('tab');
-        activeCat = nextCat;
+        activeTab = nextTab;
         modalEl.querySelectorAll('.lw-vault-tab').forEach(function (t) {
-          t.classList.toggle('is-active', t.getAttribute('data-vtab') === activeCat);
+          t.classList.toggle('is-active', t.getAttribute('data-vtab') === activeTab);
         });
-        const eqNow = getRawEquipped();
-        const list = getItems(activeCat);
-        previewItem = findItem(activeCat, eqNow[activeCat]) || (list[0] ? Object.assign({ category: activeCat }, list[0]) : null);
-        renderCategoryGrid(false);
+        renderActiveTab();
         updateActionUI();
-        sync3DPreview(previewItem);
+        sync3DPreview(activeTab === 'EMOTE' ? previewItem : null);
       });
     });
 
     modalEl.querySelector('.lw-vault-action-btn').addEventListener('click', function () {
-      if (!previewItem) return;
-      if (isUnlocked(previewItem.category, previewItem.id)) {
-        if (equipItem(previewItem.category, previewItem.id)) {
+      if (activeTab !== 'EMOTE' || !previewItem) return;
+      if (isUnlocked('EMOTE', previewItem.id)) {
+        if (equipItem('EMOTE', previewItem.id)) {
           sfxUI('claim');
-          toast(isHI() ? (previewItem.name + ' पहना गया!') : (previewItem.name + ' equipped!'));
+          toast(isHI() ? (previewItem.name + ' सेट हो गया!') : (previewItem.name + ' equipped!'));
         }
       } else {
-        buyItem(previewItem.category, previewItem.id);
+        buyItem('EMOTE', previewItem.id);
       }
       updateGridSelectionWithoutRebuild();
       updateActionUI();
       sync3DPreview(previewItem);
     });
 
-    renderCategoryGrid(false);
+    renderActiveTab();
     updateActionUI();
-    sync3DPreview(previewItem);
+    sync3DPreview(activeTab === 'EMOTE' ? previewItem : null);
   }
 
   window.LW = window.LW || {};
