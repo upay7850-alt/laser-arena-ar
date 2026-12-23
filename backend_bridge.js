@@ -1,8 +1,8 @@
-/* backend_bridge.js - Laser Arena AR v3.7 (Supabase Cloud, Leaderboard, Friends/Presence/Room-Invite Hooks & Play Billing Bridge) */
+/* backend_bridge.js - Laser Arena AR v3.9.0 (Friend Requests Inbox, Exact UID Lookup, Supabase-Ready Hooks, Local Pending Fallback & Play Billing Bridge) */
 (function () {
   // =========================================================================
   // FUTURE SETUP: जब Supabase जोड़ना हो तो बस नीचे URL और ANON KEY पेस्ट करें।
-  // तब तक गेम बिना किसी नेटवर्क एरर के 100% लोकल + PeerJS पर चलेगा।
+  // तब तक गेम बिना किसी नेटवर्क एरर के 100% लोकल + PeerJS लाइव पर चलेगा।
   // =========================================================================
   const BACKEND_CONFIG = {
     SUPABASE_URL: '',       // उदाहरण: 'https://your-project-id.supabase.co'
@@ -10,6 +10,7 @@
     PROFILE_TABLE: 'player_profiles',
     LEADERBOARD_TABLE: 'leaderboard_scores',
     FRIENDS_TABLE: 'player_friends',
+    FRIEND_REQUESTS_TABLE: 'friend_requests',
     INVITES_TABLE: 'room_invites',
     PLAY_BILLING_SERVICE: 'https://play.google.com/billing'
   };
@@ -40,9 +41,19 @@
       id bigserial primary key,
       owner_uid text not null,
       friend_uid text not null,
-      status text default 'accepted', -- 'pending' | 'accepted'
+      status text default 'accepted',
       created_at timestamptz default now(),
       unique (owner_uid, friend_uid)
+    );
+    create table if not exists friend_requests (
+      id bigserial primary key,
+      from_uid text not null,
+      from_name text not null,
+      from_weapon text default 'spark9',
+      to_uid text not null,
+      status text default 'pending', -- 'pending' | 'accepted' | 'rejected'
+      created_at timestamptz default now(),
+      unique (from_uid, to_uid)
     );
     create table if not exists room_invites (
       id bigserial primary key,
@@ -50,7 +61,7 @@
       from_name text not null,
       to_uid text not null,
       room_code text not null,
-      mode text default 'CLASH3D',
+      mode text default 'PARTY', -- 'PARTY' | 'CLASH3D'
       status text default 'pending', -- 'pending' | 'accepted' | 'rejected'
       created_at timestamptz default now()
     );
@@ -58,16 +69,29 @@
   */
 
   const SESSION_KEY = 'lwar_cloud_session_v1';
+  const LOCAL_REQ_KEY = 'lwar_friend_requests_v1';
   const ONLINE_WINDOW_MS = 90000;
   const INVITE_TTL_MS = 65000;
+  const MAX_LOCAL_REQUESTS = 30;
 
   let pushTimer = null;
   let presenceTimer = null;
   let invitePollTimer = null;
+  let friendReqPollTimer = null;
   let lastPushedHash = '';
   let initialized = false;
   let inviteHandler = null;
+  let friendRequestHandler = null;
   const seenInviteIds = {};
+  const seenFriendReqIds = {};
+
+  function normUid(raw) {
+    return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  }
+
+  function safeQueryText(raw) {
+    return String(raw || '').trim().replace(/[(),*%"']/g, '').slice(0, 32);
+  }
 
   function isConfigured() {
     return Boolean(
@@ -84,9 +108,21 @@
   function getMyUID() {
     const LW = window.LW;
     if (!LW) return '';
-    if (typeof LW.getUID === 'function') return String(LW.getUID() || '').trim();
-    if (LW.state) return String(LW.state.uid || LW.state.id || '').trim();
+    if (typeof LW.getUID === 'function') return normUid(LW.getUID());
+    if (LW.state) return normUid(LW.state.uid || LW.state.id || '');
     return '';
+  }
+
+  function getMyName() {
+    return (window.LW && window.LW.state && window.LW.state.name)
+      ? String(window.LW.state.name).trim().slice(0, 18)
+      : 'PLAYER';
+  }
+
+  function getMyWeapon() {
+    return (window.LW && window.LW.state && window.LW.state.equippedWeapon)
+      ? String(window.LW.state.equippedWeapon).trim().toLowerCase()
+      : 'spark9';
   }
 
   function getSession() {
@@ -105,6 +141,73 @@
       if (!sess) localStorage.removeItem(SESSION_KEY);
       else localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
     } catch (e) {}
+  }
+
+  // लोकल फ्रेंड रिक्वेस्ट इनबॉक्स (PeerJS लाइव व पेज रिफ्रेश दोनों में सुरक्षित — कभी Friends काउंट में नहीं जुड़ता!)
+  function readLocalPendingRequests() {
+    try {
+      const raw = localStorage.getItem(LOCAL_REQ_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) return [];
+      const myUid = getMyUID();
+      const seen = {};
+      return arr.filter(function (r) {
+        const u = normUid(r && r.fromUid);
+        if (!u || (myUid && u === myUid) || seen[u]) return false;
+        seen[u] = true;
+        return true;
+      }).map(function (r) {
+        return {
+          id: r.id || ('local_' + normUid(r.fromUid)),
+          source: r.source || 'peer',
+          fromUid: normUid(r.fromUid),
+          fromName: String(r.fromName || r.fromUid || 'PLAYER').trim().slice(0, 18),
+          fromWeapon: String(r.fromWeapon || 'spark9').toLowerCase(),
+          createdAt: Number(r.createdAt || Date.now())
+        };
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeLocalPendingRequests(list) {
+    try {
+      const safe = Array.isArray(list) ? list.slice(0, MAX_LOCAL_REQUESTS) : [];
+      localStorage.setItem(LOCAL_REQ_KEY, JSON.stringify(safe));
+      window.dispatchEvent(new CustomEvent('lw:friend-requests-updated', { detail: { count: safe.length } }));
+    } catch (e) {}
+  }
+
+  function addLocalPendingRequest(req) {
+    const r = req || {};
+    const fromUid = normUid(r.fromUid);
+    const myUid = getMyUID();
+    if (!fromUid || (myUid && fromUid === myUid)) return null;
+
+    const existing = readLocalPendingRequests();
+    const entry = {
+      id: r.id || ('peer_' + fromUid),
+      source: r.source || 'peer',
+      fromUid: fromUid,
+      fromName: String(r.fromName || fromUid).trim().slice(0, 18),
+      fromWeapon: String(r.fromWeapon || 'spark9').toLowerCase(),
+      createdAt: Number(r.createdAt || Date.now())
+    };
+    const next = [entry].concat(existing.filter(function (item) {
+      return item.fromUid !== fromUid;
+    })).slice(0, MAX_LOCAL_REQUESTS);
+    writeLocalPendingRequests(next);
+    return entry;
+  }
+
+  function removeLocalPendingRequest(fromUid) {
+    const target = normUid(fromUid);
+    if (!target) return false;
+    const prev = readLocalPendingRequests();
+    const next = prev.filter(function (item) { return item.fromUid !== target; });
+    writeLocalPendingRequests(next);
+    return next.length !== prev.length;
   }
 
   function parseOAuthRedirect() {
@@ -202,10 +305,8 @@
     if (payloadStr === lastPushedHash) return true;
 
     const base = getBase();
-    const myUid = String(stateObj.uid || getMyUidSafe() || '').trim();
+    const myUid = normUid(stateObj.uid || getMyUID());
     const nowIso = new Date().toISOString();
-
-    function getMyUidSafe() { return getMyUID(); }
 
     try {
       const profileRes = await fetch(base + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE, {
@@ -282,8 +383,7 @@
   }
 
   // =========================================================================
-  // FRIENDS, PRESENCE & PEERJS -> SUPABASE ROOM INVITE HOOKS
-  // (lobby_v2.js सीधे इन्हीं फ़ंक्शन को कॉल करता है — बाद में बस Supabase की डालनी है!)
+  // FRIENDS, EXACT UID PREVIEW LOOKUP, REQUEST INBOX & ROOM INVITES
   // =========================================================================
   function isOnlineTimestamp(isoStr) {
     if (!isoStr) return false;
@@ -310,12 +410,37 @@
     }
   }
 
+  async function lookupPlayerByUid(rawUid) {
+    const uid = normUid(rawUid);
+    if (!uid) return { found: false, reason: 'INVALID', uid: '' };
+    if (!isConfigured()) return { found: false, reason: 'NOT_CONFIGURED', source: 'local', uid: uid };
+    try {
+      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
+        '?select=uid,callsign,weapon,online_at&uid=eq.' + encodeURIComponent(uid) + '&limit=1';
+      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
+      if (!res.ok) return { found: false, reason: 'NETWORK', uid: uid };
+      const rows = await res.json();
+      if (!Array.isArray(rows) || !rows.length) return { found: false, reason: 'NOT_FOUND', uid: uid };
+      const r = rows[0];
+      return {
+        found: true,
+        source: 'supabase',
+        uid: normUid(r.uid || uid),
+        name: String(r.callsign || 'PLAYER').trim().slice(0, 18),
+        weapon: String(r.weapon || 'spark9').toLowerCase(),
+        online: isOnlineTimestamp(r.online_at)
+      };
+    } catch (e) {
+      return { found: false, reason: 'NETWORK', uid: uid };
+    }
+  }
+
   async function searchPlayerByQuery(rawQuery) {
-    const q = String(rawQuery || '').trim();
+    const q = safeQueryText(rawQuery);
     if (!q || !isConfigured()) return [];
     try {
       const safe = encodeURIComponent('%' + q + '%');
-      const exact = encodeURIComponent(q.toUpperCase());
+      const exact = encodeURIComponent(normUid(q));
       const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
         '?select=uid,callsign,weapon,online_at&or=(uid.eq.' + exact + ',callsign.ilike.' + safe + ')&limit=12';
       const res = await fetch(url, { method: 'GET', headers: authHeaders() });
@@ -324,7 +449,7 @@
       if (!Array.isArray(rows)) return [];
       return rows.map(function (r) {
         return {
-          uid: r.uid || '',
+          uid: normUid(r.uid),
           name: r.callsign || 'PLAYER',
           weapon: r.weapon || 'spark9',
           online: isOnlineTimestamp(r.online_at)
@@ -338,18 +463,20 @@
   async function syncFriendsPresence(friendUids) {
     if (!isConfigured() || !Array.isArray(friendUids) || !friendUids.length) return {};
     try {
-      const list = friendUids.map(function (u) { return '"' + String(u).replace(/"/g, '') + '"'; }).join(',');
+      const cleanUids = friendUids.map(normUid).filter(Boolean);
+      if (!cleanUids.length) return {};
       const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
-        '?select=uid,callsign,weapon,online_at&uid=in.(' + encodeURIComponent(list) + ')';
+        '?select=uid,callsign,weapon,online_at&uid=in.(' + cleanUids.join(',') + ')';
       const res = await fetch(url, { method: 'GET', headers: authHeaders() });
       if (!res.ok) return {};
       const rows = await res.json();
       const map = {};
       if (Array.isArray(rows)) {
         rows.forEach(function (r) {
-          if (!r.uid) return;
-          map[r.uid] = {
-            uid: r.uid,
+          const u = normUid(r.uid);
+          if (!u) return;
+          map[u] = {
+            uid: u,
             name: r.callsign || 'PLAYER',
             weapon: r.weapon || 'spark9',
             online: isOnlineTimestamp(r.online_at)
@@ -367,7 +494,7 @@
     if (!isConfigured() || !myUid) return [];
     try {
       const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE +
-        '?select=friend_uid,status&owner_uid=eq.' + encodeURIComponent(myUid);
+        '?select=friend_uid,status&owner_uid=eq.' + encodeURIComponent(myUid) + '&status=eq.accepted';
       const res = await fetch(url, { method: 'GET', headers: authHeaders() });
       if (!res.ok) return [];
       const rows = await res.json();
@@ -377,47 +504,171 @@
     }
   }
 
-  async function sendFriendRequest(targetUid) {
+  async function fetchIncomingFriendRequests() {
+    const localList = readLocalPendingRequests();
     const myUid = getMyUID();
-    const to = String(targetUid || '').trim().toUpperCase();
-    if (!isConfigured() || !myUid || !to || to === myUid) {
-      return { ok: false, reason: 'NOT_CONFIGURED_OR_INVALID' };
-    }
+    if (!isConfigured() || !myUid) return localList;
+
     try {
-      const res = await fetch(getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE, {
+      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE +
+        '?select=id,from_uid,from_name,from_weapon,created_at' +
+        '&to_uid=eq.' + encodeURIComponent(myUid) +
+        '&status=eq.pending&order=created_at.desc&limit=25';
+      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
+      if (!res.ok) return localList;
+      const rows = await res.json();
+      const mergedMap = {};
+      localList.forEach(function (it) { mergedMap[it.fromUid] = it; });
+
+      if (Array.isArray(rows)) {
+        rows.forEach(function (r) {
+          const fu = normUid(r.from_uid);
+          if (!fu || fu === myUid) return;
+          const entry = {
+            id: r.id,
+            source: 'supabase',
+            fromUid: fu,
+            fromName: String(r.from_name || fu).trim().slice(0, 18),
+            fromWeapon: String(r.from_weapon || 'spark9').toLowerCase(),
+            createdAt: Date.parse(r.created_at || '') || Date.now()
+          };
+          mergedMap[fu] = entry;
+          if (!seenFriendReqIds[r.id]) {
+            seenFriendReqIds[r.id] = true;
+            if (typeof friendRequestHandler === 'function') {
+              try { friendRequestHandler(entry); } catch (e) {}
+            }
+          }
+        });
+      }
+      const out = Object.keys(mergedMap).map(function (k) { return mergedMap[k]; });
+      out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      return out;
+    } catch (e) {
+      return localList;
+    }
+  }
+
+  // हमेशा 'pending' रिक्वेस्ट भेजें (कभी सीधे 'accepted' नहीं!)
+  async function sendFriendRequest(targetUid, meta) {
+    const myUid = getMyUID();
+    const to = normUid(targetUid);
+    if (!myUid || !to || to === myUid) return { ok: false, reason: 'INVALID' };
+    if (!isConfigured()) return { ok: false, reason: 'NOT_CONFIGURED' };
+
+    const m = meta || {};
+    try {
+      const res = await fetch(getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE, {
         method: 'POST',
         headers: authHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify({ owner_uid: myUid, friend_uid: to, status: 'accepted' })
+        body: JSON.stringify({
+          from_uid: myUid,
+          from_name: String(m.fromName || getMyName()).slice(0, 18),
+          from_weapon: String(m.fromWeapon || getMyWeapon()).toLowerCase(),
+          to_uid: to,
+          status: 'pending'
+        })
       });
-      return { ok: res.ok };
+      return { ok: res.ok, source: 'supabase' };
     } catch (e) {
       return { ok: false, reason: 'NETWORK' };
     }
   }
 
   async function acceptFriendRequest(fromUid) {
-    return sendFriendRequest(fromUid);
+    const myUid = getMyUID();
+    const from = normUid(fromUid);
+    removeLocalPendingRequest(from);
+    if (!myUid || !from || from === myUid) return { ok: false, reason: 'INVALID' };
+    if (!isConfigured()) return { ok: true, source: 'local' };
+
+    try {
+      const base = getBase();
+      await fetch(
+        base + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE +
+          '?from_uid=eq.' + encodeURIComponent(from) + '&to_uid=eq.' + encodeURIComponent(myUid),
+        {
+          method: 'PATCH',
+          headers: authHeaders({ 'Prefer': 'return=minimal' }),
+          body: JSON.stringify({ status: 'accepted' })
+        }
+      ).catch(function () {});
+
+      const res = await fetch(base + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE, {
+        method: 'POST',
+        headers: authHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify([
+          { owner_uid: myUid, friend_uid: from, status: 'accepted' },
+          { owner_uid: from, friend_uid: myUid, status: 'accepted' }
+        ])
+      });
+      return { ok: res.ok, source: 'supabase' };
+    } catch (e) {
+      return { ok: false, reason: 'NETWORK' };
+    }
+  }
+
+  async function rejectFriendRequest(fromUid) {
+    const myUid = getMyUID();
+    const from = normUid(fromUid);
+    removeLocalPendingRequest(from);
+    if (!from) return { ok: false, reason: 'INVALID' };
+    if (!isConfigured() || !myUid) return { ok: true, source: 'local' };
+
+    try {
+      const res = await fetch(
+        getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE +
+          '?from_uid=eq.' + encodeURIComponent(from) + '&to_uid=eq.' + encodeURIComponent(myUid),
+        {
+          method: 'PATCH',
+          headers: authHeaders({ 'Prefer': 'return=minimal' }),
+          body: JSON.stringify({ status: 'rejected' })
+        }
+      );
+      return { ok: res.ok, source: 'supabase' };
+    } catch (e) {
+      return { ok: false, reason: 'NETWORK' };
+    }
+  }
+
+  async function removeFriend(friendUid) {
+    const myUid = getMyUID();
+    const target = normUid(friendUid);
+    if (!target) return { ok: false, reason: 'INVALID' };
+    if (!isConfigured() || !myUid) return { ok: true, source: 'local' };
+
+    try {
+      const base = getBase();
+      const q = '?or=(and(owner_uid.eq.' + encodeURIComponent(myUid) + ',friend_uid.eq.' + encodeURIComponent(target) + '),' +
+        'and(owner_uid.eq.' + encodeURIComponent(target) + ',friend_uid.eq.' + encodeURIComponent(myUid) + '))';
+      const res = await fetch(base + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE + q, {
+        method: 'DELETE',
+        headers: authHeaders({ 'Prefer': 'return=minimal' })
+      });
+      return { ok: res.ok, source: 'supabase' };
+    } catch (e) {
+      return { ok: false, reason: 'NETWORK' };
+    }
   }
 
   async function sendRoomInvite(payload) {
     const p = payload || {};
     const myUid = getMyUID();
-    const toUid = String(p.toUid || '').trim().toUpperCase();
-    const roomCode = String(p.roomCode || '').trim().toUpperCase();
+    const toUid = normUid(p.toUid);
+    const roomCode = normUid(p.roomCode);
     if (!isConfigured() || !myUid || !toUid || !roomCode) {
       return { ok: false, reason: 'NOT_CONFIGURED' };
     }
-    const myName = (window.LW && window.LW.state && window.LW.state.name) ? window.LW.state.name : 'PLAYER';
     try {
       const res = await fetch(getBase() + '/rest/v1/' + BACKEND_CONFIG.INVITES_TABLE, {
         method: 'POST',
         headers: authHeaders({ 'Prefer': 'return=minimal' }),
         body: JSON.stringify({
           from_uid: myUid,
-          from_name: String(myName).slice(0, 18),
+          from_name: getMyName(),
           to_uid: toUid,
           room_code: roomCode,
-          mode: String(p.mode || 'CLASH3D'),
+          mode: String(p.mode || 'PARTY'),
           status: 'pending'
         })
       });
@@ -449,10 +700,10 @@
             inviteHandler({
               id: inv.id,
               source: 'supabase',
-              fromUid: inv.from_uid,
+              fromUid: normUid(inv.from_uid),
               fromName: inv.from_name,
-              roomCode: inv.room_code,
-              mode: inv.mode
+              roomCode: normUid(inv.room_code),
+              mode: inv.mode || 'PARTY'
             });
           } catch (e) {}
         }
@@ -484,18 +735,22 @@
     inviteHandler = typeof fn === 'function' ? fn : null;
   }
 
+  function setFriendRequestHandler(fn) {
+    friendRequestHandler = typeof fn === 'function' ? fn : null;
+  }
+
   function startRealtimeLoops() {
     clearInterval(presenceTimer);
     clearInterval(invitePollTimer);
+    clearInterval(friendReqPollTimer);
     if (!isConfigured()) return;
     presenceTimer = setInterval(pingPresence, 45000);
     invitePollTimer = setInterval(pollRoomInvites, 9000);
+    friendReqPollTimer = setInterval(fetchIncomingFriendRequests, 15000);
   }
 
   function signInWithGoogle() {
-    if (!isConfigured()) {
-      return { ok: false, reason: 'NOT_CONFIGURED' };
-    }
+    if (!isConfigured()) return { ok: false, reason: 'NOT_CONFIGURED' };
     try {
       const redirectTo = window.location.origin + window.location.pathname;
       const authUrl = getBase() + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(redirectTo);
@@ -510,6 +765,7 @@
     clearTimeout(pushTimer);
     clearInterval(presenceTimer);
     clearInterval(invitePollTimer);
+    clearInterval(friendReqPollTimer);
     saveSession(null);
     if (window.LW && window.LW.state) {
       window.LW.state.authProvider = 'guest';
@@ -579,6 +835,7 @@
       await pullCloudProfile();
       if (typeof window.LW.save === 'function') window.LW.save();
       pingPresence();
+      fetchIncomingFriendRequests();
       startRealtimeLoops();
     }
   }
@@ -591,6 +848,7 @@
     } else if (!document.hidden && isConfigured()) {
       pingPresence();
       pollRoomInvites();
+      fetchIncomingFriendRequests();
     }
   });
 
@@ -605,12 +863,20 @@
     pullCloudProfile: pullCloudProfile,
     pushCloudStateNow: pushCloudStateNow,
     fetchLeaderboard: fetchLeaderboard,
-    // Friends / Presence / Invite Hooks (Ready for Supabase!)
+    // Friends, Exact Lookup, Pending Request Inbox & Invites
+    lookupPlayerByUid: lookupPlayerByUid,
     searchPlayerByQuery: searchPlayerByQuery,
     syncFriendsPresence: syncFriendsPresence,
     fetchFriendsList: fetchFriendsList,
+    fetchIncomingFriendRequests: fetchIncomingFriendRequests,
+    getLocalPendingRequests: readLocalPendingRequests,
+    addLocalPendingRequest: addLocalPendingRequest,
+    removeLocalPendingRequest: removeLocalPendingRequest,
     sendFriendRequest: sendFriendRequest,
     acceptFriendRequest: acceptFriendRequest,
+    rejectFriendRequest: rejectFriendRequest,
+    removeFriend: removeFriend,
+    setFriendRequestHandler: setFriendRequestHandler,
     sendRoomInvite: sendRoomInvite,
     pollRoomInvites: pollRoomInvites,
     respondRoomInvite: respondRoomInvite,
