@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.8.1 (Real Multi-Tone Part-Based PBR Gun Skins via Gun-Space Shader, Zero Flat Tint, Safe Auto-Refit & Solaris Clean) */
+/* weapon3d.js - Laser Arena AR v3.8.2 (Exact Barrel Bore Hole Tracer with Zero Gap, Outlier-Safe Solaris Bounding Box & Multi-Tone PBR Finish) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -16,7 +16,6 @@
   let cibHadOrig = false;
   let cibOrigFn = null;
 
-  // असली मल्टी-टोन स्किन पैलेट: पूरी गन नहीं, केवल चुने हुए हिस्से (Slide, Barrel, Trigger) अलग-अलग रंगों में चमकेंगे
   const MULTI_TONE_SKINS = {
     MASTERY: {
       slide: 0xdbeafe, slideStr: 0.58,
@@ -104,9 +103,7 @@
         return;
       }
       const s = document.createElement('script');
-      s.src = src;
-      s.async = true;
-      s.setAttribute('data-lw-dyn', src);
+      s.src = src; s.async = true; s.setAttribute('data-lw-dyn', src);
       s.onload = function () { s.setAttribute('data-loaded', '1'); resolve(); };
       s.onerror = function (err) { s.setAttribute('data-error', '1'); reject(err); };
       document.head.appendChild(s);
@@ -160,15 +157,14 @@
   function validateGLBBuffer(buf, url) {
     if (!buf || buf.byteLength < 12) throw new Error('Empty/corrupt GLB (' + (buf ? buf.byteLength : 0) + ' B)');
     const view = new DataView(buf);
-    const bytes = new Uint8Array(buf, 0, Math.min(40, buf.byteLength));
-    const head4 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    const head4 = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
     if (head4 === 'glTF') {
       if (view.getUint32(4, true) !== 2) throw new Error('Unsupported GLB version');
       if (view.getUint32(8, true) > buf.byteLength) throw new Error('Truncated GLB');
       return;
     }
     let headStr = '';
-    for (let i = 0; i < Math.min(24, bytes.length); i++) headStr += String.fromCharCode(bytes[i]);
+    for (let i = 0; i < Math.min(24, buf.byteLength); i++) headStr += String.fromCharCode(view.getUint8(i));
     if (/^\s*<(!do|htm)/i.test(headStr)) throw new Error('HTML page returned (404)');
     if (/^\s*\{/.test(headStr)) return;
     throw new Error('Invalid GLB header: ' + url);
@@ -229,11 +225,8 @@
       const totalLen = 12 + 8 + paddedJsonLen + binTail.length;
       const out = new Uint8Array(totalLen);
       const outView = new DataView(out.buffer);
-      outView.setUint32(0, 0x46546C67, true);
-      outView.setUint32(4, 2, true);
-      outView.setUint32(8, totalLen, true);
-      outView.setUint32(12, paddedJsonLen, true);
-      outView.setUint32(16, 0x4E4F534A, true);
+      outView.setUint32(0, 0x46546C67, true); outView.setUint32(4, 2, true); outView.setUint32(8, totalLen, true);
+      outView.setUint32(12, paddedJsonLen, true); outView.setUint32(16, 0x4E4F534A, true);
       out.set(newJsonRaw, 20);
       for (let i = newJsonRaw.length; i < paddedJsonLen; i++) out[20 + i] = 0x20;
       if (binTail.length > 0) out.set(binTail, 20 + paddedJsonLen);
@@ -367,7 +360,6 @@
     });
   }
 
-  // असली मल्टी-टोन पार्ट-आधारित स्किन: ग्रिप/फ्रेम काला असली, सिर्फ़ स्लाइड, बैरल और ट्रिगर पर अलग-अलग मेटैलिक रंग!
   function applyFinishToModel(root, finishId, optionalNormBox) {
     const THREE = window.THREE;
     if (!root || !THREE || !finishId || finishId === 'FACTORY') return null;
@@ -379,7 +371,6 @@
     const box = (optionalNormBox && !optionalNormBox.isEmpty())
       ? optionalNormBox.clone()
       : new THREE.Box3().setFromObject(root);
-    // यदि optionalNormBox पास न हो तो वर्ल्ड बॉक्स को लोकल में सुरक्षित मानें
     const minVec = box.min.clone();
     const maxVec = box.max.clone();
 
@@ -399,8 +390,6 @@
       mats.forEach(function (m, mIdx) {
         if (!m || !m.isMeshStandardMaterial) return;
         const mName = String((m.name || '') + ' ' + (node.name || '')).toLowerCase();
-
-        // यदि अलग-अलग मेश नाम वाले भाग हों तो सीधे सटीक पार्ट कलरिंग + शेडर डिटेल
         const isGripOrFrame = /grip|handle|stock|frame|lower|body/.test(mName);
         if (isGripOrFrame) {
           if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.45);
@@ -466,6 +455,25 @@
     return null;
   }
 
+  // केवल वैध मेशेस से सटीक टाइट बाउंड्स निकालें (SOLARIS जैसे आउटलायर्स / भटके वर्टेक्स खत्म!)
+  function computeStrictMeshBounds(rootObj) {
+    const THREE = window.THREE;
+    const box = new THREE.Box3();
+    let meshFound = false;
+    rootObj.traverse(function (node) {
+      if (!node.isMesh || !node.geometry) return;
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      const geomBox = node.geometry.boundingBox;
+      if (!geomBox || geomBox.isEmpty()) return;
+      const sz = geomBox.getSize(new THREE.Vector3());
+      if (sz.length() < 0.001 || sz.length() > 500) return;
+      const mBox = geomBox.clone().applyMatrix4(node.matrixWorld);
+      if (meshFound) box.union(mBox);
+      else { box.copy(mBox); meshFound = true; }
+    });
+    return meshFound ? box : new THREE.Box3().setFromObject(rootObj);
+  }
+
   function analyzeAndStandardizeWeapon(rawScene, targetLength) {
     const THREE = window.THREE;
     const inner = rawScene.clone(true);
@@ -474,7 +482,7 @@
     const gLen = new THREE.Group();
     gLen.add(inner);
     gLen.updateMatrixWorld(true);
-    let box = new THREE.Box3().setFromObject(gLen);
+    let box = computeStrictMeshBounds(gLen);
     let size = box.getSize(new THREE.Vector3());
 
     if (size.x >= size.y && size.x > size.z * 1.1) gLen.rotation.y = Math.PI / 2;
@@ -483,7 +491,7 @@
     const gRoll = new THREE.Group();
     gRoll.add(gLen);
     gRoll.updateMatrixWorld(true);
-    box = new THREE.Box3().setFromObject(gRoll);
+    box = computeStrictMeshBounds(gRoll);
     size = box.getSize(new THREE.Vector3());
 
     if (size.x > size.y * 1.15) {
@@ -492,7 +500,7 @@
     }
 
     const vTmp = new THREE.Vector3();
-    box = new THREE.Box3().setFromObject(gRoll);
+    box = computeStrictMeshBounds(gRoll);
     const midY = (box.min.y + box.max.y) * 0.5;
     let sumY = 0, cntY = 0;
     inner.traverse(function (node) {
@@ -512,7 +520,7 @@
     const gFlip = new THREE.Group();
     gFlip.add(gRoll);
     gFlip.updateMatrixWorld(true);
-    box = new THREE.Box3().setFromObject(gFlip);
+    box = computeStrictMeshBounds(gFlip);
     size = box.getSize(new THREE.Vector3());
     const sliceDepth = Math.max(0.001, size.z) * 0.22;
     let minEndMinY = Infinity, minEndMaxY = -Infinity, minEndCnt = 0;
@@ -542,7 +550,7 @@
       gFlip.updateMatrixWorld(true);
     }
 
-    box = new THREE.Box3().setFromObject(gFlip);
+    box = computeStrictMeshBounds(gFlip);
     const center = box.getCenter(new THREE.Vector3());
     size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
@@ -554,15 +562,19 @@
     normWrap.scale.setScalar(scale);
     normWrap.updateMatrixWorld(true);
 
-    let normBox = new THREE.Box3().setFromObject(normWrap);
+    let normBox = computeStrictMeshBounds(normWrap);
     const normCenter = normBox.getCenter(new THREE.Vector3());
     normWrap.position.sub(normCenter);
     normWrap.updateMatrixWorld(true);
-    normBox = new THREE.Box3().setFromObject(normWrap);
+    normBox = computeStrictMeshBounds(normWrap);
 
     const normSize = normBox.getSize(new THREE.Vector3());
+    const tipZThresh = normBox.max.z - normSize.z * 0.08;
+
+    // आयरन साइट को छोड़कर ठीक बैरल के गोल छेद (Bore Hole) के वर्टेक्स का औसत निकालें
     let tipSumX = 0, tipSumY = 0, tipCnt = 0;
-    const tipZThresh = normBox.max.z - normSize.z * 0.1;
+    const boreMinY = normBox.min.y + normSize.y * 0.36;
+    const boreMaxY = normBox.max.y - normSize.y * 0.22; // आयरन साइट का ऊपरी हिस्सा फ़िल्टर!
 
     inner.traverse(function (node) {
       if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
@@ -570,7 +582,7 @@
       const step = Math.max(1, Math.floor(pos.count / 900));
       for (let i = 0; i < pos.count; i += step) {
         vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
-        if (vTmp.z >= tipZThresh && vTmp.y > normBox.min.y + normSize.y * 0.35) {
+        if (vTmp.z >= tipZThresh && vTmp.y >= boreMinY && vTmp.y <= boreMaxY) {
           tipSumX += vTmp.x; tipSumY += vTmp.y; tipCnt++;
         }
       }
@@ -578,10 +590,10 @@
 
     const invS = 1 / scale;
     const muzzleX = (tipCnt > 0 ? (tipSumX / tipCnt) : 0) * invS;
-    const muzzleY = (tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.max.y - normSize.y * 0.28)) * invS;
+    // यदि वर्टेक्स न मिलें तो बैरल बोर का सटीक केंद्र
+    const muzzleY = (tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.min.y + normSize.y * 0.52)) * invS;
     const muzzleZ = normBox.max.z * invS;
 
-    // लोकल बॉक्स (normWrap स्केल से पहले) ताकि shader का nP 100% सटीक रहे
     const localNormBox = new THREE.Box3(
       normBox.min.clone().sub(normWrap.position).multiplyScalar(invS),
       normBox.max.clone().sub(normWrap.position).multiplyScalar(invS)
@@ -663,7 +675,7 @@
     const THREE = window.THREE;
     if (!camera || !obj || !THREE) return;
     obj.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(obj);
+    const box = computeStrictMeshBounds(obj);
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -809,19 +821,37 @@
       },
       updateSize: updateSize,
       refit: refitNow,
+      // 0-गैप: लेज़र ठीक बैरल के गोल छेद (Bore Center) से शुरू होगी, हवा से नहीं!
       fireTracer: function (colorHexStr) {
         if (!isAlive || !scene || !activeRig || !window.THREE) return;
         const THREE = window.THREE;
         const col = colorHexStr ? parseInt(String(colorHexStr).replace('#', ''), 16) : 0x38bdf8;
         pivot.position.z -= 0.08;
-        const muzzlePos = new THREE.Vector3(); activeRig.muzzleAnchor.getWorldPosition(muzzlePos);
+
+        const muzzlePos = new THREE.Vector3();
+        activeRig.muzzleAnchor.getWorldPosition(muzzlePos);
+
         const fwdDir = new THREE.Vector3(0, 0, 1).applyQuaternion(pivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
-        const flash = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 }));
-        flash.position.copy(muzzlePos); scene.add(flash); activeBeams.push({ mesh: flash, dir: new THREE.Vector3(0, 0, 0), life: 0.1, maxLife: 0.1 });
-        const boltGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 8); boltGeo.rotateX(Math.PI / 2);
-        const bolt = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 }));
-        bolt.position.copy(muzzlePos).addScaledVector(fwdDir, 0.36); bolt.lookAt(muzzlePos.clone().addScaledVector(fwdDir, 4));
-        scene.add(bolt); activeBeams.push({ mesh: bolt, dir: fwdDir, life: 0.35, maxLife: 0.35 });
+
+        const flash = new THREE.Mesh(
+          new THREE.SphereGeometry(0.045, 8, 8),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })
+        );
+        flash.position.copy(muzzlePos);
+        scene.add(flash);
+        activeBeams.push({ mesh: flash, dir: new THREE.Vector3(0, 0, 0), life: 0.1, maxLife: 0.1 });
+
+        const boltGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.82, 8);
+        boltGeo.rotateX(Math.PI / 2);
+        const bolt = new THREE.Mesh(
+          boltGeo,
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 })
+        );
+        // ठीक छेद के मुँह पर 0-गैप से जोड़ें!
+        bolt.position.copy(muzzlePos).addScaledVector(fwdDir, 0.41);
+        bolt.lookAt(muzzlePos.clone().addScaledVector(fwdDir, 4));
+        scene.add(bolt);
+        activeBeams.push({ mesh: bolt, dir: fwdDir, life: 0.35, maxLife: 0.35 });
       },
       destroy: function () {
         isAlive = false;

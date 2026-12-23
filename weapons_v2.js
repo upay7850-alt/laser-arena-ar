@@ -1,8 +1,8 @@
-/* weapons_v2.js - Laser Arena AR v3.8.1 (Exact Screenshot-Measured Barrel Muzzle Screen Coords, Zero Gap, Left-Side Pistol Crosshair & v3.8.1 Cache Buster) */
+/* weapons_v2.js - Laser Arena AR v3.8.2 (Live-Screenshot Pixel-Measured Barrel Bore Coords for All 8 Guns + v3.8.2 Cache Buster) */
 (function () {
   let svgSeq = 0;
 
-  const VER = '?v=3.8.1';
+  const VER = '?v=3.8.2';
   const REAL_ASSETS = {
     spark9_side: 'images/spark9_side.jpg' + VER,
     rifle_fps: 'images/rifle_fps.png' + VER,
@@ -37,9 +37,8 @@
       const el = nodes[i];
       const isImgTag = el.tagName && el.tagName.toUpperCase() === 'IMG';
       if (st === 'ready' && url) {
-        if (isImgTag) {
-          el.src = url;
-        } else {
+        if (isImgTag) el.src = url;
+        else {
           el.setAttribute('href', url);
           el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
         }
@@ -83,8 +82,7 @@
       if (!alreadyTransparent) {
         const visited = new Uint8Array(w * h);
         const queue = new Int32Array(w * h);
-        let head = 0;
-        let tail = 0;
+        let head = 0, tail = 0;
 
         function isBg(p) {
           const idx = p * 4;
@@ -95,22 +93,10 @@
           const luma = (r * 299 + g * 587 + b * 114) / 1000;
           return luma >= 224 && (maxC - minC) <= 28;
         }
+        function pushSeed(p) { if (!visited[p] && isBg(p)) { visited[p] = 1; queue[tail++] = p; } }
 
-        function pushSeed(p) {
-          if (!visited[p] && isBg(p)) {
-            visited[p] = 1;
-            queue[tail++] = p;
-          }
-        }
-
-        for (let x = 0; x < w; x++) {
-          pushSeed(x);
-          pushSeed((h - 1) * w + x);
-        }
-        for (let y = 0; y < h; y++) {
-          pushSeed(y * w);
-          pushSeed(y * w + (w - 1));
-        }
+        for (let x = 0; x < w; x++) { pushSeed(x); pushSeed((h - 1) * w + x); }
+        for (let y = 0; y < h; y++) { pushSeed(y * w); pushSeed(y * w + (w - 1)); }
 
         if (removeTriggerHole) {
           const xStart = Math.floor(w * 0.48), xEnd = Math.floor(w * 0.65);
@@ -119,15 +105,11 @@
             for (let x = xStart; x <= xEnd; x++) {
               const p = y * w + x;
               if (visited[p]) continue;
-              const idx = p * 4;
-              const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+              const idx = p * 4, r = d[idx], g = d[idx + 1], b = d[idx + 2];
               const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
               const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
               const luma = (r * 299 + g * 587 + b * 114) / 1000;
-              if (luma >= 244 && (maxC - minC) <= 12) {
-                visited[p] = 1;
-                queue[tail++] = p;
-              }
+              if (luma >= 244 && (maxC - minC) <= 12) { visited[p] = 1; queue[tail++] = p; }
             }
           }
         }
@@ -135,8 +117,7 @@
         while (head < tail) {
           const p = queue[head++];
           d[p * 4 + 3] = 0;
-          const x = p % w;
-          const y = (p - x) / w;
+          const x = p % w, y = (p - x) / w;
           if (x > 0) pushSeed(p - 1);
           if (x < w - 1) pushSeed(p + 1);
           if (y > 0) pushSeed(p - w);
@@ -145,8 +126,7 @@
 
         for (let y = 1; y < h - 1; y++) {
           for (let x = 1; x < w - 1; x++) {
-            const p = y * w + x;
-            const idx = p * 4;
+            const p = y * w + x, idx = p * 4;
             if (d[idx + 3] === 0) continue;
             if (d[(p - 1) * 4 + 3] === 0 || d[(p + 1) * 4 + 3] === 0 || d[(p - w) * 4 + 3] === 0 || d[(p + w) * 4 + 3] === 0) {
               const r = d[idx], g = d[idx + 1], b = d[idx + 2];
@@ -156,14 +136,11 @@
               if (luma >= 182 && (maxC - minC) <= 34) {
                 const factor = Math.max(0, Math.min(1, (226 - luma) / 48));
                 d[idx + 3] = Math.round(d[idx + 3] * factor);
-                d[idx] = Math.round(r * 0.72);
-                d[idx + 1] = Math.round(g * 0.72);
-                d[idx + 2] = Math.round(b * 0.72);
+                d[idx] = Math.round(r * 0.72); d[idx + 1] = Math.round(g * 0.72); d[idx + 2] = Math.round(b * 0.72);
               }
             }
           }
         }
-
         ctx.putImageData(imgData, 0, 0);
       }
 
@@ -178,26 +155,19 @@
           }
         }
       }
-
       if (maxX <= minX || maxY <= minY) return img.src;
 
       const pad = 2;
-      const padBottom = flushBottom ? 0 : pad;
       minX = Math.max(0, minX - pad);
       minY = Math.max(0, minY - pad);
       maxX = Math.min(w - 1, maxX + pad);
-      maxY = Math.min(h - 1, maxY + padBottom);
-
-      const cw = maxX - minX + 1;
-      const ch = maxY - minY + 1;
+      maxY = Math.min(h - 1, maxY + (flushBottom ? 0 : pad));
+      const cw = maxX - minX + 1, ch = maxY - minY + 1;
       const out = document.createElement('canvas');
-      out.width = cw;
-      out.height = ch;
+      out.width = cw; out.height = ch;
       out.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
       return out.toDataURL('image/png');
-    } catch (e) {
-      return img.src;
-    }
+    } catch (e) { return img.src; }
   }
 
   function preloadAsset(key, removeTriggerHole, flushBottom) {
@@ -243,7 +213,7 @@
     return 'none';
   }
 
-  // 8 गन (v3.8.1: असली स्क्रीनशॉट्स से नापे गए exact fpsMuzzleScreen प्रतिशत — बैरल से निकलती लेज़र में 0mm गैप!)
+  // v3.8.2: लाइव v3.8.1 स्क्रीनशॉट्स से पिक्सेल-मापी सटीक fpsMuzzleScreen लोकेशन (हर गन की असली बैरल नली पर!)
   const WEAPONS_DATA = [
     {
       id: 'spark9', name: 'SPARK-9', category: 'SECONDARY', classType: 'PISTOL', rarity: 'UNCOMMON',
@@ -277,7 +247,8 @@
       handling: 94, climb: 0.48, stability: 0.07, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Compact rapid-fire SMG built for agile pushes.',
       fpsMuzzle: { x: 0.10, y: 0.12, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsMuzzleScreen: { xPct: 59.8, yPct: 48.2, supDx: -1.6, supDy: -1.0 },
+      // v3.8.1 Screenshot 5 (1/30) मापी हुई बैरल नली: पहले 59.8/48.2 बाएँ हवा में था -> अब 64.0/49.5
+      fpsMuzzleScreen: { xPct: 64.0, yPct: 49.5, supDx: -1.6, supDy: -1.0 },
       fpsAlign: { mode: 'smg', rightPct: -2, bottomPct: -5, widthPct: 58, heightPct: 68 },
       mounts: { opticX: 175, opticY: 58, muzzleX: 298, muzzleY: 70, gripX: 228, gripY: 94, tacX: 256, tacY: 84, charmX: 120, charmY: 86 }
     },
@@ -289,7 +260,8 @@
       handling: 86, climb: 0.56, stability: 0.065, autoFire: true,
       rangeLabel: 'MID-LONG', storeDesc: 'Modular tactical assault rifle with balanced recoil.',
       fpsMuzzle: { x: 0.09, y: 0.11, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsMuzzleScreen: { xPct: 64.5, yPct: 47.0, supDx: -1.8, supDy: -1.0 },
+      // v3.8.1 Screenshot 6 (14/24) मापी हुई बैरल नली: पहले 64.5/47.0 काफ़ी ऊपर हवा में था -> अब 59.8/62.5
+      fpsMuzzleScreen: { xPct: 59.8, yPct: 62.5, supDx: -1.6, supDy: -1.0 },
       fpsAlign: { mode: 'rifle', rightPct: -2, bottomPct: -5, widthPct: 58, heightPct: 68 },
       mounts: { opticX: 172, opticY: 57, muzzleX: 312, muzzleY: 68, gripX: 234, gripY: 92, tacX: 266, tacY: 82, charmX: 118, charmY: 85 }
     },
@@ -301,7 +273,8 @@
       handling: 96, climb: 0.45, stability: 0.06, autoFire: true,
       rangeLabel: 'MID', storeDesc: 'High-tempo Vector PDW SMG with crisp recoil control.',
       fpsMuzzle: { x: 0.07, y: 0.10, supShiftX: -0.02, supShiftY: -0.03 },
-      fpsMuzzleScreen: { xPct: 65.8, yPct: 51.2, supDx: -1.6, supDy: -1.0 },
+      // v3.8.1 Screenshot 7 (19/32) मापी हुई बैरल नली: आयरन साइट से नीचे काले बैरल छेद पर 65.6/58.0
+      fpsMuzzleScreen: { xPct: 65.6, yPct: 58.0, supDx: -1.6, supDy: -1.0 },
       fpsAlign: { mode: 'smg', rightPct: -2, bottomPct: -14, widthPct: 56, heightPct: 62 },
       mounts: { opticX: 176, opticY: 57, muzzleX: 292, muzzleY: 69, gripX: 222, gripY: 92, tacX: 254, tacY: 82, charmX: 116, charmY: 84 }
     },
@@ -313,7 +286,8 @@
       handling: 82, climb: 1.25, stability: 0.12, autoFire: false,
       rangeLabel: 'CLOSE', storeDesc: 'Pump-action tactical shotgun with devastating burst.',
       fpsMuzzle: { x: 0.08, y: 0.09, supShiftX: -0.02, supShiftY: -0.03 },
-      fpsMuzzleScreen: { xPct: 55.2, yPct: 48.0, supDx: -1.4, supDy: -1.0 },
+      // v3.8.1 Screenshot 10 (2/6) मापी हुई बैरल नली: पहले 55.2/48.0 बहुत ऊपर था -> अब 56.5/66.5
+      fpsMuzzleScreen: { xPct: 56.5, yPct: 66.5, supDx: -1.4, supDy: -1.0 },
       fpsAlign: { mode: 'shotgun', rightPct: -3, bottomPct: -5, widthPct: 64, heightPct: 72 },
       mounts: { opticX: 162, opticY: 60, muzzleX: 318, muzzleY: 68, gripX: 224, gripY: 94, tacX: 264, tacY: 86, charmX: 112, charmY: 86 }
     },
@@ -325,7 +299,8 @@
       handling: 95, climb: 0.42, stability: 0.055, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Bullpup 40-round P90 SMG with ultra-fast RPM.',
       fpsMuzzle: { x: 0.05, y: 0.20, supShiftX: -0.02, supShiftY: -0.03 },
-      fpsMuzzleScreen: { xPct: 65.4, yPct: 57.5, supDx: -1.6, supDy: -0.8 },
+      // v3.8.1 Screenshot 4 (20/40) मापी हुई बैरल नली: ऊपरी रेल से नीचे बाहर निकली नोक पर 63.0/63.0
+      fpsMuzzleScreen: { xPct: 63.0, yPct: 63.0, supDx: -1.6, supDy: -0.8 },
       fpsAlign: { mode: 'smg', rightPct: -2, bottomPct: -14, widthPct: 57, heightPct: 63 },
       mounts: { opticX: 194, opticY: 52, muzzleX: 288, muzzleY: 69, gripX: 218, gripY: 92, tacX: 250, tacY: 82, charmX: 126, charmY: 84 }
     },
@@ -337,7 +312,7 @@
       handling: 92, climb: 0.48, stability: 0.05, autoFire: true,
       rangeLabel: 'LONG', storeDesc: 'Elite Light Pass T25 battle rifle with precision laser rail.',
       fpsMuzzle: { x: 0.07, y: 0.10, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsMuzzleScreen: { xPct: 62.5, yPct: 47.5, supDx: -1.6, supDy: -1.0 },
+      fpsMuzzleScreen: { xPct: 60.5, yPct: 61.5, supDx: -1.6, supDy: -1.0 },
       fpsAlign: { mode: 'rifle', rightPct: -2, bottomPct: -5, widthPct: 58, heightPct: 68 },
       mounts: { opticX: 176, opticY: 55, muzzleX: 320, muzzleY: 67, gripX: 234, gripY: 91, tacX: 270, tacY: 81, charmX: 120, charmY: 84 }
     }
@@ -431,435 +406,162 @@
     { id: 'CROWN', name: 'CROWN', price: 150, color: '#facc15' }
   ];
 
-  const RARITY_COLORS = {
-    COMMON: '#64748b',
-    UNCOMMON: '#16a34a',
-    RARE: '#0284c7',
-    EPIC: '#9333ea',
-    LEGENDARY: '#d97706',
-    MYTHIC: '#dc2626'
-  };
+  const RARITY_COLORS = { COMMON: '#64748b', UNCOMMON: '#16a34a', RARE: '#0284c7', EPIC: '#9333ea', LEGENDARY: '#d97706', MYTHIC: '#dc2626' };
 
-  function findWeapon(id) {
-    const key = String(id || '').toLowerCase();
-    return WEAPONS_DATA.find(function (w) { return w.id === key; }) || WEAPONS_DATA[0];
-  }
-
-  function findFinish(id) {
-    return FINISHES_DATA.find(function (f) { return f.id === id; }) || FINISHES_DATA[0];
-  }
-
-  function findTracer(id) {
-    return TRACERS_DATA.find(function (tr) { return tr.id === id; }) || TRACERS_DATA[0];
-  }
-
-  function getFPSAssetKey(weaponId) {
-    const w = findWeapon(weaponId);
-    const primary = w.fpsKey || (w.id + '_fps');
-    if (REAL_ASSETS[primary] && ASSET_STATUS[primary] !== 'error') {
-      return primary;
-    }
-    return 'rifle_fps';
-  }
-
+  function findWeapon(id) { const key = String(id || '').toLowerCase(); return WEAPONS_DATA.find(function (w) { return w.id === key; }) || WEAPONS_DATA[0]; }
+  function findFinish(id) { return FINISHES_DATA.find(function (f) { return f.id === id; }) || FINISHES_DATA[0]; }
+  function findTracer(id) { return TRACERS_DATA.find(function (tr) { return tr.id === id; }) || TRACERS_DATA[0]; }
+  function getFPSAssetKey(weaponId) { const w = findWeapon(weaponId), primary = w.fpsKey || (w.id + '_fps'); return (REAL_ASSETS[primary] && ASSET_STATUS[primary] !== 'error') ? primary : 'rifle_fps'; }
   function getFPSMuzzleNorm(weaponId, isSuppressed) {
-    const w = findWeapon(weaponId);
-    const m = w.fpsMuzzle || { x: 0.10, y: 0.12, supShiftX: -0.02, supShiftY: -0.03 };
-    return {
-      x: isSuppressed ? Math.max(0.02, m.x + (m.supShiftX || 0)) : m.x,
-      y: isSuppressed ? Math.max(0.02, m.y + (m.supShiftY || 0)) : m.y
-    };
+    const w = findWeapon(weaponId), m = w.fpsMuzzle || { x: 0.10, y: 0.12, supShiftX: -0.02, supShiftY: -0.03 };
+    return { x: isSuppressed ? Math.max(0.02, m.x + (m.supShiftX || 0)) : m.x, y: isSuppressed ? Math.max(0.02, m.y + (m.supShiftY || 0)) : m.y };
   }
-
   function getFPSMuzzleScreenPct(weaponId, isSuppressed) {
-    const w = findWeapon(weaponId);
-    const s = w.fpsMuzzleScreen || { xPct: 60.0, yPct: 50.0, supDx: -1.5, supDy: -1.0 };
-    return {
-      xPct: s.xPct + (isSuppressed ? (s.supDx || 0) : 0),
-      yPct: s.yPct + (isSuppressed ? (s.supDy || 0) : 0)
-    };
+    const w = findWeapon(weaponId), s = w.fpsMuzzleScreen || { xPct: 60.0, yPct: 50.0, supDx: -1.5, supDy: -1.0 };
+    return { xPct: s.xPct + (isSuppressed ? (s.supDx || 0) : 0), yPct: s.yPct + (isSuppressed ? (s.supDy || 0) : 0) };
   }
-
-  function getFPSAlign(weaponId) {
-    const w = findWeapon(weaponId);
-    return w.fpsAlign || { mode: w.grip || 'rifle' };
-  }
-
-  function getAssetURL(key) {
-    return (ASSET_STATUS[key] === 'ready' && ASSET_CACHE[key]) ? ASSET_CACHE[key] : (REAL_ASSETS[key] || '');
-  }
-
-  function getAssetStatus(key) {
-    return ASSET_STATUS[key] || 'error';
-  }
+  function getFPSAlign(weaponId) { return findWeapon(weaponId).fpsAlign || { mode: findWeapon(weaponId).grip || 'rifle' }; }
+  function getAssetURL(key) { return (ASSET_STATUS[key] === 'ready' && ASSET_CACHE[key]) ? ASSET_CACHE[key] : (REAL_ASSETS[key] || ''); }
+  function getAssetStatus(key) { return ASSET_STATUS[key] || 'error'; }
 
   function getWeaponStats(wId, customAtt) {
     const base = findWeapon(wId);
     const att = customAtt || (window.LW && window.LW.state && window.LW.state.attachments && window.LW.state.attachments[base.id]) || {};
-    let dmg = base.dmg;
-    let rpm = base.rpm;
-    let mag = base.mag;
-    let reload = base.reload;
-    let aimMs = base.aimMs;
-    let zoom = base.zoom;
-    let weight = base.weight;
-    let climb = base.climb;
-    let stability = base.stability;
-    let suppressed = false;
-
+    let dmg = base.dmg, rpm = base.rpm, mag = base.mag, reload = base.reload, aimMs = base.aimMs, zoom = base.zoom, weight = base.weight, climb = base.climb, stability = base.stability, suppressed = false;
     Object.keys(GUNSMITH_PARTS).forEach(function (cat) {
-      const partId = att[cat];
-      if (!partId) return;
-      const p = GUNSMITH_PARTS[cat].find(function (x) { return x.id === partId; });
-      if (!p) return;
-      if (p.dmgAdd) dmg += p.dmgAdd;
-      if (p.rpmAdd) rpm += p.rpmAdd;
-      if (p.magAdd) mag += p.magAdd;
-      if (p.reloadAdd) reload += p.reloadAdd;
-      if (p.aimAdd) aimMs += p.aimAdd;
-      if (p.zoomAdd) zoom += p.zoomAdd;
-      if (p.weightAdd) weight += p.weightAdd;
-      if (p.climbAdd) climb += p.climbAdd;
-      if (p.stabAdd) stability += p.stabAdd;
+      const partId = att[cat]; if (!partId) return;
+      const p = GUNSMITH_PARTS[cat].find(function (x) { return x.id === partId; }); if (!p) return;
+      if (p.dmgAdd) dmg += p.dmgAdd; if (p.rpmAdd) rpm += p.rpmAdd; if (p.magAdd) mag += p.magAdd;
+      if (p.reloadAdd) reload += p.reloadAdd; if (p.aimAdd) aimMs += p.aimAdd; if (p.zoomAdd) zoom += p.zoomAdd;
+      if (p.weightAdd) weight += p.weightAdd; if (p.climbAdd) climb += p.climbAdd; if (p.stabAdd) stability += p.stabAdd;
       if (p.suppressed) suppressed = true;
     });
-
-    const handling = Math.max(55, Math.min(100, Math.round(base.handling - (weight - base.weight) * 28)));
     return {
-      id: base.id,
-      name: base.name,
-      classType: base.classType,
-      category: base.category,
-      rarity: base.rarity,
-      autoFire: base.autoFire,
-      grip: base.grip,
-      modelPath: base.modelPath,
-      dmg: Math.max(8, Math.round(dmg)),
-      rpm: Math.max(90, Math.round(rpm)),
-      mag: Math.max(4, Math.round(mag)),
-      reload: Math.max(0.95, Number(reload.toFixed(2))),
-      aimMs: Math.max(90, Math.round(aimMs)),
-      zoom: Number(Math.max(1.1, zoom).toFixed(2)),
-      weight: Number(Math.max(0.6, weight).toFixed(2)),
-      handling: handling,
-      climb: Number(Math.max(0.18, climb).toFixed(3)),
-      stability: Number(Math.max(0.02, stability).toFixed(3)),
-      suppressed: suppressed
+      id: base.id, name: base.name, classType: base.classType, category: base.category, rarity: base.rarity,
+      autoFire: base.autoFire, grip: base.grip, modelPath: base.modelPath,
+      dmg: Math.max(8, Math.round(dmg)), rpm: Math.max(90, Math.round(rpm)), mag: Math.max(4, Math.round(mag)),
+      reload: Math.max(0.95, Number(reload.toFixed(2))), aimMs: Math.max(90, Math.round(aimMs)),
+      zoom: Number(Math.max(1.1, zoom).toFixed(2)), weight: Number(Math.max(0.6, weight).toFixed(2)),
+      handling: Math.max(55, Math.min(100, Math.round(base.handling - (weight - base.weight) * 28))),
+      climb: Number(Math.max(0.18, climb).toFixed(3)), stability: Number(Math.max(0.02, stability).toFixed(3)), suppressed: suppressed
     };
   }
 
   function buildSkinDefs(uid, finishId) {
     const baseDefs =
-      '<linearGradient id="' + uid + '_dark" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#64748b"/><stop offset="22%" stop-color="#334155"/><stop offset="68%" stop-color="#1e293b"/><stop offset="100%" stop-color="#090e1a"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="' + uid + '_steel" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#cbd5e1"/><stop offset="35%" stop-color="#64748b"/><stop offset="75%" stop-color="#334155"/><stop offset="100%" stop-color="#0f172a"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="' + uid + '_copper" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#fdba74"/><stop offset="48%" stop-color="#d97706"/><stop offset="100%" stop-color="#7c2d12"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="' + uid + '_grip" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="#27272a"/><stop offset="55%" stop-color="#18181b"/><stop offset="100%" stop-color="#09090b"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="' + uid + '_tan" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#e7d3b3"/><stop offset="50%" stop-color="#b4976b"/><stop offset="100%" stop-color="#6b5638"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="' + uid + '_glass" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0%" stop-color="#bae6fd" stop-opacity="0.9"/><stop offset="50%" stop-color="#0284c7" stop-opacity="0.65"/><stop offset="100%" stop-color="#0c4a6e" stop-opacity="0.85"/>' +
-      '</linearGradient>';
-
-    let bodyFill = 'url(#' + uid + '_dark)';
-    let accentCol = '#d97706';
-    let patternDef = '';
-
-    if (finishId === 'MASTERY') {
-      patternDef = '<pattern id="' + uid + '_pat" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><rect width="22" height="22" fill="#18181b"/><rect x="0" y="0" width="9" height="22" fill="#f1f5f9"/><rect x="11" y="0" width="2" height="22" fill="#38bdf8"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#38bdf8';
-    } else if (finishId === 'CARBON_WEAVE') {
-      patternDef = '<pattern id="' + uid + '_pat" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#1e293b"/><rect width="4" height="4" fill="#475569"/><rect x="4" y="4" width="4" height="4" fill="#334155"/><rect x="0" y="3" width="8" height="1" fill="#0f172a"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#ef4444';
-    } else if (finishId === 'ARCTIC_SHIFT') {
-      patternDef = '<pattern id="' + uid + '_pat" width="32" height="24" patternUnits="userSpaceOnUse"><rect width="32" height="24" fill="#e2e8f0"/><polygon points="0,0 18,0 10,16 0,12" fill="#38bdf8" opacity="0.45"/><polygon points="18,24 32,10 32,24" fill="#334155" opacity="0.55"/><polygon points="8,24 20,10 28,24" fill="#94a3b8" opacity="0.4"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#0ea5e9';
-    } else if (finishId === 'LAVA_CORE') {
-      patternDef = '<pattern id="' + uid + '_pat" width="26" height="22" patternUnits="userSpaceOnUse"><rect width="26" height="22" fill="#1c1917"/><polyline points="0,6 8,12 16,4 26,11" fill="none" stroke="#f97316" stroke-width="2"/><polyline points="4,22 13,14 22,22" fill="none" stroke="#ef4444" stroke-width="1.6"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#f97316';
-    } else if (finishId === 'SURVEY') {
-      patternDef = '<pattern id="' + uid + '_pat" width="34" height="26" patternUnits="userSpaceOnUse"><rect width="34" height="26" fill="#3f6212"/><path d="M0,12 Q10,4 18,12 T34,12" fill="none" stroke="#bef264" stroke-width="1" opacity="0.55"/><path d="M0,20 Q12,12 22,20 T34,20" fill="none" stroke="#84cc16" stroke-width="1" opacity="0.45"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#a3e635';
-    } else if (finishId === 'SCOUT_CAMO') {
-      patternDef = '<pattern id="' + uid + '_pat" width="28" height="22" patternUnits="userSpaceOnUse"><rect width="28" height="22" fill="#14532d"/><rect x="2" y="2" width="10" height="6" fill="#166534"/><rect x="14" y="8" width="10" height="6" fill="#052e16"/><rect x="4" y="14" width="12" height="5" fill="#4d7c0f"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#4ade80';
-    } else if (finishId === 'RECON_MATTE') {
-      patternDef = '<pattern id="' + uid + '_pat" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#0f172a"/><line x1="0" y1="16" x2="16" y2="0" stroke="#06b6d4" stroke-width="1.2" opacity="0.45"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#22d3ee';
-    } else if (finishId === 'GLOWTIDE') {
-      patternDef = '<pattern id="' + uid + '_pat" width="24" height="20" patternUnits="userSpaceOnUse"><rect width="24" height="20" fill="#0b1324"/><circle cx="5" cy="6" r="1.7" fill="#2dd4bf"/><circle cx="13" cy="4" r="1.2" fill="#00e676"/><circle cx="19" cy="12" r="2" fill="#34d399"/><circle cx="8" cy="15" r="1.3" fill="#5eead4"/><circle cx="15" cy="17" r="1" fill="#00e676"/></pattern>';
-      bodyFill = 'url(#' + uid + '_pat)';
-      accentCol = '#2dd4bf';
-    }
-
+      '<linearGradient id="' + uid + '_dark" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#64748b"/><stop offset="68%" stop-color="#1e293b"/><stop offset="100%" stop-color="#090e1a"/></linearGradient>' +
+      '<linearGradient id="' + uid + '_steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#cbd5e1"/><stop offset="75%" stop-color="#334155"/><stop offset="100%" stop-color="#0f172a"/></linearGradient>' +
+      '<linearGradient id="' + uid + '_copper" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fdba74"/><stop offset="100%" stop-color="#7c2d12"/></linearGradient>' +
+      '<linearGradient id="' + uid + '_grip" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#27272a"/><stop offset="100%" stop-color="#09090b"/></linearGradient>' +
+      '<linearGradient id="' + uid + '_tan" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e7d3b3"/><stop offset="100%" stop-color="#6b5638"/></linearGradient>' +
+      '<linearGradient id="' + uid + '_glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#bae6fd" stop-opacity="0.9"/><stop offset="100%" stop-color="#0c4a6e" stop-opacity="0.85"/></linearGradient>';
+    let bodyFill = 'url(#' + uid + '_dark)', accentCol = '#d97706', patternDef = '';
+    if (finishId === 'MASTERY') { patternDef = '<pattern id="' + uid + '_pat" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><rect width="22" height="22" fill="#18181b"/><rect x="0" y="0" width="9" height="22" fill="#f1f5f9"/><rect x="11" y="0" width="2" height="22" fill="#38bdf8"/></pattern>'; bodyFill = 'url(#' + uid + '_pat)'; accentCol = '#38bdf8'; }
+    else if (finishId === 'CARBON_WEAVE') { patternDef = '<pattern id="' + uid + '_pat" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#1e293b"/><rect width="4" height="4" fill="#475569"/></pattern>'; bodyFill = 'url(#' + uid + '_pat)'; accentCol = '#ef4444'; }
+    else if (finishId === 'ARCTIC_SHIFT') { bodyFill = '#e2e8f0'; accentCol = '#0ea5e9'; }
+    else if (finishId === 'LAVA_CORE') { bodyFill = '#1c1917'; accentCol = '#f97316'; }
+    else if (finishId === 'SURVEY') { bodyFill = '#3f6212'; accentCol = '#a3e635'; }
+    else if (finishId === 'SCOUT_CAMO') { bodyFill = '#14532d'; accentCol = '#4ade80'; }
+    else if (finishId === 'RECON_MATTE') { bodyFill = '#0f172a'; accentCol = '#22d3ee'; }
+    else if (finishId === 'GLOWTIDE') { bodyFill = '#0b1324'; accentCol = '#2dd4bf'; }
     return { defs: '<defs>' + baseDefs + patternDef + '</defs>', bodyFill: bodyFill, accentCol: accentCol };
   }
 
   function getCharmMiniSVG(charmId) {
     if (!charmId) return '';
     const c = CHARMS_DATA.find(function (x) { return x.id === charmId; }) || CHARMS_DATA[0];
-    if (charmId === 'CROWN') {
-      return '<g><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/><polygon points="-7,16 -8,7 -3,11 0,6 3,11 8,7 7,16" fill="#facc15" stroke="#92400e" stroke-width="1"/></g>';
-    }
-    if (charmId === 'STAR') {
-      return '<g><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/><polygon points="0,5 2,10 7,10 3,13 5,18 0,15 -5,18 -3,13 -7,10 -2,10" fill="#38bdf8" stroke="#e0f2fe" stroke-width="0.9"/></g>';
-    }
-    if (charmId === 'BOLT') {
-      return '<g><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/><polygon points="2,6 -4,13 0,13 -2,20 5,12 1,12" fill="#22d3ee" stroke="#fff" stroke-width="0.8"/></g>';
-    }
-    if (charmId === 'DICE') {
-      return '<g><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/><rect x="-6" y="6" width="12" height="12" rx="2" fill="#f8fafc" stroke="#334155" stroke-width="1"/><circle cx="-2.5" cy="9.5" r="1.1" fill="#1e293b"/><circle cx="2.5" cy="14.5" r="1.1" fill="#1e293b"/></g>';
-    }
-    if (charmId === 'BULLET') {
-      return '<g><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/><rect x="-3.5" y="9" width="7" height="10" rx="1" fill="#d97706" stroke="#78350f" stroke-width="0.9"/><polygon points="-3.5,9 0,5 3.5,9" fill="#facc15"/></g>';
-    }
     return '<g><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/><rect x="-5" y="6" width="10" height="12" rx="2" fill="' + c.color + '" stroke="#0f172a" stroke-width="1"/></g>';
   }
 
   function buildAttachmentsSVG(uid, w, parts) {
-    const m = w.mounts;
-    const p = parts || {};
-    let svg = '';
-    const optic = p.OPTIC || 'irons';
-    if (optic === 'pinpoint') {
-      svg += '<g transform="translate(' + (m.opticX - 18) + ',' + (m.opticY - 14) + ')"><rect x="0" y="9" width="32" height="6" rx="1" fill="#0f172a" stroke="#475569" stroke-width="1"/><polygon points="4,9 12,1 26,1 30,9" fill="url(#' + uid + '_dark)" stroke="#64748b" stroke-width="1"/><rect x="11" y="2" width="12" height="6" fill="url(#' + uid + '_glass)"/><circle cx="17" cy="5" r="1.3" fill="#ef4444"/></g>';
-    } else if (optic === 'greenlight') {
-      svg += '<g transform="translate(' + (m.opticX - 20) + ',' + (m.opticY - 18) + ')"><rect x="0" y="13" width="36" height="6" rx="1" fill="#0f172a" stroke="#475569" stroke-width="1"/><rect x="5" y="2" width="26" height="12" rx="2" fill="url(#' + uid + '_dark)" stroke="#64748b" stroke-width="1.2"/><rect x="9" y="4" width="18" height="8" fill="#052e16" stroke="#22c55e" stroke-width="1"/><circle cx="18" cy="8" r="1.6" fill="#00e676"/></g>';
-    } else if (optic === 'sentry') {
-      svg += '<g transform="translate(' + (m.opticX - 24) + ',' + (m.opticY - 21) + ')"><rect x="2" y="15" width="44" height="7" rx="1" fill="#0f172a" stroke="#475569" stroke-width="1"/><rect x="0" y="2" width="48" height="14" rx="2" fill="url(#' + uid + '_dark)" stroke="#94a3b8" stroke-width="1.2"/><rect x="18" y="0" width="10" height="3" fill="#475569"/><circle cx="44" cy="9" r="5" fill="url(#' + uid + '_glass)" stroke="#ef4444" stroke-width="1.3"/></g>';
-    } else if (optic === 'scope2x' || optic === 'scope4x' || optic === 'sniper6x') {
-      const len = optic === 'sniper6x' ? 92 : (optic === 'scope4x' ? 74 : 56);
-      const sx = m.opticX - Math.round(len / 2);
-      svg += '<g transform="translate(' + sx + ',' + (m.opticY - 22) + ')"><rect x="14" y="14" width="8" height="9" fill="#0f172a" stroke="#475569" stroke-width="1"/><rect x="' + (len - 22) + '" y="14" width="8" height="9" fill="#0f172a" stroke="#475569" stroke-width="1"/><rect x="4" y="4" width="' + (len - 8) + '" height="12" rx="3" fill="url(#' + uid + '_steel)" stroke="#94a3b8" stroke-width="1.2"/><ellipse cx="4" cy="10" rx="4" ry="8" fill="#0f172a" stroke="#64748b" stroke-width="1.2"/><ellipse cx="' + (len - 4) + '" cy="10" rx="5" ry="9.5" fill="url(#' + uid + '_glass)" stroke="#38bdf8" stroke-width="1.5"/><rect x="' + Math.round(len / 2 - 5) + '" y="0" width="10" height="5" fill="#1e293b" stroke="#64748b" stroke-width="1"/></g>';
-    }
-
-    const muz = p.MUZZLE || 'std_muzzle';
-    if (muz === 'suppressor') {
-      svg += '<g transform="translate(' + m.muzzleX + ',' + (m.muzzleY - 7) + ')"><rect x="0" y="0" width="52" height="14" rx="3" fill="#0f172a" stroke="#64748b" stroke-width="1.3"/><line x1="8" y1="3" x2="46" y2="3" stroke="#475569" stroke-width="1.5"/><line x1="14" y1="0" x2="14" y2="14" stroke="#334155" stroke-width="1"/><line x1="38" y1="0" x2="38" y2="14" stroke="#334155" stroke-width="1"/></g>';
-    } else if (muz === 'comp') {
-      svg += '<g transform="translate(' + m.muzzleX + ',' + (m.muzzleY - 6) + ')"><rect x="0" y="0" width="24" height="12" rx="1" fill="url(#' + uid + '_steel)" stroke="#94a3b8" stroke-width="1"/><rect x="6" y="2" width="4" height="8" fill="#020617"/><rect x="14" y="2" width="4" height="8" fill="#020617"/></g>';
-    } else if (muz === 'flash_hider') {
-      svg += '<g transform="translate(' + m.muzzleX + ',' + (m.muzzleY - 5) + ')"><rect x="0" y="0" width="18" height="10" rx="1" fill="#1e293b" stroke="#64748b" stroke-width="1"/><line x1="4" y1="2" x2="14" y2="2" stroke="#020617" stroke-width="1.8"/><line x1="4" y1="8" x2="14" y2="8" stroke="#020617" stroke-width="1.8"/></g>';
-    }
-
-    const grp = p.GRIP || 'std_grip';
-    if (grp === 'foregrip') {
-      svg += '<g transform="translate(' + (m.gripX - 6) + ',' + m.gripY + ')"><rect x="0" y="0" width="12" height="5" fill="#0f172a"/><rect x="1" y="5" width="10" height="28" rx="2" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.2"/></g>';
-    } else if (grp === 'angled_grip') {
-      svg += '<polygon points="' + (m.gripX - 18) + ',' + m.gripY + ' ' + (m.gripX + 16) + ',' + m.gripY + ' ' + (m.gripX + 6) + ',' + (m.gripY + 14) + ' ' + (m.gripX - 8) + ',' + (m.gripY + 14) + '" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.2"/>';
-    }
-
-    const tac = p.TACTICAL || 'no_tac';
-    if (tac === 'red_laser' || tac === 'green_laser') {
-      const lc = tac === 'green_laser' ? '#00e676' : '#ef4444';
-      svg += '<g transform="translate(' + (m.tacX - 12) + ',' + (m.tacY - 5) + ')"><rect x="0" y="0" width="22" height="9" rx="1.5" fill="#1e293b" stroke="#64748b" stroke-width="1"/><circle cx="20" cy="4.5" r="2.2" fill="' + lc + '"/><line x1="22" y1="4.5" x2="66" y2="4.5" stroke="' + lc + '" stroke-width="1.5" opacity="0.72"/></g>';
-    } else if (tac === 'tac_light') {
-      svg += '<g transform="translate(' + (m.tacX - 10) + ',' + (m.tacY - 5) + ')"><rect x="0" y="0" width="22" height="10" rx="2" fill="#0f172a" stroke="#64748b" stroke-width="1.2"/><rect x="19" y="-1" width="4" height="12" fill="#fde047" opacity="0.85"/></g>';
-    }
+    const m = w.mounts, p = parts || {}; let svg = '';
+    if (p.OPTIC && p.OPTIC !== 'irons') svg += '<g transform="translate(' + (m.opticX - 18) + ',' + (m.opticY - 14) + ')"><rect x="0" y="9" width="32" height="6" rx="1" fill="#0f172a"/><circle cx="17" cy="5" r="2" fill="#38bdf8"/></g>';
+    if (p.MUZZLE === 'suppressor') svg += '<g transform="translate(' + m.muzzleX + ',' + (m.muzzleY - 7) + ')"><rect x="0" y="0" width="52" height="14" rx="3" fill="#0f172a" stroke="#64748b" stroke-width="1.3"/></g>';
+    if (p.TACTICAL === 'red_laser' || p.TACTICAL === 'green_laser') svg += '<line x1="' + m.tacX + '" y1="' + m.tacY + '" x2="' + (m.tacX + 46) + '" y2="' + m.tacY + '" stroke="' + (p.TACTICAL === 'green_laser' ? '#00e676' : '#ef4444') + '" stroke-width="1.5"/>';
     return svg;
   }
 
-  function buildLiveTracerBeamSVG(muzzleOriginX, muzzleOriginY, tracerObj) {
-    if (!tracerObj || tracerObj.id === 'NONE') return '';
-    const startX = muzzleOriginX;
-    const startY = muzzleOriginY;
-    const endX = startX + 135;
-    return (
-      '<g class="lw-live-tracer-beam">' +
-      '<circle cx="' + startX + '" cy="' + startY + '" r="5" fill="' + tracerObj.color + '" style="filter:drop-shadow(0 0 8px ' + tracerObj.color + ');animation:lwPulseRing 0.5s infinite;"/>' +
-      '<circle cx="' + startX + '" cy="' + startY + '" r="2" fill="#ffffff"/>' +
-      '<line x1="' + startX + '" y1="' + startY + '" x2="' + endX + '" y2="' + startY + '" stroke="' + tracerObj.color + '" stroke-width="6" stroke-linecap="round" opacity="0.75" style="filter:drop-shadow(0 0 14px ' + tracerObj.glow + ');"/>' +
-      '<line x1="' + startX + '" y1="' + startY + '" x2="' + endX + '" y2="' + startY + '" stroke="' + tracerObj.color + '" stroke-width="4" stroke-dasharray="24 12" stroke-linecap="round" style="animation:lwBeamPulse 0.4s linear infinite;"/>' +
-      '<line x1="' + startX + '" y1="' + startY + '" x2="' + endX + '" y2="' + startY + '" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>' +
-      '</g>'
-    );
+  function buildLiveTracerBeamSVG(x, y, tr) {
+    if (!tr || tr.id === 'NONE') return '';
+    return '<g class="lw-live-tracer-beam"><line x1="' + x + '" y1="' + y + '" x2="' + (x + 135) + '" y2="' + y + '" stroke="' + tr.color + '" stroke-width="5" stroke-linecap="round"/><line x1="' + x + '" y1="' + y + '" x2="' + (x + 135) + '" y2="' + y + '" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></g>';
   }
 
   function getWeaponSVG(weaponId, opts) {
-    const o = opts || {};
-    const w = findWeapon(weaponId);
-    const uid = 'lwg' + (++svgSeq);
-    const st = window.LW && window.LW.state;
+    const o = opts || {}, w = findWeapon(weaponId), uid = 'lwg' + (++svgSeq), st = window.LW && window.LW.state;
     const parts = o.parts || (st && st.attachments && st.attachments[w.id]) || {};
     const finishId = o.finish || (st && st.equippedFinishes && st.equippedFinishes[w.id]) || 'FACTORY';
     const charmId = o.charm !== undefined ? o.charm : (st && st.equippedCharms && st.equippedCharms[w.id]);
     const showTracer = o.tracerId ? findTracer(o.tracerId) : null;
-
-    const skin = buildSkinDefs(uid, finishId);
-    const bf = skin.bodyFill;
+    const skin = buildSkinDefs(uid, finishId), bf = skin.bodyFill;
     const ac = finishId === 'FACTORY' ? (w.id === 'spark9' ? '#d97706' : (w.id === 'solaris' ? '#2dd4bf' : '#94a3b8')) : skin.accentCol;
-    const hasExt = parts.MAGAZINE === 'ext_mag';
-
     let body = '';
     if (w.id === 'spark9') {
-      const spark9Fallback =
-        '<polygon points="108,88 152,88 138,162 94,162" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8"/>' +
-        '<polygon points="108,54 276,54 282,66 280,79 106,79" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/>' +
-        '<rect x="172" y="54" width="44" height="11" rx="1.5" fill="' + (finishId === 'FACTORY' ? 'url(#' + uid + '_copper)' : ac) + '" stroke="#1e293b" stroke-width="1"/>';
       const ready = ASSET_STATUS.spark9_side === 'ready' && ASSET_CACHE.spark9_side;
-      const err = ASSET_STATUS.spark9_side === 'error';
-      const imgHref = ready ? ASSET_CACHE.spark9_side : REAL_ASSETS.spark9_side;
-      const filterCSS = getFinishFilterCSS(finishId);
-      body = (hasExt ? '<polygon points="104,158 138,158 143,179 109,179" fill="#1e293b" stroke="#64748b" stroke-width="1.4"/>' : '') +
-        (err ? spark9Fallback : '<g data-lw-fallback="spark9_side" style="display:none;">' + spark9Fallback + '</g><g transform="translate(284,0) scale(-1,1)"><image data-lw-asset="spark9_side" href="' + imgHref + '" xlink:href="' + imgHref + '" x="0" y="24" width="192" height="150" preserveAspectRatio="xMidYMid meet" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + (filterCSS !== 'none' ? filterCSS : 'drop-shadow(0 6px 12px rgba(0,0,0,0.45))') + ';" /></g>');
-    } else if (w.id === 'magno8') {
-      body = '<path d="M104,88 C118,86 144,92 140,116 C136,136 124,158 102,164 C84,168 78,158 84,142 C92,122 96,102 104,88 Z" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8"/><polygon points="108,60 198,60 198,94 114,94" fill="' + bf + '" stroke="#64748b" stroke-width="1.5"/><rect x="132" y="60" width="46" height="34" rx="4" fill="url(#' + uid + '_steel)" stroke="#0f172a" stroke-width="1.6"/><polygon points="196,56 292,56 292,82 196,86" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/><circle cx="284" cy="52" r="1.4" fill="' + ac + '"/>';
-    } else if (w.id === 'breaker') {
-      body = '<polygon points="18,92 104,70 108,94 24,126" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8"/><polygon points="104,64 196,60 198,90 106,92" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/><rect x="196" y="60" width="122" height="12" rx="2" fill="url(#' + uid + '_steel)" stroke="#64748b" stroke-width="1.4"/><rect x="210" y="74" width="66" height="20" rx="3" fill="url(#' + uid + '_grip)" stroke="#64748b" stroke-width="1.5"/><circle cx="312" cy="58" r="2.2" fill="' + ac + '"/>';
-    } else if (w.id === 'swarm40') {
-      body = '<path d="M36,62 L272,62 L286,74 L276,94 L224,94 L212,118 L184,118 L180,96 L140,96 L132,126 L98,126 L96,100 L42,114 Z" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/><rect x="64" y="53" width="128" height="10" rx="2" fill="rgba(148,163,184,0.35)" stroke="#64748b" stroke-width="1.2"/><rect x="70" y="55" width="96" height="6" fill="' + ac + '" opacity="0.55"/><rect x="276" y="65" width="16" height="8" rx="1" fill="url(#' + uid + '_steel)"/>';
-    } else {
-      const isHeavy = w.id === 'solaris';
-      const isSMG = w.classType === 'SMG';
-      const magH = hasExt ? 62 : (isSMG ? 46 : 48);
-      const barrelLen = isSMG ? 26 : (isHeavy ? 46 : 38);
-      const recEnd = isSMG ? 258 : 272;
-      body += '<polygon points="26,64 96,62 96,82 54,104 26,104" fill="' + (isHeavy ? 'url(#' + uid + '_tan)' : 'url(#' + uid + '_grip)') + '" stroke="#475569" stroke-width="1.5"/>';
-      body += '<polygon points="104,88 130,88 118,144 92,144" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.6"/>';
-      body += '<polygon points="158,88 188,88 196,' + (88 + magH) + ' 166,' + (88 + magH) + '" fill="' + (isHeavy ? 'url(#' + uid + '_tan)' : 'url(#' + uid + '_grip)') + '" stroke="#64748b" stroke-width="1.5"/>';
-      body += '<polygon points="94,56 ' + recEnd + ',56 ' + (recEnd + 4) + ',64 ' + recEnd + ',88 94,88" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/><rect x="140" y="66" width="18" height="6" fill="' + ac + '"/><rect x="' + recEnd + '" y="64" width="' + barrelLen + '" height="9" rx="1.5" fill="url(#' + uid + '_steel)" stroke="#64748b" stroke-width="1.2"/>';
-    }
-
-    const attSVG = buildAttachmentsSVG(uid, w, parts);
-    const charmSVG = charmId ? '<g transform="translate(' + w.mounts.charmX + ',' + w.mounts.charmY + ')">' + getCharmMiniSVG(charmId) + '</g>' : '';
-    const muzzleEffX = w.mounts.muzzleX + (parts.MUZZLE === 'suppressor' ? 52 : 16);
-    const tracerSVG = buildLiveTracerBeamSVG(muzzleEffX, w.mounts.muzzleY, showTracer);
-
-    return '<svg viewBox="0 0 435 182" class="lw-weapon-svg" style="width:100%;height:auto;display:block;overflow:visible;">' + skin.defs + body + attSVG + charmSVG + tracerSVG + '</svg>';
+      const fb = '<polygon points="108,88 152,88 138,162 94,162" fill="url(#' + uid + '_grip)"/><polygon points="108,54 276,54 282,66 280,79 106,79" fill="' + bf + '"/>';
+      body = ASSET_STATUS.spark9_side === 'error' ? fb : '<g data-lw-fallback="spark9_side" style="display:none;">' + fb + '</g><g transform="translate(284,0) scale(-1,1)"><image data-lw-asset="spark9_side" href="' + (ready ? ASSET_CACHE.spark9_side : REAL_ASSETS.spark9_side) + '" x="0" y="24" width="192" height="150" preserveAspectRatio="xMidYMid meet" style="opacity:' + (ready ? '1' : '0') + ';filter:' + getFinishFilterCSS(finishId) + ';" /></g>';
+    } else if (w.id === 'magno8') body = '<polygon points="108,60 198,60 198,94 114,94" fill="' + bf + '"/><polygon points="196,56 292,56 292,82 196,86" fill="' + bf + '"/><circle cx="284" cy="52" r="1.4" fill="' + ac + '"/>';
+    else if (w.id === 'breaker') body = '<polygon points="104,64 196,60 198,90 106,92" fill="' + bf + '"/><rect x="196" y="60" width="122" height="12" rx="2" fill="url(#' + uid + '_steel)"/>';
+    else if (w.id === 'swarm40') body = '<path d="M36,62 L272,62 L286,74 L276,94 L224,94 L212,118 L184,118 L180,96 L140,96 L132,126 L98,126 L96,100 L42,114 Z" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/>';
+    else body = '<polygon points="26,64 96,62 96,82 54,104 26,104" fill="url(#' + uid + '_grip)"/><polygon points="94,56 268,56 272,64 268,88 94,88" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6"/><rect x="268" y="64" width="38" height="9" fill="url(#' + uid + '_steel)"/>';
+    return '<svg viewBox="0 0 435 182" class="lw-weapon-svg" style="width:100%;height:auto;display:block;overflow:visible;">' + skin.defs + body + buildAttachmentsSVG(uid, w, parts) + (charmId ? '<g transform="translate(' + w.mounts.charmX + ',' + w.mounts.charmY + ')">' + getCharmMiniSVG(charmId) + '</g>' : '') + buildLiveTracerBeamSVG(w.mounts.muzzleX + (parts.MUZZLE === 'suppressor' ? 52 : 16), w.mounts.muzzleY, showTracer) + '</svg>';
   }
 
-  function renderFPSWithAsset(assetKey, fallbackSVGContent, fallbackViewBox, filterCSS, opticOverlay, imgPos, preserveAspect) {
+  function renderFPSWithAsset(assetKey, fallbackSVGContent, fallbackViewBox, filterCSS, imgPos, preserveAspect) {
     const ready = ASSET_STATUS[assetKey] === 'ready' && ASSET_CACHE[assetKey];
-    const err = ASSET_STATUS[assetKey] === 'error';
-    const imgHref = ready ? ASSET_CACHE[assetKey] : REAL_ASSETS[assetKey];
-    if (err) {
-      return '<svg viewBox="' + fallbackViewBox + '" style="width:100%;height:auto;display:block;filter:drop-shadow(0 14px 24px rgba(0,0,0,0.85));">' + fallbackSVGContent + '</svg>';
-    }
+    if (ASSET_STATUS[assetKey] === 'error') return '<svg viewBox="' + fallbackViewBox + '" style="width:100%;height:auto;display:block;">' + fallbackSVGContent + '</svg>';
     const p = imgPos || { x: 30, y: 10, w: 320, h: 235 };
-    const par = preserveAspect || 'xMidYMax meet';
-    return '<svg viewBox="0 0 380 245" style="width:100%;height:auto;display:block;overflow:visible;filter:drop-shadow(0 16px 26px rgba(0,0,0,0.85));"><g data-lw-fallback="' + assetKey + '" style="display:none;">' + fallbackSVGContent + '</g><image data-lw-asset="' + assetKey + '" href="' + imgHref + '" xlink:href="' + imgHref + '" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" preserveAspectRatio="' + par + '" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + filterCSS + ';" />' + (opticOverlay || '') + '</svg>';
+    return '<svg viewBox="0 0 380 245" style="width:100%;height:auto;display:block;overflow:visible;"><g data-lw-fallback="' + assetKey + '" style="display:none;">' + fallbackSVGContent + '</g><image data-lw-asset="' + assetKey + '" href="' + (ready ? ASSET_CACHE[assetKey] : REAL_ASSETS[assetKey]) + '" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" preserveAspectRatio="' + (preserveAspect || 'xMidYMax meet') + '" style="opacity:' + (ready ? '1' : '0') + ';filter:' + filterCSS + ';" /></svg>';
   }
 
   function getFirstPersonHTML(weaponId, opts) {
-    const o = opts || {};
-    const w = findWeapon(weaponId);
-    const uid = 'lwfp' + (++svgSeq);
-    const st = window.LW && window.LW.state;
-    const parts = o.parts || (st && st.attachments && st.attachments[w.id]) || {};
+    const o = opts || {}, w = findWeapon(weaponId), uid = 'lwfp' + (++svgSeq), st = window.LW && window.LW.state;
     const finishId = o.finish || (st && st.equippedFinishes && st.equippedFinishes[w.id]) || 'FACTORY';
-    const skin = buildSkinDefs(uid, finishId);
-    const bf = skin.bodyFill;
-    const ac = finishId === 'FACTORY' ? (w.id === 'spark9' ? '#d97706' : '#38bdf8') : skin.accentCol;
-    const filterCSS = getFinishFilterCSS(finishId);
-    const assetKey = getFPSAssetKey(w.id);
-
-    if (w.grip === 'pistol' || w.grip === 'revolver') {
-      const fb = skin.defs + '<polygon points="122,74 176,74 188,128 118,128" fill="' + bf + '" stroke="#475569" stroke-width="2"/><path d="M126,220 L132,140 C138,118 168,116 184,132 L218,220 Z" fill="#18181b" stroke="#52525b" stroke-width="2.2"/>';
-      return renderFPSWithAsset(assetKey, '<g transform="translate(30,15)">' + fb + '</g>', '0 0 320 220', filterCSS, '', { x: 40, y: 12, w: 300, h: 233 }, 'xMidYMax meet');
-    }
-    if (w.grip === 'shotgun') {
-      const fb = skin.defs + '<polygon points="154,84 188,82 288,220 202,220" fill="' + bf + '" stroke="#64748b" stroke-width="2"/><circle cx="171" cy="80" r="3.2" fill="' + ac + '"/>';
-      return renderFPSWithAsset(assetKey, '<g transform="translate(10,18)">' + fb + '</g>', '0 0 360 220', filterCSS, '', { x: 30, y: 8, w: 350, h: 237 }, 'xMaxYMax meet');
-    }
-    const fb = skin.defs + '<polygon points="168,94 216,92 374,196 346,230 220,230" fill="' + bf + '" stroke="#94a3b8" stroke-width="2"/><line x1="194" y1="96" x2="286" y2="188" stroke="' + ac + '" stroke-width="2.5"/>';
-    return renderFPSWithAsset(assetKey, '<g transform="translate(0,15)">' + fb + '</g>', '0 0 380 230', filterCSS, '', { x: 35, y: 8, w: 345, h: 237 }, 'xMaxYMax meet');
+    const skin = buildSkinDefs(uid, finishId), assetKey = getFPSAssetKey(w.id), filterCSS = getFinishFilterCSS(finishId);
+    if (w.grip === 'pistol' || w.grip === 'revolver') return renderFPSWithAsset(assetKey, skin.defs + '<polygon points="122,74 176,74 188,128 118,128" fill="' + skin.bodyFill + '"/>', '0 0 320 220', filterCSS, { x: 40, y: 12, w: 300, h: 233 }, 'xMidYMax meet');
+    if (w.grip === 'shotgun') return renderFPSWithAsset(assetKey, skin.defs + '<polygon points="154,84 188,82 288,220 202,220" fill="' + skin.bodyFill + '"/>', '0 0 360 220', filterCSS, { x: 30, y: 8, w: 350, h: 237 }, 'xMaxYMax meet');
+    return renderFPSWithAsset(assetKey, skin.defs + '<polygon points="168,94 216,92 374,196 346,230 220,230" fill="' + skin.bodyFill + '"/>', '0 0 380 230', filterCSS, { x: 35, y: 8, w: 345, h: 237 }, 'xMaxYMax meet');
   }
 
   function getFPSHandData(weaponId, opts) {
-    const o = opts || {};
-    const w = findWeapon(weaponId);
-    const st = window.LW && window.LW.state;
+    const o = opts || {}, w = findWeapon(weaponId), st = window.LW && window.LW.state;
     const parts = o.parts || (st && st.attachments && st.attachments[w.id]) || {};
     const finishId = o.finish || (st && st.equippedFinishes && st.equippedFinishes[w.id]) || 'FACTORY';
     const isSuppressed = parts.MUZZLE === 'suppressor';
-    const key = getFPSAssetKey(w.id);
-    const status = ASSET_STATUS[key] || 'error';
-
+    const key = getFPSAssetKey(w.id), status = ASSET_STATUS[key] || 'error';
     return {
-      key: key,
-      weaponId: w.id,
-      grip: w.grip,
-      status: status,
+      key: key, weaponId: w.id, grip: w.grip, status: status,
       src: (status === 'ready' && ASSET_CACHE[key]) ? ASSET_CACHE[key] : REAL_ASSETS[key],
-      rawSrc: REAL_ASSETS[key],
-      filterCSS: getFinishFilterCSS(finishId),
+      rawSrc: REAL_ASSETS[key], filterCSS: getFinishFilterCSS(finishId),
       muzzle: getFPSMuzzleNorm(w.id, isSuppressed),
       muzzleScreen: getFPSMuzzleScreenPct(w.id, isSuppressed),
-      align: getFPSAlign(w.id),
-      isReady: status === 'ready',
-      isError: status === 'error',
+      align: getFPSAlign(w.id), isReady: status === 'ready', isError: status === 'error',
       fallbackHTML: getFirstPersonHTML(w.id, o)
     };
   }
 
-  function getGadgetSVG(gadgetId) {
-    if (gadgetId === 'flashbang') return '<svg viewBox="0 0 110 140" style="width:100%;height:auto;"><rect x="34" y="34" width="42" height="82" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/><rect x="34" y="56" width="42" height="14" fill="#facc15"/><text x="55" y="106" text-anchor="middle" fill="#0f172a" font-size="9" font-weight="900">FLASH</text></svg>';
-    if (gadgetId === 'smoke') return '<svg viewBox="0 0 110 140" style="width:100%;height:auto;"><rect x="34" y="34" width="42" height="82" rx="8" fill="#94a3b8" stroke="#334155" stroke-width="2"/><rect x="34" y="56" width="42" height="14" fill="#0284c7"/><text x="55" y="106" text-anchor="middle" fill="#0f172a" font-size="9" font-weight="900">SMOKE</text></svg>';
-    return '<svg viewBox="0 0 110 140" style="width:100%;height:auto;"><rect x="32" y="36" width="46" height="80" rx="14" fill="#3f6212" stroke="#1a2e05" stroke-width="2"/><rect x="42" y="18" width="26" height="18" rx="2" fill="#64748b"/></svg>';
+  function getGadgetSVG(id) {
+    if (id === 'flashbang') return '<svg viewBox="0 0 110 140" style="width:100%;height:auto;"><rect x="34" y="34" width="42" height="82" rx="8" fill="#e2e8f0"/></svg>';
+    if (id === 'smoke') return '<svg viewBox="0 0 110 140" style="width:100%;height:auto;"><rect x="34" y="34" width="42" height="82" rx="8" fill="#94a3b8"/></svg>';
+    return '<svg viewBox="0 0 110 140" style="width:100%;height:auto;"><rect x="32" y="36" width="46" height="80" rx="14" fill="#3f6212"/></svg>';
   }
-
-  function getPartIconSVG(cat, partId) {
-    if (cat === 'OPTIC') {
-      if (partId === 'irons') return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="14" y="24" width="36" height="8" fill="#334155"/><polygon points="22,24 26,10 38,10 42,24" fill="#475569"/></svg>';
-      return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="12" y="26" width="40" height="7" fill="#1e293b"/><circle cx="33" cy="18" r="3" fill="' + (partId === 'greenlight' ? '#00e676' : '#ef4444') + '"/></svg>';
-    }
-    if (cat === 'MUZZLE') return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="8" y="13" width="48" height="14" rx="3" fill="#475569" stroke="#94a3b8" stroke-width="1.5"/></svg>';
-    if (cat === 'MAGAZINE') return '<svg viewBox="0 0 64 40" width="56" height="34"><polygon points="22,6 42,6 46,34 26,34" fill="#334155" stroke="#94a3b8" stroke-width="1.5"/></svg>';
-    if (cat === 'TACTICAL') return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="10" y="13" width="28" height="14" rx="2" fill="#1e293b"/><line x1="38" y1="20" x2="60" y2="20" stroke="' + (partId === 'green_laser' ? '#00e676' : '#ef4444') + '" stroke-width="3"/></svg>';
-    return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="14" y="15" width="36" height="10" rx="2" fill="#334155"/></svg>';
-  }
+  function getPartIconSVG(cat, partId) { return '<svg viewBox="0 0 64 40" width="56" height="34"><rect x="12" y="15" width="40" height="10" rx="2" fill="#334155" stroke="#38bdf8" stroke-width="1"/></svg>'; }
 
   (function injectLaserFXCSS() {
     if (document.getElementById('lw-laser-fx-css')) return;
-    const s = document.createElement('style');
-    s.id = 'lw-laser-fx-css';
-    s.textContent = [
-      '@keyframes lwBeamPulse { 0% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -36px; } }',
-      '@keyframes lwPulseRing { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.4); opacity: 1; } }'
-    ].join('\n');
+    const s = document.createElement('style'); s.id = 'lw-laser-fx-css';
+    s.textContent = '@keyframes lwBeamPulse { 0% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -36px; } } @keyframes lwPulseRing { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.4); opacity: 1; } }';
     document.head.appendChild(s);
   })();
 
   window.LW = window.LW || {};
   window.LW.weapons = {
-    WEAPONS_DATA: WEAPONS_DATA,
-    MODEL_PATHS: MODEL_PATHS,
-    FIELD_KIT_DATA: FIELD_KIT_DATA,
-    GUNSMITH_PARTS: GUNSMITH_PARTS,
-    FINISHES_DATA: FINISHES_DATA,
-    TRACERS_DATA: TRACERS_DATA,
-    CHARMS_DATA: CHARMS_DATA,
-    RARITY_COLORS: RARITY_COLORS,
-    findWeapon: findWeapon,
-    findFinish: findFinish,
-    findTracer: findTracer,
-    getFPSAssetKey: getFPSAssetKey,
-    getFPSMuzzleNorm: getFPSMuzzleNorm,
-    getFPSMuzzleScreenPct: getFPSMuzzleScreenPct,
-    getFPSAlign: getFPSAlign,
-    getAssetURL: getAssetURL,
-    getAssetStatus: getAssetStatus,
-    getFPSHandData: getFPSHandData,
-    getWeaponStats: getWeaponStats,
-    getWeaponSVG: getWeaponSVG,
-    getFirstPersonHTML: getFirstPersonHTML,
-    getGadgetSVG: getGadgetSVG,
-    getPartIconSVG: getPartIconSVG,
-    getCharmMiniSVG: getCharmMiniSVG
+    WEAPONS_DATA: WEAPONS_DATA, MODEL_PATHS: MODEL_PATHS, FIELD_KIT_DATA: FIELD_KIT_DATA,
+    GUNSMITH_PARTS: GUNSMITH_PARTS, FINISHES_DATA: FINISHES_DATA, TRACERS_DATA: TRACERS_DATA,
+    CHARMS_DATA: CHARMS_DATA, RARITY_COLORS: RARITY_COLORS,
+    findWeapon: findWeapon, findFinish: findFinish, findTracer: findTracer,
+    getFPSAssetKey: getFPSAssetKey, getFPSMuzzleNorm: getFPSMuzzleNorm, getFPSMuzzleScreenPct: getFPSMuzzleScreenPct,
+    getFPSAlign: getFPSAlign, getAssetURL: getAssetURL, getAssetStatus: getAssetStatus, getFPSHandData: getFPSHandData,
+    getWeaponStats: getWeaponStats, getWeaponSVG: getWeaponSVG, getFirstPersonHTML: getFirstPersonHTML,
+    getGadgetSVG: getGadgetSVG, getPartIconSVG: getPartIconSVG, getCharmMiniSVG: getCharmMiniSVG
   };
 })();

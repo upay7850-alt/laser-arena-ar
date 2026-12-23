@@ -1,4 +1,4 @@
-/* lobby_char3d.js - Laser Arena AR v3.8.1 (Calm Breathing Standing Soldier Only, Zero Walk/Aim Baked Clip, Smart Emote Retarget + Guaranteed Procedural Emote Fallback) */
+/* lobby_char3d.js - Laser Arena AR v3.8.2 (Fixed Arms At Sides via Actual Side-Sign, 360° Squad Swipe Rotation & Calm Breathing Idle/Emotes) */
 (function () {
   const CHAR_GLB_PATH = 'models/soldier_alpha.glb';
   const FALLBACK_CHAR_PATHS = ['models/soldier_bravo.glb', 'models/lobby_char.glb'];
@@ -177,20 +177,26 @@
     return new THREE.AnimationClip(rawClip.name || 'anim', rawClip.duration, newTracks);
   }
 
-  // किसी भी रिग पर World-Space दिशा में हाथ घुमाने का सुरक्षित हेल्पर
-  function aimLimbWorldDir(upperBone, lowerBone, targetDirWorld) {
+  // root-लोकल स्पेस में दिशा घुमाएँ — इसलिए फौजी को 360° घुमाने पर भी हाथ कभी उल्टे नहीं मुड़ते!
+  function aimLimbRootDir(upperBone, lowerBone, rootObj, dirInRoot) {
     const THREE = getTHREE();
-    if (!THREE || !upperBone || !lowerBone) return false;
+    if (!THREE || !upperBone || !lowerBone || !rootObj) return false;
+    rootObj.updateMatrixWorld(true);
     upperBone.updateMatrixWorld(true);
     lowerBone.updateMatrixWorld(true);
+
     const pUpper = new THREE.Vector3(), pLower = new THREE.Vector3();
     upperBone.getWorldPosition(pUpper);
     lowerBone.getWorldPosition(pLower);
     const curDir = pLower.sub(pUpper);
     if (curDir.lengthSq() < 0.0001) return false;
     curDir.normalize();
-    const tgt = targetDirWorld.clone().normalize();
-    const deltaWorld = new THREE.Quaternion().setFromUnitVectors(curDir, tgt);
+
+    const rootWorldQ = new THREE.Quaternion();
+    rootObj.getWorldQuaternion(rootWorldQ);
+    const tgtWorld = dirInRoot.clone().normalize().applyQuaternion(rootWorldQ);
+
+    const deltaWorld = new THREE.Quaternion().setFromUnitVectors(curDir, tgtWorld);
     const upperWorldQ = new THREE.Quaternion();
     upperBone.getWorldQuaternion(upperWorldQ);
     const newWorldQ = deltaWorld.multiply(upperWorldQ);
@@ -198,55 +204,79 @@
       const parentWorldQ = new THREE.Quaternion();
       upperBone.parent.getWorldQuaternion(parentWorldQ);
       upperBone.quaternion.copy(parentWorldQ.invert().multiply(newWorldQ));
-    } else upperBone.quaternion.copy(newWorldQ);
+    } else {
+      upperBone.quaternion.copy(newWorldQ);
+    }
     upperBone.updateMatrixWorld(true);
     return true;
   }
 
-  function applyStandingRelaxPose(boneMap, restQuats) {
+  // कंधे की असली स्थिति से +1/-1 निकालें ताकि हाथ कभी पीठ के पीछे क्रॉस न हों!
+  function getArmSideSigns(boneMap, rootObj) {
     const THREE = getTHREE();
-    if (!THREE || !boneMap) return;
+    const out = { left: 1, right: -1 };
+    if (!THREE || !rootObj) return out;
+    rootObj.updateMatrixWorld(true);
+    if (boneMap.leftarm && boneMap.rightarm) {
+      const pL = new THREE.Vector3(), pR = new THREE.Vector3();
+      boneMap.leftarm.getWorldPosition(pL);
+      boneMap.rightarm.getWorldPosition(pR);
+      rootObj.worldToLocal(pL);
+      rootObj.worldToLocal(pR);
+      if (Math.abs(pL.x - pR.x) > 0.01) {
+        out.left = pL.x >= pR.x ? 1 : -1;
+        out.right = -out.left;
+      }
+    }
+    return out;
+  }
+
+  function applyStandingRelaxPose(boneMap, restQuats, rootObj) {
+    const THREE = getTHREE();
+    if (!THREE || !boneMap || !rootObj) return;
     if (restQuats) {
       Object.keys(restQuats).forEach(function (k) {
         if (boneMap[k]) boneMap[k].quaternion.copy(restQuats[k]);
       });
     }
-    aimLimbWorldDir(boneMap.leftarm, boneMap.leftforearm, new THREE.Vector3(-0.20, -0.97, 0.06));
-    aimLimbWorldDir(boneMap.rightarm, boneMap.rightforearm, new THREE.Vector3(0.20, -0.97, 0.06));
-    if (boneMap.leftforearm && boneMap.lefthand) aimLimbWorldDir(boneMap.leftforearm, boneMap.lefthand, new THREE.Vector3(-0.14, -0.96, 0.22));
-    if (boneMap.rightforearm && boneMap.righthand) aimLimbWorldDir(boneMap.rightforearm, boneMap.righthand, new THREE.Vector3(0.14, -0.96, 0.22));
+    const sides = getArmSideSigns(boneMap, rootObj);
+    // दोनों हाथ जांघों के ठीक बगल हल्के बाहर की ओर लटकेंगे — कभी पीठ के पीछे नहीं जाएँगे!
+    aimLimbRootDir(boneMap.leftarm, boneMap.leftforearm, rootObj, new THREE.Vector3(sides.left * 0.24, -0.96, 0.08));
+    aimLimbRootDir(boneMap.rightarm, boneMap.rightforearm, rootObj, new THREE.Vector3(sides.right * 0.24, -0.96, 0.08));
+    if (boneMap.leftforearm && boneMap.lefthand) {
+      aimLimbRootDir(boneMap.leftforearm, boneMap.lefthand, rootObj, new THREE.Vector3(sides.left * 0.14, -0.97, 0.18));
+    }
+    if (boneMap.rightforearm && boneMap.righthand) {
+      aimLimbRootDir(boneMap.rightforearm, boneMap.righthand, rootObj, new THREE.Vector3(sides.right * 0.14, -0.97, 0.18));
+    }
   }
 
-  // अगर Mixamo GLB के bones अलग हों तो भी Store/Vault/Lobby में साफ़, जीवंत इमोट चले और पूरा होते ही सीधा खड़ा हो जाए!
-  function applyProceduralEmoteFrame(kind, elapsedSec, boneMap, restQuats, inner, baseInnerY) {
+  function applyProceduralEmoteFrame(kind, elapsedSec, boneMap, restQuats, inner, rootObj, baseInnerY) {
     const THREE = getTHREE();
-    if (!THREE || !boneMap) return;
+    if (!THREE || !boneMap || !rootObj) return;
     Object.keys(restQuats).forEach(function (k) { if (boneMap[k]) boneMap[k].quaternion.copy(restQuats[k]); });
-
+    const sides = getArmSideSigns(boneMap, rootObj);
     const s = Math.sin(elapsedSec * 7.5);
     const bounce = Math.abs(Math.sin(elapsedSec * 5.2));
 
     if (kind === 'WAVE') {
-      // बायाँ हाथ शांत नीचे, दायाँ हाथ ऊपर उठाकर हिलाएँ
-      aimLimbWorldDir(boneMap.leftarm, boneMap.leftforearm, new THREE.Vector3(-0.20, -0.97, 0.06));
-      aimLimbWorldDir(boneMap.rightarm, boneMap.rightforearm, new THREE.Vector3(0.68, 0.68, 0.26));
+      aimLimbRootDir(boneMap.leftarm, boneMap.leftforearm, rootObj, new THREE.Vector3(sides.left * 0.24, -0.96, 0.08));
+      aimLimbRootDir(boneMap.rightarm, boneMap.rightforearm, rootObj, new THREE.Vector3(sides.right * 0.72, 0.65, 0.24));
       if (boneMap.rightforearm && boneMap.righthand) {
-        aimLimbWorldDir(boneMap.rightforearm, boneMap.righthand, new THREE.Vector3(0.22 + s * 0.42, 0.90, 0.22));
+        aimLimbRootDir(boneMap.rightforearm, boneMap.righthand, rootObj, new THREE.Vector3(sides.right * (0.28 + s * 0.36), 0.90, 0.22));
       }
       inner.position.y = baseInnerY + Math.sin(elapsedSec * 3.8) * 0.015;
     } else if (kind === 'TAUNT') {
-      // दोनों हाथ पंप करते हुए एनर्जेटिक टॉट
-      aimLimbWorldDir(boneMap.leftarm, boneMap.leftforearm, new THREE.Vector3(-0.56, -0.18 + s * 0.45, 0.72));
-      aimLimbWorldDir(boneMap.rightarm, boneMap.rightforearm, new THREE.Vector3(0.56, -0.18 - s * 0.45, 0.72));
-      if (boneMap.leftforearm && boneMap.lefthand) aimLimbWorldDir(boneMap.leftforearm, boneMap.lefthand, new THREE.Vector3(-0.22, 0.85, 0.45));
-      if (boneMap.rightforearm && boneMap.righthand) aimLimbWorldDir(boneMap.rightforearm, boneMap.righthand, new THREE.Vector3(0.22, 0.85, 0.45));
+      aimLimbRootDir(boneMap.leftarm, boneMap.leftforearm, rootObj, new THREE.Vector3(sides.left * 0.56, -0.15 + s * 0.44, 0.72));
+      aimLimbRootDir(boneMap.rightarm, boneMap.rightforearm, rootObj, new THREE.Vector3(sides.right * 0.56, -0.15 - s * 0.44, 0.72));
+      if (boneMap.leftforearm && boneMap.lefthand) aimLimbRootDir(boneMap.leftforearm, boneMap.lefthand, rootObj, new THREE.Vector3(sides.left * 0.22, 0.86, 0.44));
+      if (boneMap.rightforearm && boneMap.righthand) aimLimbRootDir(boneMap.rightforearm, boneMap.righthand, rootObj, new THREE.Vector3(sides.right * 0.22, 0.86, 0.44));
       inner.position.y = baseInnerY + bounce * 0.045;
     } else {
-      // VICTORY POSE: दोनों हाथ ऊपर V शेप में उठाकर जीत का जश्न!
-      aimLimbWorldDir(boneMap.leftarm, boneMap.leftforearm, new THREE.Vector3(-0.54 + Math.sin(elapsedSec * 4.5) * 0.08, 0.82, 0.14));
-      aimLimbWorldDir(boneMap.rightarm, boneMap.rightforearm, new THREE.Vector3(0.54 - Math.sin(elapsedSec * 4.5) * 0.08, 0.82, 0.14));
-      if (boneMap.leftforearm && boneMap.lefthand) aimLimbWorldDir(boneMap.leftforearm, boneMap.lefthand, new THREE.Vector3(-0.36, 0.90, 0.18));
-      if (boneMap.rightforearm && boneMap.righthand) aimLimbWorldDir(boneMap.rightforearm, boneMap.righthand, new THREE.Vector3(0.36, 0.90, 0.18));
+      aimLimbRootDir(boneMap.leftarm, boneMap.leftforearm, rootObj, new THREE.Vector3(sides.left * (0.54 + Math.sin(elapsedSec * 4.5) * 0.08), 0.82, 0.14));
+      aimLimbRootDir(boneMap.rightarm, boneMap.rightforearm, rootObj, new THREE.Vector3(sides.right * (0.54 + Math.sin(elapsedSec * 4.5) * 0.08), 0.82, 0.14));
+      if (boneMap.leftforearm && boneMap.lefthand) aimLimbRootDir(boneMap.leftforearm, boneMap.lefthand, rootObj, new THREE.Vector3(sides.left * 0.36, 0.90, 0.18));
+      if (boneMap.rightforearm && boneMap.righthand) aimLimbRootDir(boneMap.rightforearm, boneMap.righthand, rootObj, new THREE.Vector3(sides.right * 0.36, 0.90, 0.18));
       inner.position.y = baseInnerY + bounce * 0.06;
     }
   }
@@ -301,8 +331,8 @@
     const legL = new THREE.Mesh(legGeo, mSuit); legL.position.set(-0.1, 0.44, 0);
     const legR = legL.clone(); legR.position.x = 0.1;
     const armGeo = new THREE.BoxGeometry(0.11, 0.54, 0.11);
-    const armL = new THREE.Mesh(armGeo, mSuit); armL.position.set(-0.26, 1.18, 0); armL.rotation.z = 0.14;
-    const armR = new THREE.Mesh(armGeo, mSuit); armR.position.set(0.26, 1.18, 0); armR.rotation.z = -0.14;
+    const armL = new THREE.Mesh(armGeo, mSuit); armL.position.set(-0.27, 1.18, 0); armL.rotation.z = -0.14;
+    const armR = new THREE.Mesh(armGeo, mSuit); armR.position.set(0.27, 1.18, 0); armR.rotation.z = 0.14;
     body.add(head, helm, torso, vest, legL, legR, armL, armR); root.add(body);
     return {
       root: root, isFallback: true,
@@ -322,7 +352,6 @@
     const inner = cloneFn(gltf.scene);
     inner.updateMatrixWorld(true);
 
-    // 1. फौजी को 1.85m ऊँचाई और दोनों पैरों को ठीक ज़मीन (y=0) पर स्थिर करें
     const rawBox = new THREE.Box3().setFromObject(inner);
     const rawSize = rawBox.getSize(new THREE.Vector3());
     const scaleFactor = rawSize.y > 0.0001 ? (TARGET_HEIGHT / rawSize.y) : 1;
@@ -341,33 +370,23 @@
 
     const matCtrl = cloneAndPreserveMaterials(inner, o.tintColor || null);
 
-    // 2. हड्डियों का नक्शा व शांत सीधा खड़ा होने वाला Rest Quat सेव करें
-    const boneMap = {};
-    const restQuats = {};
+    const boneMap = {}, restQuats = {};
     inner.traverse(function (n) {
       if (n.isBone || n.type === 'Bone' || /mixamorig|bip01|valve|arm|leg|spine|hips|head|hand/i.test(n.name || '')) {
         const k = normBoneName(n.name);
-        if (k && !boneMap[k]) {
-          boneMap[k] = n;
-          restQuats[k] = n.quaternion.clone();
-        }
+        if (k && !boneMap[k]) { boneMap[k] = n; restQuats[k] = n.quaternion.clone(); }
       }
     });
 
-    // महत्वपूर्ण: लॉबी/Vault/Store में soldier_alpha.glb की अंदर वाली walk/aim क्लिप बिल्कुल न चलाएँ!
-    applyStandingRelaxPose(boneMap, restQuats);
+    // दोनों हाथ दोनों साइड में सीधे रिलैक्स करें
+    applyStandingRelaxPose(boneMap, restQuats, root);
 
     const mixer = new THREE.AnimationMixer(inner);
-    let idleAction = null;
-    let curEmoteAction = null;
-    let procEmote = null; // { kind, startMs, endMs }
-    let emoteEndTimer = null;
-    let disposed = false;
+    let idleAction = null, curEmoteAction = null, procEmote = null, emoteEndTimer = null, disposed = false;
     const baseInnerY = inner.position.y;
     const baseSpine = boneMap.spine1 || boneMap.spine || null;
     const baseSpineRotX = baseSpine ? baseSpine.rotation.x : 0;
 
-    // यदि बाद में Mixamo की असली anim_idle.glb डाली जाए और bones मैच हों तो ही चलाएँ
     loadRawAnimClip(OPTIONAL_IDLE_ANIM_PATH).then(function (rawIdle) {
       if (disposed || !rawIdle || curEmoteAction || procEmote) return;
       const ret = retargetClipToBones(rawIdle, boneMap, false);
@@ -381,83 +400,60 @@
     function returnToStanding() {
       if (disposed) return;
       procEmote = null;
-      if (curEmoteAction) {
-        curEmoteAction.fadeOut(0.2);
-        curEmoteAction = null;
-      }
+      if (curEmoteAction) { curEmoteAction.fadeOut(0.2); curEmoteAction = null; }
       inner.position.y = baseInnerY;
-      if (idleAction) {
-        idleAction.reset().fadeIn(0.2).play();
-      } else {
-        applyStandingRelaxPose(boneMap, restQuats);
-      }
+      if (idleAction) idleAction.reset().fadeIn(0.2).play();
+      else applyStandingRelaxPose(boneMap, restQuats, root);
     }
 
     function playEmote(emoteIdOrPath) {
       if (disposed) return;
       const kind = classifyEmoteKind(emoteIdOrPath);
       clearTimeout(emoteEndTimer);
-
       loadRawAnimClip(emoteIdOrPath).then(function (rawClip) {
         if (disposed) return;
         const retargeted = rawClip ? retargetClipToBones(rawClip, boneMap, true) : null;
-
         if (retargeted) {
           procEmote = null;
           const nextAct = mixer.clipAction(retargeted);
-          nextAct.reset();
-          nextAct.setLoop(THREE.LoopOnce, 1);
-          nextAct.clampWhenFinished = false;
-          nextAct.fadeIn(0.16).play();
+          nextAct.reset(); nextAct.setLoop(THREE.LoopOnce, 1); nextAct.clampWhenFinished = false; nextAct.fadeIn(0.16).play();
           if (curEmoteAction && curEmoteAction !== nextAct) curEmoteAction.fadeOut(0.12);
           else if (idleAction) idleAction.fadeOut(0.14);
           curEmoteAction = nextAct;
-          const durMs = Math.max(1200, Math.round((retargeted.duration || 2.3) * 1000));
-          emoteEndTimer = setTimeout(returnToStanding, durMs);
+          emoteEndTimer = setTimeout(returnToStanding, Math.max(1200, Math.round((retargeted.duration || 2.3) * 1000)));
         } else {
-          // बोन मैच न हों तब भी इमोट 100% साफ़ चलेगा और 2.4s बाद वापस सीधा तनकर खड़ा हो जाएगा!
           if (curEmoteAction) { curEmoteAction.fadeOut(0.1); curEmoteAction = null; }
           if (idleAction) idleAction.fadeOut(0.1);
-          const nowMs = performance.now();
-          procEmote = { kind: kind, startMs: nowMs, endMs: nowMs + 2400 };
+          procEmote = { kind: kind, startMs: performance.now() };
           emoteEndTimer = setTimeout(returnToStanding, 2400);
         }
       }).catch(function () {
         if (disposed) return;
-        const nowMs = performance.now();
-        procEmote = { kind: kind, startMs: nowMs, endMs: nowMs + 2400 };
+        procEmote = { kind: kind, startMs: performance.now() };
         emoteEndTimer = setTimeout(returnToStanding, 2400);
       });
     }
 
     return {
-      root: root,
-      isFallback: false,
-      modelPath: loadedCharPath,
+      root: root, isFallback: false, modelPath: loadedCharPath,
       update: function (dt, t) {
         if (disposed) return;
         if (procEmote) {
-          const elSec = Math.max(0, (performance.now() - procEmote.startMs) * 0.001);
-          applyProceduralEmoteFrame(procEmote.kind, elSec, boneMap, restQuats, inner, baseInnerY);
+          applyProceduralEmoteFrame(procEmote.kind, Math.max(0, (performance.now() - procEmote.startMs) * 0.001), boneMap, restQuats, inner, root, baseInnerY);
           return;
         }
-        if (curEmoteAction || idleAction) {
-          mixer.update(dt);
-        } else {
-          // शांत सीधा खड़ा + हल्की साँस (breathing idle)
+        if (curEmoteAction || idleAction) mixer.update(dt);
+        else {
           const b = Math.sin((t || 0) * 2.0);
           inner.position.y = baseInnerY + b * 0.007;
           if (baseSpine) baseSpine.rotation.x = baseSpineRotX + b * 0.012;
         }
       },
-      applyLoadout: function (nextLoadout) {
-        if (nextLoadout && nextLoadout.tintColor) matCtrl.applyTint(nextLoadout.tintColor);
-      },
+      applyLoadout: function (nextLoadout) { if (nextLoadout && nextLoadout.tintColor) matCtrl.applyTint(nextLoadout.tintColor); },
       setTint: function (hex) { matCtrl.applyTint(hex || null); },
       playEmote: playEmote,
       dispose: function () {
-        disposed = true;
-        clearTimeout(emoteEndTimer);
+        disposed = true; clearTimeout(emoteEndTimer);
         try { mixer.stopAllAction(); } catch (e) {}
         matCtrl.clonedMats.forEach(function (m) { if (m && m.dispose) { try { m.dispose(); } catch (e) {} } });
       }
@@ -482,14 +478,10 @@
   }
 
   function mountPreview(containerEl, opts) {
-    const o = opts || {};
-    if (!containerEl) return null;
+    const o = opts || {}; if (!containerEl) return null;
     if (containerEl._lwChar3DCleanup) { try { containerEl._lwChar3DCleanup(); } catch (e) {} }
-
-    let alive = true, renderer = null, scene = null, camera = null, pivot = null, actor = null, animId = null, resizeObs = null;
-    let lastW = 0, lastH = 0;
-    let pendingLoadout = o.loadout || (window.LW && window.LW.vault ? window.LW.vault.getLoadout() : {});
-    let pendingEmote = o.autoEmote || null;
+    let alive = true, renderer = null, scene = null, camera = null, pivot = null, actor = null, animId = null, resizeObs = null, lastW = 0, lastH = 0;
+    let pendingLoadout = o.loadout || (window.LW && window.LW.vault ? window.LW.vault.getLoadout() : {}), pendingEmote = o.autoEmote || null;
 
     function updateSize() {
       if (!renderer || !camera || !containerEl) return false;
@@ -502,17 +494,14 @@
     ensureW3D().then(async function (ok) {
       if (!alive || !ok) return;
       const THREE = getTHREE();
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(34, 1, 0.05, 40);
+      scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(34, 1, 0.05, 40);
       camera.position.set(0, 1.05, 3.85); camera.lookAt(0, 0.92, 0);
       try {
         renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
         if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
       } catch (e) { return; }
-
-      setupSceneLighting(scene);
-      pivot = new THREE.Group(); pivot.add(createPedestal(0.58, 0x38bdf8)); scene.add(pivot);
+      setupSceneLighting(scene); pivot = new THREE.Group(); pivot.add(createPedestal(0.58, 0x38bdf8)); scene.add(pivot);
       const canvas = renderer.domElement;
       canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;';
       containerEl.innerHTML = ''; containerEl.appendChild(canvas);
@@ -524,17 +513,12 @@
         function endDrag() { down = false; }
         canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
       }
-
       if (typeof ResizeObserver !== 'undefined') { resizeObs = new ResizeObserver(function () { lastW = 0; lastH = 0; updateSize(); }); resizeObs.observe(containerEl); }
 
       actor = await createCharacterActor(pendingLoadout, { tintColor: o.tintColor || null });
       if (!alive) { if (actor) actor.dispose(); return; }
       pivot.add(actor.root);
-
-      if (pendingEmote) {
-        const em = pendingEmote; pendingEmote = null;
-        setTimeout(function () { if (alive && actor) actor.playEmote(em); }, 120);
-      }
+      if (pendingEmote) { const em = pendingEmote; pendingEmote = null; setTimeout(function () { if (alive && actor) actor.playEmote(em); }, 120); }
 
       let lastT = performance.now();
       function loop(ts) {
@@ -548,9 +532,9 @@
     });
 
     const ctrl = {
-      updateLoadout: function (nextLoadout) { pendingLoadout = nextLoadout; if (actor) actor.applyLoadout(nextLoadout); },
+      updateLoadout: function (n) { pendingLoadout = n; if (actor) actor.applyLoadout(n); },
       setTint: function (hex) { if (actor && actor.setTint) actor.setTint(hex); },
-      playEmote: function (emoteId) { if (actor) actor.playEmote(emoteId); else pendingEmote = emoteId; },
+      playEmote: function (id) { if (actor) actor.playEmote(id); else pendingEmote = id; },
       destroy: function () {
         alive = false; if (animId) cancelAnimationFrame(animId);
         if (resizeObs) { try { resizeObs.disconnect(); } catch (e) {} }
@@ -562,13 +546,12 @@
     return ctrl;
   }
 
+  // होम लॉबी: 1–4 असली फौजी साइड-बाई-साइड + 360° स्वाइप रोटेशन (आप और सभी टीममेट्स साथ घूमते हैं!)
   function mountSquad(containerEl, opts) {
-    const o = opts || {};
-    if (!containerEl) return null;
+    const o = opts || {}; if (!containerEl) return null;
     if (containerEl._lwChar3DCleanup) { try { containerEl._lwChar3DCleanup(); } catch (e) {} }
 
-    let alive = true, renderer = null, scene = null, camera = null, animId = null, resizeObs = null;
-    let lastW = 0, lastH = 0;
+    let alive = true, renderer = null, scene = null, camera = null, animId = null, resizeObs = null, lastW = 0, lastH = 0;
     const slots = {};
     let members = Array.isArray(o.members) ? o.members.slice(0, 4) : [];
     const labelLayer = document.createElement('div');
@@ -581,10 +564,17 @@
       4: [{ x: -0.52, z: 0.15 }, { x: 0.52, z: 0.15 }, { x: -1.42, z: -0.45 }, { x: 1.42, z: -0.45 }]
     };
 
+    function rotateAllBy(dx) {
+      const delta = dx * 0.014;
+      Object.keys(slots).forEach(function (id) {
+        if (slots[id] && slots[id].group) slots[id].group.rotation.y += delta;
+      });
+    }
+
     function updateCameraForCount(cnt) {
       if (!camera) return;
-      const zMap = { 1: 3.7, 2: 4.5, 3: 5.2, 4: 5.9 };
-      camera.position.set(0, 1.15, zMap[cnt] || 4.5); camera.lookAt(0, 0.92, 0);
+      camera.position.set(0, 1.15, { 1: 3.7, 2: 4.5, 3: 5.2, 4: 5.9 }[cnt] || 4.5);
+      camera.lookAt(0, 0.92, 0);
     }
 
     function updateSize() {
@@ -650,20 +640,37 @@
     ensureW3D().then(function (ok) {
       if (!alive || !ok) return;
       const THREE = getTHREE();
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(34, 1.5, 0.05, 45);
+      scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(34, 1.5, 0.05, 45);
       updateCameraForCount(members.length || 1);
       try {
         renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
         if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
       } catch (e) { return; }
+
       setupSceneLighting(scene);
+      // लॉबी में अपने व टीममेट के कैरेक्टर को 360° घुमाने के लिए pointerEvents चालू
+      containerEl.style.pointerEvents = 'auto';
       const canvas = renderer.domElement;
-      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:auto;touch-action:none;cursor:grab;';
       containerEl.innerHTML = ''; containerEl.appendChild(canvas); containerEl.appendChild(labelLayer);
+
+      let dragging = false, sx = 0;
+      canvas.addEventListener('pointerdown', function (e) { dragging = true; sx = e.clientX; try { canvas.setPointerCapture(e.pointerId); } catch (err) {} });
+      canvas.addEventListener('pointermove', function (e) {
+        if (!dragging) return;
+        const rot = window.innerHeight > window.innerWidth;
+        const cur = rot ? e.clientY : e.clientX;
+        const dx = rot ? (cur - sx) : (e.clientX - sx);
+        rotateAllBy(dx);
+        sx = e.clientX;
+      });
+      function stopDrag() { dragging = false; }
+      canvas.addEventListener('pointerup', stopDrag); canvas.addEventListener('pointercancel', stopDrag);
+
       if (typeof ResizeObserver !== 'undefined') { resizeObs = new ResizeObserver(function () { lastW = 0; lastH = 0; updateSize(); }); resizeObs.observe(containerEl); }
       syncSquadMembers(members);
+
       let lastT = performance.now();
       function loop(ts) {
         if (!alive) return;
@@ -678,6 +685,7 @@
 
     const ctrl = {
       setSquad: function (nextMembers) { syncSquadMembers(nextMembers); },
+      rotateBy: rotateAllBy,
       updateMemberLoadout: function (id, loadout) { const s = slots[String(id)]; if (s && s.actor) s.actor.applyLoadout(loadout); },
       playEmoteFor: function (id, emoteId) { const s = slots[String(id)]; if (s && s.actor) s.actor.playEmote(emoteId); },
       destroy: function () {

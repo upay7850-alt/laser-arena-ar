@@ -12,10 +12,10 @@
   <meta name="apple-mobile-web-app-title" content="Laser Arena" />
   <link rel="icon" type="image/png" href="images/icon.png" />
   <link rel="apple-touch-icon" href="images/icon.png" />
-  <link rel="manifest" href="manifest.json?v=3.8.1" />
+  <link rel="manifest" href="manifest.json?v=3.8.2" />
   <link rel="preload" as="image" href="images/loading_bg.png" />
   <link rel="preload" as="image" href="images/lobby_bg.png" />
-  <link rel="stylesheet" href="style_v2.css?v=3.8.1" />
+  <link rel="stylesheet" href="style_v2.css?v=3.8.2" />
   <script>
     (function () {
       var p = 'https:' + '//';
@@ -34,29 +34,29 @@
   </div>
 
   <!-- Core State, Vault Single-Source, Gift Codes & Supabase / Play Console Adapter -->
-  <script src="core_state.js?v=3.8.1"></script>
-  <script src="backend_bridge.js?v=3.8.1"></script>
-  <script src="vault_v2.js?v=3.8.1"></script>
-  <script src="gift_codes.js?v=3.8.1"></script>
-  <script src="sfx_pack.js?v=3.8.1"></script>
-  <script src="translations_v2.js?v=3.8.1"></script>
-  <script src="weapons_v2.js?v=3.8.1"></script>
-  <script src="weapon3d.js?v=3.8.1"></script>
-  <script src="lobby_char3d.js?v=3.8.1"></script>
+  <script src="core_state.js?v=3.8.2"></script>
+  <script src="backend_bridge.js?v=3.8.2"></script>
+  <script src="vault_v2.js?v=3.8.2"></script>
+  <script src="gift_codes.js?v=3.8.2"></script>
+  <script src="sfx_pack.js?v=3.8.2"></script>
+  <script src="translations_v2.js?v=3.8.2"></script>
+  <script src="weapons_v2.js?v=3.8.2"></script>
+  <script src="weapon3d.js?v=3.8.2"></script>
+  <script src="lobby_char3d.js?v=3.8.2"></script>
 
   <!-- UI, Progression & Game Modes -->
-  <script src="onboarding_v2.js?v=3.8.1"></script>
-  <script src="ranks_v2.js?v=3.8.1"></script>
-  <script src="light_pass.js?v=3.8.1"></script>
-  <script src="coins_wheel.js?v=3.8.1"></script>
-  <script src="store_v2.js?v=3.8.1"></script>
-  <script src="armory_looks.js?v=3.8.1"></script>
-  <script src="standings_v2.js?v=3.8.1"></script>
-  <script src="lobby_v2.js?v=3.8.1"></script>
-  <script src="combat_v2.js?v=3.8.1"></script>
-  <script src="arena3d_core.js?v=3.8.1"></script>
-  <script src="arena3d.js?v=3.8.1"></script>
-  <script src="settings.js?v=3.8.1"></script>
+  <script src="onboarding_v2.js?v=3.8.2"></script>
+  <script src="ranks_v2.js?v=3.8.2"></script>
+  <script src="light_pass.js?v=3.8.2"></script>
+  <script src="coins_wheel.js?v=3.8.2"></script>
+  <script src="store_v2.js?v=3.8.2"></script>
+  <script src="armory_looks.js?v=3.8.2"></script>
+  <script src="standings_v2.js?v=3.8.2"></script>
+  <script src="lobby_v2.js?v=3.8.2"></script>
+  <script src="combat_v2.js?v=3.8.2"></script>
+  <script src="arena3d_core.js?v=3.8.2"></script>
+  <script src="arena3d.js?v=3.8.2"></script>
+  <script src="settings.js?v=3.8.2"></script>
 
   <!-- Boot, Safe Landscape Lock & Non-Blocking Background SDKs -->
   <script>
@@ -101,7 +101,7 @@
         try {
           var qs = new URLSearchParams(window.location.search);
           var jc = (qs.get('join') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-          var jm = (qs.get('mode') || 'TEAMS').trim().toUpperCase();
+          var jm = (qs.get('mode') || 'ONLINE_AR').trim().toUpperCase();
           if (jc.length === 4) {
             window.LW = window.LW || {};
             window.LW._pendingInvite = { code: jc, mode: jm };
@@ -140,6 +140,9 @@
           if (window.LW && window.LW.char3d && typeof window.LW.char3d.preload === 'function') {
             window.LW.char3d.preload();
           }
+          if (window.LW && window.LW.combat && typeof window.LW.combat.preloadDroneGLB === 'function') {
+            window.LW.combat.preloadDroneGLB();
+          }
         }, 700);
 
         setTimeout(function () {
@@ -158,7 +161,7 @@
         }, 1200);
 
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('./sw.js?v=3.8.1').then(function (reg) {
+          navigator.serviceWorker.register('./sw.js?v=3.8.2').then(function (reg) {
             try { reg.update(); } catch (err) {}
           }).catch(function () {});
         }

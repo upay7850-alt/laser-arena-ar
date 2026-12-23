@@ -1,4 +1,4 @@
-/* gift_codes.js - Laser Arena AR v3.7 (8-Gun IDs, KODIAK Removed, Vault Reward Types & Device/UID Lock) */
+/* gift_codes.js - Laser Arena AR v3.8.2 (8-Gun IDs, KODIAK Removed, Vault Reward Types, Device/UID Lock & Permanent BONUS3000 Code) */
 (function () {
   const DEVICE_CLAIM_KEY = 'lw_gift_device_claims_v1';
   const VAULT_TYPES = { DRESS: 'OUTFIT', SHIRT: 'SHIRT', PANT: 'PANT', MASK: 'MASK', HAIR: 'HAIR', EMOTE: 'EMOTE' };
@@ -25,6 +25,7 @@
      active:  true (चालू) | false (बंद)
      ===================================================================== */
   const GIFT_CODES = {
+    'BONUS3000':  { type: 'COINS',  val: 3000,                  label: '3000 Golden C Tokens',   active: true,  uidOnly: '' },
     'LASER500':   { type: 'COINS',  val: 500,                   label: '500 Golden C Tokens',    active: true,  uidOnly: '' },
     'SPARK1000':  { type: 'COINS',  val: 1000,                  label: '1000 Golden C Tokens',   active: true,  uidOnly: '' },
     'LAVA2026':   { type: 'SKIN',   val: 'LAVA_CORE',           label: 'LAVA CORE Gun Skin',     active: true,  uidOnly: '' },

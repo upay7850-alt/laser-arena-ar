@@ -1,4 +1,4 @@
-/* lobby_v2.js - Laser Arena AR v3.8.1 (Bottom-Left Room CHAT BOX + Styled Quick Tags, 4 Colored Names, Vault-Row Default Emote & Persistent Voice/Return-To-Room) */
+/* lobby_v2.js - Laser Arena AR v3.8.2 (Direct Clash 3D PLAY, PeerJS Standby UID Invites, Bottom-Left CHAT BOX, Zero Autofill Bar & Persistent Voice) */
 (function () {
   let activeTab = 'HOME';
   let expandedMode = null;
@@ -11,23 +11,24 @@
   let voiceKeepAliveTimer = null;
   let emoteCircleOpen = false;
 
-  // Squad Chat State: 'closed' (1 last msg) | 'open' (5 msgs) | 'expanded' (15 msgs)
+  // Standby Peer for direct UID-to-UID invites when in lobby
+  let standbyPeer = null;
+
+  // Squad Chat State
   let chatState = 'closed';
   let quickChatOpen = false;
   let unreadChat = 0;
 
-  let roomMode = 'TEAMS';
+  let roomMode = 'ONLINE_AR';
   let roomRole = 'HOST';
   let roomCode = '';
   let myTeam = 'ALPHA';
   let aiBotsEnabled = false;
   let lastChatRoomKey = '';
 
-  // 4 खिलाड़ियों के नामों के लिए 4 अलग स्पष्ट रंग (Gold, Cyan, Green, Rose) — मैसेज टेक्स्ट हमेशा सफ़ेद
   const SQUAD_COLORS = ['#facc15', '#38bdf8', '#4ade80', '#fb7185'];
   const senderColorMap = {};
 
-  // अलग-अलग फ़ॉन्ट/कलर/ग्लो वाले इन-गेम स्टाइलिश Quick-Chat टैग
   const QUICK_TAGS = [
     { id: 'fire',  cls: 'qc-fire',  icon: '🔥', label: 'FIRE' },
     { id: 'cool',  cls: 'qc-cool',  icon: '😎', label: 'COOL' },
@@ -178,9 +179,9 @@
   }
 
   function injectLobbyHelperCSS() {
-    if (document.getElementById('lw-lobby-v381-css')) return;
+    if (document.getElementById('lw-lobby-v382-css')) return;
     const s = document.createElement('style');
-    s.id = 'lw-lobby-v381-css';
+    s.id = 'lw-lobby-v382-css';
     s.textContent = [
       '.lw-profile-grid { flex:1; display:grid; grid-template-columns:0.95fr 1.15fr; gap:14px; min-height:0; padding-top:4px; }',
       '.lw-profile-stage-card { position:relative; border-radius:10px; border:1px solid rgba(56,189,248,0.34); background:radial-gradient(circle at 50% 42%, rgba(56,189,248,0.18), rgba(6,18,40,0.92)); overflow:hidden; display:flex; flex-direction:column; }',
@@ -197,17 +198,13 @@
     return '<svg viewBox="0 0 24 24" width="24" height="24" fill="#38bdf8"><path d="M12 2C6.49 2 2 6.03 2 11c0 3.31 2.69 6 6 6h1.5c.83 0 1.5.67 1.5 1.5 0 .39-.15.74-.39 1-.23.27-.38.61-.38 1 0 .83.67 1.5 1.5 1.5H12c5.51 0 10-4.03 10-9S17.51 2 12 2zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>';
   }
   function getGearSVG() {
-    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06-.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
   }
 
   function getModeArtSVG(mode) {
     if (mode === 'SOLO') return window.LW && window.LW.onboarding ? window.LW.onboarding.getDroneSVG(150) : '<div style="font-size:48px;">🛸</div>';
-    if (mode === 'FFA') {
-      return '<svg viewBox="0 0 140 110" width="128" height="96"><g stroke="#1e293b" stroke-width="2"><rect x="18" y="46" width="108" height="10" rx="2" fill="#334155" transform="rotate(-36 70 55)"/><rect x="18" y="46" width="108" height="10" rx="2" fill="#475569" transform="rotate(36 70 55)"/></g></svg>';
-    }
-    if (mode === 'TEAMS') {
-      return '<svg viewBox="0 0 140 110" width="126" height="94"><polygon points="44,18 76,34 68,72 44,86 20,72 12,34" fill="#0284c7" stroke="#bae6fd" stroke-width="3"/><polygon points="96,24 128,40 120,78 96,92 72,78 64,40" fill="#6366f1" stroke="#facc15" stroke-width="3"/></svg>';
-    }
+    if (mode === 'FFA') return '<svg viewBox="0 0 140 110" width="128" height="96"><g stroke="#1e293b" stroke-width="2"><rect x="18" y="46" width="108" height="10" rx="2" fill="#334155" transform="rotate(-36 70 55)"/><rect x="18" y="46" width="108" height="10" rx="2" fill="#475569" transform="rotate(36 70 55)"/></g></svg>';
+    if (mode === 'TEAMS') return '<svg viewBox="0 0 140 110" width="126" height="94"><polygon points="44,18 76,34 68,72 44,86 20,72 12,34" fill="#0284c7" stroke="#bae6fd" stroke-width="3"/><polygon points="96,24 128,40 120,78 96,92 72,78 64,40" fill="#6366f1" stroke="#facc15" stroke-width="3"/></svg>';
     return '<svg viewBox="0 0 120 120" width="110" height="98"><ellipse cx="60" cy="28" rx="14" ry="16" fill="#0f172a" stroke="#67e8f9" stroke-width="2.5"/><rect x="49" y="24" width="22" height="6" rx="2" fill="#22d3ee"/><path d="M36,96 L40,52 Q60,42 80,52 L84,96 Z" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/></svg>';
   }
 
@@ -263,40 +260,67 @@
 
   function syncHomeMicBtn() {
     const micBtn = document.getElementById('lw-home-mic');
-    if (!micBtn) return;
-    const show = hasSquadMembers();
-    micBtn.style.display = show ? 'flex' : 'none';
-    if (show) {
-      micBtn.className = 'lw-side-pill' + (net.micOn ? ' vault' : '');
-      micBtn.style.borderColor = net.micOn ? '#00e676' : 'rgba(148,163,184,0.45)';
-      micBtn.textContent = net.micOn ? '🎙️ VOICE ON' : '🔇 VOICE OFF';
+    const dismissBtn = document.getElementById('lw-home-dismiss');
+    const inParty = hasSquadMembers();
+
+    if (micBtn) {
+      micBtn.style.display = inParty ? 'inline-flex' : 'none';
+      if (inParty) {
+        micBtn.className = 'lw-side-pill' + (net.micOn ? ' vault' : '');
+        micBtn.style.borderColor = net.micOn ? '#00e676' : 'rgba(148,163,184,0.45)';
+        micBtn.textContent = net.micOn ? '🎙️ VOICE ON' : '🔇 VOICE OFF';
+      }
+    }
+    if (dismissBtn) {
+      dismissBtn.style.display = inParty ? 'inline-flex' : 'none';
+      dismissBtn.textContent = (roomRole === 'HOST' ? '❌ DISMISS' : '❌ LEAVE');
     }
   }
 
   // =========================================================
-  // v3.8.1 CHAT BOX (Bottom-Left Green Strip, 4 Colored Names + White Text, Quick-Chat Tags)
+  // v3.8.2 CHAT BOX (NO INPUT RECREATION = ZERO AUTOFILL WHITE BAR!)
   // =========================================================
   function renderChatContentHTML(m) {
     const tag = findQuickTag(m.tagId);
-    if (tag) {
-      return '<span class="lw-sq-qc-badge ' + tag.cls + '">' + tag.icon + ' ' + esc(tag.label) + '</span>';
-    }
+    if (tag) return '<span class="lw-sq-qc-badge ' + tag.cls + '">' + tag.icon + ' ' + esc(tag.label) + '</span>';
     return '<span style="color:#ffffff;">' + esc(m.text) + '</span>';
+  }
+
+  function appendSingleChatToDOM(m) {
+    const logEl = document.getElementById('lw-sq-chat-log');
+    if (logEl) {
+      const row = document.createElement('div');
+      row.className = 'lw-sq-chat-msg';
+      row.innerHTML = '<b style="color:' + m.color + ';">' + esc(m.name) + ':</b> ' + renderChatContentHTML(m);
+      logEl.appendChild(row);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    const lastEl = document.getElementById('lw-sq-chat-last-line');
+    if (lastEl) {
+      lastEl.innerHTML = '<b style="color:' + m.color + ';margin-right:4px;">' + esc(m.name) + ':</b> ' + renderChatContentHTML(m);
+    }
   }
 
   function pushChatLine(name, text, colorIdx, tagId) {
     const clean = String(text || '').trim().slice(0, 90);
     if (!clean) return;
     const sName = String(name || 'PLAYER').slice(0, 14);
-    chatHistory.push({
+    const m = {
       name: sName,
       text: clean,
       tagId: tagId || '',
       color: getSenderColor(sName, colorIdx)
-    });
+    };
+    chatHistory.push(m);
     if (chatHistory.length > 35) chatHistory.shift();
+
     if (chatState === 'closed') unreadChat = Math.min(99, unreadChat + 1);
-    syncChatWidgetDOM();
+
+    if (chatState !== 'closed' && document.getElementById('lw-sq-chat-log')) {
+      appendSingleChatToDOM(m);
+    } else {
+      syncChatWidgetDOM();
+    }
   }
 
   function getChatBoxMount() { return document.getElementById('lw-sq-chat-box'); }
@@ -305,8 +329,6 @@
     const box = getChatBoxMount();
     if (!box) return;
     const inRoom = box.getAttribute('data-in-room') === '1';
-
-    // रूम के अंदर हमेशा सबसे नीचे-बाएँ दिखे (ताकि अकेले भी चैट/टैग टेस्ट कर सकें); होम लॉबी में 2+ प्लेयर पर
     const show = inRoom ? true : hasSquadMembers();
     box.classList.toggle('is-hidden', !show);
     if (!show) { chatState = 'closed'; quickChatOpen = false; unreadChat = 0; return; }
@@ -318,11 +340,9 @@
       ? '<div class="lw-sq-chat-last" id="lw-sq-chat-last-line"><b style="color:' + last.color + ';margin-right:4px;">' + esc(last.name) + ':</b> ' + renderChatContentHTML(last) + '</div>'
       : '';
     const badgeHTML = unreadChat > 0 ? '<span class="lw-sq-chat-badge">' + unreadChat + '</span>' : '';
-
     const toggleHTML = '<button type="button" class="lw-sq-chat-toggle" id="lw-sq-chat-open">💬 CHAT BOX' + badgeHTML + '</button>';
 
     if (chatState === 'closed') {
-      // सबसे लेफ्ट में छोटा CHAT BOX बटन + उसके ठीक आगे पतली सी 1-लाइन पट्टी
       box.innerHTML = inRoom ? (toggleHTML + lastStripHTML) : (lastStripHTML + toggleHTML);
       const openBtn = box.querySelector('#lw-sq-chat-open');
       const lastEl = box.querySelector('#lw-sq-chat-last-line');
@@ -342,7 +362,7 @@
       ? msgs.map(function (m) {
           return '<div class="lw-sq-chat-msg"><b style="color:' + m.color + ';">' + esc(m.name) + ':</b> ' + renderChatContentHTML(m) + '</div>';
         }).join('')
-      : '<div style="color:#94a3b8;font-size:10px;">⚡ दबाकर कूल इमोजी/टैग भेजें या नीचे मैसेज लिखें!</div>';
+      : '<div style="color:#94a3b8;font-size:10px;">⚡ दबाकर क्विक टैग भेजें या नीचे लिखें!</div>';
 
     const qcDrawerHTML = quickChatOpen
       ? '<div class="lw-sq-qc-drawer">' +
@@ -368,12 +388,11 @@
       qcDrawerHTML +
       '  <div class="lw-sq-chat-row">' +
       '    <button type="button" class="lw-sq-qc-toggle' + (quickChatOpen ? ' is-on' : '') + '" id="lw-sq-qc-btn" title="Quick Tags">⚡</button>' +
-      '    <input id="lw-sq-chat-inp" class="lw-sq-chat-inp" data-no-fs="1" maxlength="80" placeholder="मैसेज लिखें..." autocomplete="off" />' +
+      '    <input id="lw-sq-chat-inp" class="lw-sq-chat-inp" data-no-fs="1" maxlength="80" placeholder="मैसेज लिखें..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" />' +
       '    <button type="button" class="lw-sq-chat-send" id="lw-sq-chat-send">SEND</button>' +
       '  </div>' +
       '</div>';
 
-    // रूम में नीचे-बाएँ की पट्टी बनी रहे और पॉपअप लेफ्ट साइड में ऊपर खुले
     box.innerHTML = inRoom ? (toggleHTML + lastStripHTML + popupHTML) : popupHTML;
 
     const logEl = box.querySelector('#lw-sq-chat-log');
@@ -394,18 +413,21 @@
     if (qcBtn) qcBtn.onclick = function () { sfxUI('tip'); quickChatOpen = !quickChatOpen; syncChatWidgetDOM(); };
 
     function sendChat(customText, tagId) {
-      const iEl = box.querySelector('#lw-sq-chat-inp');
+      const iEl = document.getElementById('lw-sq-chat-inp');
       const txt = customText !== undefined ? String(customText).trim() : (iEl ? iEl.value.trim() : '');
       if (!txt) return;
       sfxUI('tip');
       const myName = (window.LW.state && window.LW.state.name) || 'PLAYER';
       const cIdx = getMyColorIdx();
+
       pushChatLine(myName, txt, cIdx, tagId || '');
       broadcast({ type: 'squad_chat', name: myName, text: txt, tagId: tagId || '', colorIdx: cIdx });
-      if (tagId) { quickChatOpen = false; syncChatWidgetDOM(); }
-      else {
-        const freshInp = box.querySelector('#lw-sq-chat-inp');
-        if (freshInp) { freshInp.value = ''; freshInp.focus(); }
+
+      if (tagId) {
+        quickChatOpen = false;
+        syncChatWidgetDOM();
+      } else if (iEl) {
+        iEl.value = '';
       }
     }
 
@@ -427,8 +449,46 @@
   }
 
   // =========================================================
-  // PERSISTENT PEERJS + VOICE (CALL-SAFE, ROUND 1-5 SAFE)
+  // PERSISTENT PEERJS + VOICE + STANDBY UID INVITATIONS
   // =========================================================
+  function cleanUIDForPeer(uid) {
+    return String(uid || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  // जब खिलाड़ी लॉबी में अकेला हो, उसका स्टैंडबाय Peer ID UID पर लिसन करता है
+  function ensureStandbyUIDPeer() {
+    if (net.peer && !net.peer.destroyed) return;
+    if (standbyPeer && !standbyPeer.destroyed) return;
+    if (typeof window.Peer === 'undefined') return;
+
+    const myUid = cleanUIDForPeer(getMyUID());
+    if (!myUid) return;
+
+    try {
+      standbyPeer = new window.Peer('LWAR-UID-' + myUid, { config: ICE_CONFIG });
+      standbyPeer.on('connection', function (conn) {
+        conn.on('data', function (data) {
+          if (data && data.type === 'direct_squad_invite') {
+            showIncomingInvitePopup({
+              source: 'peerjs',
+              fromName: data.fromName || 'FRIEND',
+              roomCode: data.roomCode,
+              mode: data.mode || 'ONLINE_AR'
+            });
+          }
+        });
+      });
+      standbyPeer.on('error', function () {});
+    } catch (e) {}
+  }
+
+  function destroyStandbyUIDPeer() {
+    if (standbyPeer) {
+      try { standbyPeer.destroy(); } catch (e) {}
+      standbyPeer = null;
+    }
+  }
+
   function broadcast(obj) {
     Object.keys(net.conns).forEach(function (pid) {
       const c = net.conns[pid];
@@ -437,7 +497,12 @@
   }
 
   function notifyRoster() {
-    if (!hasSquadMembers() && !roomCode && !net.inMatch) { chatState = 'closed'; quickChatOpen = false; unreadChat = 0; }
+    if (!hasSquadMembers() && !roomCode && !net.inMatch) {
+      chatState = 'closed'; quickChatOpen = false; unreadChat = 0;
+      ensureStandbyUIDPeer();
+    } else {
+      destroyStandbyUIDPeer();
+    }
     syncHomeSquad3D(); syncHomeMicBtn(); syncChatWidgetDOM();
     if (typeof net.onRosterChange === 'function') net.onRosterChange();
   }
@@ -621,16 +686,15 @@
     sfxUI('tab');
     const pop = document.createElement('div'); pop.id = 'lw-inc-invite'; pop.className = 'lw-inv-pop';
     pop.innerHTML =
-      '<div style="font-size:10px;font-weight:900;color:#facc15;letter-spacing:1px;">📲 ROOM INVITE</div>' +
+      '<div style="font-size:10px;font-weight:900;color:#facc15;letter-spacing:1px;">📲 SQUAD INVITE</div>' +
       '<div class="font-hud" style="font-size:15px;font-weight:900;color:#fff;margin:3px 0;">' + esc(inv.fromName || 'FRIEND') + ' ने बुलाया!</div>' +
-      '<div style="font-size:11px;color:#cbd5e1;font-weight:700;margin-bottom:10px;">मोड: ' + esc(inv.mode || 'TEAMS') + ' • कोड: <b style="color:#38bdf8;">' + esc(inv.roomCode) + '</b></div>' +
+      '<div style="font-size:11px;color:#cbd5e1;font-weight:700;margin-bottom:10px;">मोड: ' + esc(inv.mode === 'ONLINE_AR' ? 'CLASH 3D' : (inv.mode || 'CLASH 3D')) + ' • कोड: <b style="color:#38bdf8;">' + esc(inv.roomCode) + '</b></div>' +
       '<div style="display:flex;gap:8px;"><button class="lw-btn-danger" id="lwinv-rej" style="flex:1;padding:6px;font-size:11px;">REJECT</button><button class="lw-btn-green" id="lwinv-acc" style="flex:1.2;padding:6px;font-size:11px;">ACCEPT</button></div>';
     document.body.appendChild(pop);
     document.getElementById('lwinv-rej').onclick = function () { sfxUI('close'); if (inv.source === 'supabase' && window.LW.backend) window.LW.backend.respondRoomInvite(inv.id, false); pop.remove(); };
     document.getElementById('lwinv-acc').onclick = function () {
       sfxUI('continue'); if (inv.source === 'supabase' && window.LW.backend) window.LW.backend.respondRoomInvite(inv.id, true); pop.remove();
-      const m = ['FFA', 'TEAMS', 'ONLINE_AR'].indexOf(inv.mode) !== -1 ? inv.mode : 'TEAMS';
-      verifyAndJoinRoom(m, inv.roomCode, function () { open('SQUAD'); }, function (err) { if (window.LW.ui) window.LW.ui.showAlert(err, 'INVITE'); });
+      verifyAndJoinRoom('ONLINE_AR', inv.roomCode, function () { open('SQUAD'); }, function (err) { if (window.LW.ui) window.LW.ui.showAlert(err, 'INVITE'); });
     };
   }
   if (window.LW && window.LW.backend && typeof window.LW.backend.setInviteHandler === 'function') window.LW.backend.setInviteHandler(showIncomingInvitePopup);
@@ -640,6 +704,8 @@
     conn.on('open', function () {
       const existingPeers = Object.keys(net.conns);
       net.conns[pid] = conn; net.statusText = 'CONNECTED'; startVoiceKeepAliveLoop();
+      destroyStandbyUIDPeer();
+
       if (roomRole === 'HOST') {
         const maxSlots = getRoomMaxSlots(roomMode);
         if (1 + Object.keys(net.peersInfo).length >= maxSlots) {
@@ -658,7 +724,6 @@
       if (data.type === 'voice_keepalive') { if (net.peersInfo[pid] && typeof data.micOn === 'boolean') net.peersInfo[pid].micOn = data.micOn; return; }
       if (data.type === 'room_welcome' && joinHooks && !joinHooks.settled) {
         if (!data.accepted) { joinHooks.reject(data.reason === 'ROOM_FULL' ? 'यह रूम पहले से फुल है!' : 'रूम ने कनेक्शन अस्वीकार कर दिया।'); return; }
-        if (data.mode && joinHooks.expectedMode && data.mode !== joinHooks.expectedMode) { joinHooks.reject('यह कोड "' + data.mode + '" मोड का है!'); return; }
         aiBotsEnabled = !!data.aiBots;
         if (data.hostProfile) net.peersInfo[pid] = data.hostProfile;
         if (Array.isArray(data.existingPeers) && net.peer) {
@@ -669,6 +734,19 @@
         myTeam = pickBalancedJoinTeam(net.peersInfo, roomMode);
         try { conn.send({ type: 'hello', profile: getMyProfile() }); } catch (e) {}
         joinHooks.accept(); return;
+      }
+      if (data.type === 'goto_room') {
+        roomMode = data.mode || 'ONLINE_AR';
+        roomCode = data.code || roomCode;
+        open('SQUAD');
+        return;
+      }
+      if (data.type === 'squad_dismiss') {
+        sfxUI('back');
+        leaveRoom();
+        if (window.LW.ui) window.LW.ui.showAlert('होस्ट ने पार्टी हटा दी।', 'PARTY DISMISSED');
+        open('HOME');
+        return;
       }
       if ((data.type === 'hello' || data.type === 'team_update') && data.profile) {
         net.peersInfo[pid] = data.profile;
@@ -722,6 +800,14 @@
     roomCode = ''; clearSquadChat();
     if (window.LW && window.LW.sfx && typeof window.LW.sfx.setVoiceSafe === 'function') window.LW.sfx.setVoiceSafe(false);
     syncHomeSquad3D(); syncHomeMicBtn();
+    ensureStandbyUIDPeer();
+  }
+
+  function dismissLobbyParty() {
+    sfxUI('back');
+    if (roomRole === 'HOST') broadcast({ type: 'squad_dismiss' });
+    leaveRoom();
+    open('HOME');
   }
 
   function attachCommonPeerCallHandler(peerObj) {
@@ -741,6 +827,7 @@
   }
 
   function createHostRoom(mode, code, attempt) {
+    destroyStandbyUIDPeer();
     if (typeof window.Peer === 'undefined') {
       if ((attempt || 0) < 16) { net.statusText = 'LOADING NET...'; notifyRoster(); peerWaitTimer = setTimeout(function () { peerWaitTimer = null; createHostRoom(mode, code, (attempt || 0) + 1); }, 250); }
       else { net.statusText = 'LOCAL SOLO'; notifyRoster(); }
@@ -768,6 +855,7 @@
   }
 
   function verifyAndJoinRoom(mode, code, onSuccess, onFail) {
+    destroyStandbyUIDPeer();
     leaveRoom(); roomMode = mode; roomRole = 'JOIN'; roomCode = code; aiBotsEnabled = false; myTeam = 'BRAVO';
     ensureRoomChatScoped(code); bindLifecycleGuards();
     let settled = false;
@@ -815,8 +903,8 @@
       if (joiningNow) return;
       const code = inp.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
       if (code.length < 4) { sfxUI('locked'); errEl.style.color = '#f87171'; errEl.textContent = 'पूरा 4 अक्षर का कोड डालें!'; return; }
-      joiningNow = true; sfxUI('tip'); goBtn.disabled = true; goBtn.textContent = 'CHECKING...'; errEl.style.color = '#38bdf8'; errEl.textContent = 'रूम कोड जाँचा जा रहा है...';
-      verifyAndJoinRoom(mode, code, function () { joiningNow = false; sfxUI('continue'); if (document.body.contains(wrap)) wrap.remove(); open('SQUAD'); }, function (msg) {
+      joiningNow = true; sfxUI('tip'); goBtn.disabled = true; goBtn.textContent = 'CHECKING...'; errEl.style.color = '#38bdf8'; errEl.textContent = 'जाँचा जा रहा है...';
+      verifyAndJoinRoom(mode, code, function () { joiningNow = false; sfxUI('continue'); if (document.body.contains(wrap)) wrap.remove(); open(hasSquadMembers() ? 'HOME' : 'SQUAD'); }, function (msg) {
         joiningNow = false; sfxUI('locked'); if (document.body.contains(wrap)) { goBtn.disabled = false; goBtn.textContent = t('join_room'); errEl.style.color = '#f87171'; errEl.textContent = msg; }
       });
     }
@@ -826,6 +914,36 @@
   }
 
   function closeFriendsDrawer() { if (friendsDrawerEl && friendsDrawerEl.parentNode) friendsDrawerEl.remove(); friendsDrawerEl = null; }
+
+  // लाइव PeerJS स्टैंडबाय इनवाइट: दोनों दोस्त एक ही समय गेम में हों तो सीधे दोस्त की स्क्रीन पर इनवाइट पॉपअप जाता है!
+  function sendDirectPeerInvite(toUid, code, modeName, onStatus) {
+    if (typeof window.Peer === 'undefined') { if (onStatus) onStatus(false, 'PeerJS नहीं मिला'); return; }
+    const targetPeerId = 'LWAR-UID-' + cleanUIDForPeer(toUid);
+    const senderPeer = (net.peer && !net.peer.destroyed) ? net.peer : standbyPeer;
+
+    if (!senderPeer) { if (onStatus) onStatus(false, 'नेटवर्क तैयार नहीं'); return; }
+
+    try {
+      const conn = senderPeer.connect(targetPeerId, { reliable: true });
+      let sent = false;
+      conn.on('open', function () {
+        sent = true;
+        conn.send({
+          type: 'direct_squad_invite',
+          fromName: (window.LW.state && window.LW.state.name) || 'FRIEND',
+          roomCode: code,
+          mode: modeName || 'ONLINE_AR'
+        });
+        setTimeout(function () { try { conn.close(); } catch (e) {} }, 800);
+        if (onStatus) onStatus(true, 'सीधा इनवाइट दोस्त की स्क्रीन पर भेजा गया!');
+      });
+      setTimeout(function () {
+        if (!sent && onStatus) onStatus(false, 'दोस्त अभी ऑनलाइन नहीं है (लिंक कॉपी कर दिया)');
+      }, 2400);
+    } catch (e) {
+      if (onStatus) onStatus(false, 'कनेक्शन त्रुटि');
+    }
+  }
 
   function openFriendsDrawer() {
     injectLobbyHelperCSS(); closeFriendsDrawer(); sfxUI('tab');
@@ -865,13 +983,29 @@
       friendsDrawerEl.querySelectorAll('[data-finv]').forEach(function (b) {
         b.onclick = async function () {
           const toUid = this.getAttribute('data-finv'); sfxUI('tip');
-          if (!roomCode) initHostRoom('TEAMS', Math.random().toString(36).substring(2, 6).toUpperCase());
+          if (!roomCode) initHostRoom('ONLINE_AR', Math.random().toString(36).substring(2, 6).toUpperCase());
+          const mEl = document.getElementById('lwfd-msg');
+
+          // 1. अगर Supabase एक्टिव है तो डेटाबेस इनवाइट
           if (window.LW.backend && window.LW.backend.isConfigured()) {
-            const sRes = await window.LW.backend.sendRoomInvite({ toUid: toUid, roomCode: roomCode, mode: roomMode });
-            if (sRes && sRes.ok) { const mEl = document.getElementById('lwfd-msg'); if (mEl) { mEl.style.color = '#00e676'; mEl.textContent = 'इनवाइट भेजा गया! (' + roomCode + ')'; } return; }
+            const sRes = await window.LW.backend.sendRoomInvite({ toUid: toUid, roomCode: roomCode, mode: 'ONLINE_AR' });
+            if (sRes && sRes.ok) {
+              if (mEl) { mEl.style.color = '#00e676'; mEl.textContent = 'इनवाइट भेजा गया! (' + roomCode + ')'; }
+              return;
+            }
           }
-          broadcast({ type: 'room_invite', fromName: st.name, roomCode: roomCode, mode: roomMode });
-          copyTextSafe('Laser Arena AR खेलो! Code: ' + roomCode + '\n' + buildInviteURL(roomCode, roomMode), 'INVITE READY', 'इनवाइट लिंक कॉपी हो गया! (' + roomCode + ')');
+
+          // 2. लाइव PeerJS डायरेक्ट इनवाइट (अगर दोस्त उसी समय ऑनलाइन है!)
+          sendDirectPeerInvite(toUid, roomCode, 'ONLINE_AR', function (ok, msg) {
+            if (mEl) {
+              mEl.style.color = ok ? '#00e676' : '#facc15';
+              mEl.textContent = msg;
+            }
+          });
+
+          // 3. साथ ही बैकअप लिंक कॉपी
+          broadcast({ type: 'room_invite', fromName: st.name, roomCode: roomCode, mode: 'ONLINE_AR' });
+          copyTextSafe('Laser Arena AR लॉबी में आ जाओ!\nCode: ' + roomCode + '\n' + buildInviteURL(roomCode, 'ONLINE_AR'), 'INVITE READY', 'लॉबी कोड कॉपी हो गया!\n' + roomCode);
         };
       });
     }
@@ -943,8 +1077,8 @@
     const hasPassAlert = window.LW.pass && window.LW.pass.hasUnclaimed();
     const miniCrate = window.LW.pass ? window.LW.pass.getMiniCrateSVG() : '';
     const fCount = Array.isArray(st.friends) ? st.friends.length : 0;
+    const inParty = hasSquadMembers();
 
-    // Emote आइकॉन VAULT बटन के ठीक दाईं ओर (एक ही लाइन में, बराबर 34px साइज़, सबके लिए डिफ़ॉल्ट)
     body.innerHTML =
       '<div class="lw-home-squad-stage" id="lw-home-squad3d"></div>' +
       '<div class="lw-side-actions">' +
@@ -953,7 +1087,8 @@
       '    <button type="button" class="lw-emote-fab" id="lw-emote-fab" title="Emote">😊</button>' +
       '  </div>' +
       '  <button type="button" class="lw-side-pill" id="lw-btn-friends">👥 FRIENDS' + (fCount ? ' (' + fCount + ')' : '') + '</button>' +
-      '  <button type="button" class="lw-side-pill" id="lw-home-mic" style="display:none;">🔇 VOICE OFF</button>' +
+      '  <button type="button" class="lw-side-pill" id="lw-home-mic" style="' + (inParty ? 'display:inline-flex;' : 'display:none;') + '">' + (net.micOn ? '🎙️ VOICE ON' : '🔇 VOICE OFF') + '</button>' +
+      '  <button type="button" class="lw-btn-danger" id="lw-home-dismiss" style="padding:6px 12px;font-size:10px;clip-path:none;border-radius:6px;' + (inParty ? 'display:inline-flex;' : 'display:none;') + '">' + (roomRole === 'HOST' ? '❌ DISMISS' : '❌ LEAVE') + '</button>' +
       '</div>' +
       '<div id="lw-emote-ring-holder"></div>' +
       buildSquadChatShell(false) +
@@ -975,13 +1110,28 @@
     document.getElementById('lw-btn-vault').onclick = function () { sfxUI('tab'); if (window.LW.vault) window.LW.vault.openModal('EMOTE'); };
     document.getElementById('lw-btn-friends').onclick = openFriendsDrawer;
     document.getElementById('lw-home-mic').onclick = function () { toggleMic(); };
+    document.getElementById('lw-home-dismiss').onclick = dismissLobbyParty;
     document.getElementById('lw-emote-fab').onclick = function () { sfxUI('tip'); emoteCircleOpen = !emoteCircleOpen; renderEmoteRingInPlace(); };
     syncHomeMicBtn(); syncChatWidgetDOM(); renderEmoteRingInPlace();
     document.getElementById('lw-home-pass').onclick = function () { cleanupHomeViewer(); if (window.LW.pass) window.LW.pass.open(function () { open('HOME'); }); };
     const crateBtn = document.getElementById('lw-home-crate');
     if (crateBtn) crateBtn.onclick = function () { cleanupHomeViewer(); if (window.LW.pass) window.LW.pass.open(function () { open('HOME'); }); };
     document.getElementById('lw-home-looks').onclick = function () { sfxUI('tab'); cleanupHomeViewer(); if (window.LW.armory) window.LW.armory.openLooks(function () { open('HOME'); }); };
-    document.getElementById('lw-home-play').onclick = function () { sfxUI('play'); expandedMode = null; open('MODES'); };
+
+    // लॉबी का मुख्य PLAY बटन सीधे Clash 3D (2v2) रूम खोलेगा/बनाएगा — कोई दूसरा मोड नहीं!
+    document.getElementById('lw-home-play').onclick = function () {
+      sfxUI('play');
+      cleanupHomeViewer();
+      const code = roomCode || Math.random().toString(36).substring(2, 6).toUpperCase();
+      roomMode = 'ONLINE_AR';
+      roomCode = code;
+      if (hasSquadMembers() && roomRole === 'HOST') {
+        broadcast({ type: 'goto_room', mode: 'ONLINE_AR', code: code });
+      } else {
+        initHostRoom('ONLINE_AR', code);
+      }
+      open('SQUAD');
+    };
   }
 
   function renderProfileBody(body) {
@@ -1044,7 +1194,13 @@
       };
     });
     body.querySelectorAll('[data-rm-create]').forEach(function (btn) {
-      btn.onclick = function (e) { e.stopPropagation(); sfxUI('continue'); initHostRoom(this.getAttribute('data-rm-create'), Math.random().toString(36).substring(2, 6).toUpperCase()); open('SQUAD'); };
+      btn.onclick = function (e) {
+        e.stopPropagation(); sfxUI('continue');
+        const code = Math.random().toString(36).substring(2, 6).toUpperCase();
+        initHostRoom(this.getAttribute('data-rm-create'), code);
+        broadcast({ type: 'goto_room', mode: this.getAttribute('data-rm-create'), code: code });
+        open('SQUAD');
+      };
     });
     body.querySelectorAll('[data-rm-join]').forEach(function (btn) {
       btn.onclick = function (e) { e.stopPropagation(); openJoinCodeModal(this.getAttribute('data-rm-join')); };
@@ -1104,7 +1260,6 @@
       '<div style="display:flex;gap:6px;align-items:center;"><button class="' + (net.micOn ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsq-mic" style="padding:5px 10px;font-size:10px;white-space:nowrap;">' + (net.micOn ? '🎙️ ON' : '🔇 OFF') + '</button>' +
       (isTeamMode ? '<button class="lw-btn-blue" id="lwsq-sw" style="padding:5px 10px;font-size:10px;white-space:nowrap;">' + esc(t('switch_team')) + ' (' + myTeam + ')</button>' : '') + '</div></div>' +
       gridHTML +
-      // छोटा AI BOTS बटन और ठीक सबसे नीचे-बाएँ (हरे निशान वाली पट्टी में) CHAT BOX + 1-लाइन पट्टी!
       '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:5px;gap:10px;flex-shrink:0;">' +
       '  <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">' +
       '    <div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
@@ -1165,7 +1320,7 @@
     if (!window.LW || !window.LW._pendingInvite) return false;
     const inv = window.LW._pendingInvite; window.LW._pendingInvite = null;
     if (window.history && window.history.replaceState) { try { window.history.replaceState(null, '', window.location.pathname + window.location.hash); } catch (e) {} }
-    const m = ['FFA', 'TEAMS', 'ONLINE_AR'].indexOf(inv.mode) !== -1 ? inv.mode : 'TEAMS';
+    const m = ['FFA', 'TEAMS', 'ONLINE_AR'].indexOf(inv.mode) !== -1 ? inv.mode : 'ONLINE_AR';
     if (inv.code && inv.code.length === 4) {
       verifyAndJoinRoom(m, inv.code, function () { open('SQUAD'); }, function (errMsg) { if (window.LW && window.LW.ui) window.LW.ui.showAlert(errMsg, 'INVITE EXPIRED'); open('HOME'); });
       return true;
@@ -1175,12 +1330,12 @@
 
   function open(tab) {
     injectLobbyHelperCSS(); bindLifecycleGuards(); cleanupHomeViewer();
-    if ((!tab || tab === 'HOME') && consumePendingInvite()) activeTab = 'MODES';
+    if ((!tab || tab === 'HOME') && consumePendingInvite()) activeTab = 'HOME';
     else activeTab = tab || 'HOME';
     const scr = ensureShell();
     scr.innerHTML = renderTopNav() + '<div class="lw-lobby-body" id="lw-lobby-body"></div>';
     const backBtn = document.getElementById('lwn-back');
-    if (backBtn) backBtn.onclick = function () { sfxUI('back'); if (activeTab === 'SQUAD') { leaveRoom(); open('MODES'); } else open('HOME'); };
+    if (backBtn) backBtn.onclick = function () { sfxUI('back'); if (activeTab === 'SQUAD') { open('HOME'); } else open('HOME'); };
     const rankHex = document.getElementById('hud-rank-hex');
     if (rankHex) rankHex.onclick = function () { cleanupHomeViewer(); if (window.LW.ranks) window.LW.ranks.open(function () { open(activeTab); }); };
     const coinPlus = document.getElementById('lwn-coin-plus');
@@ -1219,12 +1374,12 @@
   window.LW = window.LW || {};
   window.LW.net = Object.assign(net, {
     broadcast: broadcast, toggleMic: toggleMic, togglePeerMute: togglePeerMute, setPeerMuted: setPeerMuted,
-    leaveRoom: leaveRoom, keepVoiceAlive: keepVoiceAlive, isMicDesired: function () { return !!net.micDesiredOn; },
+    leaveRoom: leaveRoom, dismissLobbyParty: dismissLobbyParty, keepVoiceAlive: keepVoiceAlive, isMicDesired: function () { return !!net.micDesiredOn; },
     addDataListener: addDataListener, removeDataListener: removeDataListener,
     getMyProfile: getMyProfile, getConnectedCount: getConnectedCount
   });
   window.LW.lobby = {
-    open: open, returnToRoom: returnToRoom, openFriendsDrawer: openFriendsDrawer, closeFriendsDrawer: closeFriendsDrawer,
+    open: open, returnToRoom: returnToRoom, dismissLobbyParty: dismissLobbyParty, openFriendsDrawer: openFriendsDrawer, closeFriendsDrawer: closeFriendsDrawer,
     showIncomingInvitePopup: showIncomingInvitePopup, cleanupHomeViewer: cleanupHomeViewer,
     getRoomInfo: function () { return { mode: roomMode, role: roomRole, code: roomCode, team: myTeam, aiBots: aiBotsEnabled, inMatch: net.inMatch }; }
   };

@@ -1,4 +1,4 @@
-/* combat_v2.js - Laser Arena AR v3.8.1 (Exact Barrel->Crosshair Straight Laser, Zero Aim Assist, Pixel-Tight Drone & AR Person Hitboxes, Spatial Buzz, Enemy Fire in Solo+Try & Persistent Voice) */
+/* combat_v2.js - Laser Arena AR v3.8.2 (Preloaded drone.glb, Zero-Gap Barrel-to-Crosshair Laser, Pixel-Tight Hitboxes, Spatial Buzz & Enemy Fire in Solo+Try) */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -85,6 +85,7 @@
   let arScene = null;
   let arCamera = null;
   let droneTemplate = null;
+  let droneLoadPromise = null;
 
   let buzzCtx = null;
   let buzzOsc = null;
@@ -103,10 +104,7 @@
   };
 
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function sfxUI(k) {
     if (window.LW && window.LW.sfx) {
       if (typeof window.LW.sfx.unlock === 'function') window.LW.sfx.unlock();
@@ -124,11 +122,8 @@
   }
 
   function exitToRoomOrHome() {
-    if (hasActiveRoom() && typeof window.LW.lobby.returnToRoom === 'function') {
-      window.LW.lobby.returnToRoom();
-    } else if (window.LW && window.LW.lobby) {
-      window.LW.lobby.open('HOME');
-    }
+    if (hasActiveRoom() && typeof window.LW.lobby.returnToRoom === 'function') window.LW.lobby.returnToRoom();
+    else if (window.LW && window.LW.lobby) window.LW.lobby.open('HOME');
   }
 
   function syncAim() {
@@ -150,14 +145,13 @@
   }
 
   function injectCombatCSS() {
-    if (document.getElementById('lw-combat-v381-css')) return;
+    if (document.getElementById('lw-combat-v382-css')) return;
     const s = document.createElement('style');
-    s.id = 'lw-combat-v381-css';
+    s.id = 'lw-combat-v382-css';
     s.textContent = '.lw-hud-icon-btn.spinning svg { animation: lwSpin 0.65s linear infinite; }';
     document.head.appendChild(s);
   }
 
-  // सटीक स्क्रीनशॉट-मापी बैरल नली बिंदु + लाइव रिकॉइल/बॉब ऑफ़सेट (0 mm गैप!)
   function getLiveMuzzleScreenPos() {
     const hud = document.getElementById('lw-battle-hud');
     const hudW = hud ? (hud.clientWidth || window.innerWidth) : window.innerWidth;
@@ -179,7 +173,6 @@
     };
   }
 
-  // बैरल की ठीक नली से सीधे क्रॉसहेयर केंद्र तक सीधी चमकती असली लेज़र बीम
   function spawnScreenLaserBeam(endXPx, endYPx, customColor, startOverride) {
     if (window.LW.state && window.LW.state.hideFlashes) return;
     const hud = document.getElementById('lw-battle-hud');
@@ -226,16 +219,11 @@
 
   function getDroneProfile(weaponId) {
     const w = window.LW && window.LW.weapons ? window.LW.weapons.findWeapon(weaponId) : { grip: 'pistol' };
-    if (w.grip === 'shotgun') {
-      return { baseDist: 5.4, spreadDist: 1.0, bossDist: 6.0, scale: 1.24, bossScale: 1.56 };
-    }
-    if (w.grip === 'pistol' || w.grip === 'revolver') {
-      return { baseDist: 7.8, spreadDist: 1.2, bossDist: 8.8, scale: 1.04, bossScale: 1.44 };
-    }
+    if (w.grip === 'shotgun') return { baseDist: 5.4, spreadDist: 1.0, bossDist: 6.0, scale: 1.24, bossScale: 1.56 };
+    if (w.grip === 'pistol' || w.grip === 'revolver') return { baseDist: 7.8, spreadDist: 1.2, bossDist: 8.8, scale: 1.04, bossScale: 1.44 };
     return { baseDist: 11.0, spreadDist: 1.5, bossDist: 12.2, scale: 0.92, bossScale: 1.34 };
   }
 
-  // असली 3D ड्रोन मेश का पिक्सेल-टाइट स्क्रीन बॉक्स (1 mm दूर = मिस!)
   function computeDroneScreenBox(d, hudW, hudH) {
     const THREE = window.THREE;
     if (d.mesh && arCamera && THREE) {
@@ -244,14 +232,10 @@
       if (!box.isEmpty()) {
         const min = box.min, max = box.max;
         const corners = [
-          new THREE.Vector3(min.x, min.y, min.z),
-          new THREE.Vector3(min.x, min.y, max.z),
-          new THREE.Vector3(min.x, max.y, min.z),
-          new THREE.Vector3(min.x, max.y, max.z),
-          new THREE.Vector3(max.x, min.y, min.z),
-          new THREE.Vector3(max.x, min.y, max.z),
-          new THREE.Vector3(max.x, max.y, min.z),
-          new THREE.Vector3(max.x, max.y, max.z)
+          new THREE.Vector3(min.x, min.y, min.z), new THREE.Vector3(min.x, min.y, max.z),
+          new THREE.Vector3(min.x, max.y, min.z), new THREE.Vector3(min.x, max.y, max.z),
+          new THREE.Vector3(max.x, min.y, min.z), new THREE.Vector3(max.x, min.y, max.z),
+          new THREE.Vector3(max.x, max.y, min.z), new THREE.Vector3(max.x, max.y, max.z)
         ];
         let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, anyVis = false;
         for (let i = 0; i < corners.length; i++) {
@@ -260,23 +244,18 @@
             anyVis = true;
             const px = (corners[i].x * 0.5 + 0.5) * hudW;
             const py = (-corners[i].y * 0.5 + 0.5) * hudH;
-            if (px < x1) x1 = px;
-            if (px > x2) x2 = px;
-            if (py < y1) y1 = py;
-            if (py > y2) y2 = py;
+            if (px < x1) x1 = px; if (px > x2) x2 = px;
+            if (py < y1) y1 = py; if (py > y2) y2 = py;
           }
         }
         if (anyVis && x2 > x1 && y2 > y1) {
-          // हल्का 8% अंदर की ओर टाइट करें ताकि प्रोपेलर के खाली कोनों पर झूठा हरा निशान न आए
-          const padX = (x2 - x1) * 0.08;
-          const padY = (y2 - y1) * 0.08;
+          const padX = (x2 - x1) * 0.08, padY = (y2 - y1) * 0.08;
           d.screenBox = { x1: x1 + padX, y1: y1 + padY, x2: x2 - padX, y2: y2 - padY };
           return;
         }
       }
     }
-    const hw = d.isBoss ? 38 : 28;
-    const hh = d.isBoss ? 22 : 16;
+    const hw = d.isBoss ? 38 : 28, hh = d.isBoss ? 22 : 16;
     d.screenBox = { x1: d.sx - hw, y1: d.sy - hh, x2: d.sx + hw, y2: d.sy + hh };
   }
 
@@ -284,33 +263,17 @@
     return !!(box && px >= box.x1 && px <= box.x2 && py >= box.y1 && py <= box.y2);
   }
 
-  // COCO-SSD वीडियो कोऑर्डिनेट को object-fit: cover स्क्रीन पिक्सेल में सटीक बदलें
   function mapVideoBBoxToScreen(bbox, cam, hudW, hudH) {
     if (!bbox || !cam || !cam.videoWidth || !cam.videoHeight) return null;
     const vw = cam.videoWidth, vh = cam.videoHeight;
-    const vRatio = vw / vh;
-    const sRatio = hudW / Math.max(1, hudH);
+    const vRatio = vw / vh, sRatio = hudW / Math.max(1, hudH);
     let drawW = hudW, drawH = hudH, offX = 0, offY = 0;
-
-    if (sRatio > vRatio) {
-      drawW = hudW;
-      drawH = hudW / vRatio;
-      offY = (hudH - drawH) * 0.5;
-    } else {
-      drawH = hudH;
-      drawW = hudH * vRatio;
-      offX = (hudW - drawW) * 0.5;
-    }
-    const sx = drawW / vw;
-    const sy = drawH / vh;
-    const x1 = offX + bbox[0] * sx;
-    const y1 = offY + bbox[1] * sy;
-    const x2 = x1 + bbox[2] * sx;
-    const y2 = y1 + bbox[3] * sy;
-    return { x1: x1, y1: y1, x2: x2, y2: y2 };
+    if (sRatio > vRatio) { drawW = hudW; drawH = hudW / vRatio; offY = (hudH - drawH) * 0.5; }
+    else { drawH = hudH; drawW = hudH * vRatio; offX = (hudW - drawW) * 0.5; }
+    const sx = drawW / vw, sy = drawH / vh;
+    return { x1: offX + bbox[0] * sx, y1: offY + bbox[1] * sy, x2: offX + (bbox[0] + bbox[2]) * sx, y2: offY + (bbox[1] + bbox[3]) * sy };
   }
 
-  // स्पैशियल ड्रोन भिनभिनाहट: पास/सामने = साफ़ (0.078 मैक्स), साइड/दूर = धीमी (0.01), गोली हमेशा सबसे साफ़!
   function ensureDroneBuzz() {
     if (!(mode === 'SOLO' || mode === 'TRY')) return;
     if (!window.LW || !window.LW.state || !window.LW.state.sound) return;
@@ -348,7 +311,6 @@
         buzzPanner = null;
         buzzGain.connect(dest);
       }
-
       buzzOsc.start();
     } catch (e) { stopDroneBuzz(); }
   }
@@ -377,9 +339,7 @@
 
     const w = hudW || window.innerWidth || 800;
     const cx = w * CROSSHAIR_X_FRAC;
-    let bestScore = 0;
-    let panVal = 0;
-    let hasBoss = false;
+    let bestScore = 0, panVal = 0, hasBoss = false;
 
     for (let i = 0; i < drones.length; i++) {
       const d = drones[i];
@@ -394,7 +354,6 @@
       }
     }
 
-    // गोली की आवाज़ से काफी हल्का (0.01 .. 0.078) ताकि शॉट्स हमेशा साफ़ सुनाई दें
     const targetVol = 0.008 + bestScore * 0.07;
     const targetFreq = (hasBoss ? 86 : 102) + bestScore * 34;
 
@@ -418,12 +377,9 @@
     if (!id) return null;
     if (!scores[id]) {
       scores[id] = {
-        id: id, name: name || 'PLAYER', team: team || 'ALPHA',
-        kills: 0, deaths: 0,
-        weapon: (extra && extra.weapon) || 'spark9',
-        finish: (extra && extra.finish) || 'FACTORY',
-        cardId: (extra && extra.card) || 'STANDARD',
-        effectId: (extra && extra.effect) || 'NONE'
+        id: id, name: name || 'PLAYER', team: team || 'ALPHA', kills: 0, deaths: 0,
+        weapon: (extra && extra.weapon) || 'spark9', finish: (extra && extra.finish) || 'FACTORY',
+        cardId: (extra && extra.card) || 'STANDARD', effectId: (extra && extra.effect) || 'NONE'
       };
     } else {
       if (name) scores[id].name = name;
@@ -515,23 +471,27 @@
     );
   }
 
-  function createFallback3DDroneMesh(isBoss) {
-    const THREE = window.THREE;
-    const g = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: isBoss ? 0x7c2d12 : 0x334155, roughness: 0.38, metalness: 0.65 });
-    const coreMat = new THREE.MeshBasicMaterial({ color: isBoss ? 0xfacc15 : 0xef4444 });
-    const ringMat = new THREE.MeshBasicMaterial({ color: isBoss ? 0xf97316 : 0x2dd4bf });
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), hullMat);
-    body.scale.set(1.2, 0.72, 1.0); g.add(body);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), coreMat);
-    eye.position.set(0, 0, 0.36); g.add(eye);
-    [-0.75, 0.75].forEach(function (rx) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.12), hullMat);
-      arm.position.set(rx * 0.6, 0.06, 0); g.add(arm);
-      const rotor = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 8, 20), ringMat);
-      rotor.rotation.x = Math.PI / 2; rotor.position.set(rx, 0.08, 0); g.add(rotor);
-    });
-    return g;
+  // models/drone.glb का तुरंत प्रीलोड (ताकि कभी बैकअप अंडाकार ड्रोन न दिखे)
+  function preloadDroneGLB() {
+    if (droneLoadPromise || !window.LW || !window.LW.w3d) return droneLoadPromise;
+    droneLoadPromise = window.LW.w3d.loadGLB('models/drone.glb').then(function (gltf) {
+      if (!gltf || !gltf.scene) return null;
+      const THREE = window.THREE;
+      if (!THREE) return null;
+      const raw = gltf.scene.clone(true);
+      const wrap = new THREE.Group();
+      wrap.add(raw);
+      raw.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(raw);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      raw.position.sub(center);
+      wrap.scale.setScalar(1.72 / maxDim);
+      droneTemplate = wrap;
+      return wrap;
+    }).catch(function () { return null; });
+    return droneLoadPromise;
   }
 
   function buildDrone3DMesh(isBoss) {
@@ -551,7 +511,7 @@
         });
       }
       wrap.add(clone);
-    } else wrap.add(createFallback3DDroneMesh(isBoss));
+    }
     const prof = getDroneProfile(activeWeaponId);
     wrap.scale.setScalar(isBoss ? prof.bossScale : prof.scale);
     return wrap;
@@ -564,8 +524,7 @@
     if (img && img.getAttribute('data-lw-asset') === key && window.LW && window.LW.weapons) {
       if (ev.detail.status === 'ready') {
         img.src = window.LW.weapons.getAssetURL(key);
-        img.style.display = '';
-        img.style.opacity = '1';
+        img.style.display = ''; img.style.opacity = '1';
       } else if (ev.detail.status === 'error') mountFPS2DWeapon(activeWeaponId);
     }
   }
@@ -613,7 +572,6 @@
       recoilRot = Math.min(3.5, recoilRot + 1.5);
       recoilScale = Math.min(0.032, recoilScale + 0.015);
     }
-
     if (wStats && !wStats.suppressed && !(window.LW.state && window.LW.state.hideFlashes)) {
       sparkTimer = grip === 'shotgun' ? 0.065 : 0.04;
     }
@@ -702,27 +660,12 @@
     window.LW.w3d.addStudioLights(arScene, 0.92);
 
     if (mode === 'SOLO' || mode === 'TRY') {
-      try {
-        const gltf = await window.LW.w3d.loadGLB('models/drone.glb');
-        if (!active) return;
-        const raw = gltf.scene.clone(true);
-        const wrap = new THREE.Group();
-        wrap.add(raw);
-        raw.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(raw);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        raw.position.sub(center);
-        wrap.scale.setScalar(1.72 / maxDim);
-        droneTemplate = wrap;
-
-        drones.forEach(function (d) {
-          if (d.mesh && arScene) arScene.remove(d.mesh);
-          d.mesh = buildDrone3DMesh(d.isBoss);
-          if (arScene) arScene.add(d.mesh);
-        });
-      } catch (e) {}
+      await preloadDroneGLB();
+      drones.forEach(function (d) {
+        if (d.mesh && arScene) arScene.remove(d.mesh);
+        d.mesh = buildDrone3DMesh(d.isBoss);
+        if (arScene) arScene.add(d.mesh);
+      });
     }
   }
 
@@ -797,9 +740,7 @@
     document.getElementById('lwb-aim').onclick = toggleADS;
     document.getElementById('lwb-reload').onclick = startReload;
     document.getElementById('lwb-mode-badge').onclick = function () {
-      muteDrawerOpen = false;
-      renderMuteDrawer();
-      openLiveMatchScoreboard();
+      muteDrawerOpen = false; renderMuteDrawer(); openLiveMatchScoreboard();
     };
 
     const fireBtn = document.getElementById('lwb-fire');
@@ -842,11 +783,8 @@
         micBtn.style.borderColor = on ? '#00e676' : 'rgba(148,163,184,0.34)';
       };
     }
-
     const pBtn = document.getElementById('lwb-players-btn');
-    if (pBtn) {
-      pBtn.onclick = function () { sfxUI('tip'); muteDrawerOpen = !muteDrawerOpen; renderMuteDrawer(); };
-    }
+    if (pBtn) pBtn.onclick = function () { sfxUI('tip'); muteDrawerOpen = !muteDrawerOpen; renderMuteDrawer(); };
 
     hud.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button')) return;
@@ -1208,7 +1146,6 @@
     }, 1000);
   }
 
-  // Solo और Try Weapon दोनों में ड्रोन की गोली से हेल्थ सचमुच कम होगी!
   function applyDamageToMe(dmg, attacker) {
     if (isDead) return;
     hp = Math.max(0, hp - dmg);
@@ -1268,7 +1205,6 @@
         const ch = document.getElementById('lwb-crosshair');
         let anyLock = !!(lockedPerson && lockedPerson.screenBox && isPointInsideBox(cx, cy, lockedPerson.screenBox));
 
-        // पहले कैमरा अपडेट करें ताकि 3D ड्रोन का प्रोजेक्टेड स्क्रीन बॉक्स 100% सटीक मिले
         updateARCameraOnly(dt, hudW, hudH);
 
         if (mode === 'SOLO' || mode === 'TRY') {
@@ -1306,10 +1242,8 @@
             const isVisible = d.inFront && d.sx >= 24 && d.sx <= (hudW - 24) && d.sy >= 42 && d.sy <= (hudH - 42);
             if (isVisible) {
               computeDroneScreenBox(d, hudW, hudH);
-              // हरा निशान केवल तब जब क्रॉसहेयर का ठीक केंद्र ड्रोन के असली शरीर के अंदर हो!
               if (isPointInsideBox(cx, cy, d.screenBox)) anyLock = true;
 
-              // ड्रोन रह-रह कर लाल गोली चलाए (Solo और Try दोनों में!)
               d.shotCD -= dt;
               if (d.shotCD <= 0) {
                 d.shotCD = d.isBoss ? 1.85 : 2.6 + Math.random() * 1.4;
@@ -1354,7 +1288,6 @@
             const rawX = cx + (rp.yaw - aimYaw) * 11;
             const rawY = cy - (rp.pitch - aimPitch) * 10 + Math.sin(rp.bobPhase) * 6;
             if (rawX >= -20 && rawX <= (hudW + 20) && rawY >= -20 && rawY <= (hudH + 40)) {
-              // AI Bot के असली शरीर का सटीक छोटा बॉक्स
               rp.screenBox = { x1: rawX - 28, y1: rawY - 46, x2: rawX + 28, y2: rawY + 62 };
               if ((mode !== 'TEAMS' || rp.team !== myTeam) && isPointInsideBox(cx, cy, rp.screenBox)) anyLock = true;
               const gunMini = window.LW.weapons ? window.LW.weapons.getWeaponSVG(rp.weapon || 'kronos', { finish: rp.finish || 'FACTORY' }) : '';
@@ -1418,7 +1351,6 @@
     finally { setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350); }
   }
 
-  // FFA/TEAMS असली इंसान पहचान: ठीक क्रॉसहेयर बिंदु (cx, cy) इंसान के शरीर बॉक्स के अंदर हो तभी लॉक!
   async function initPersonAI() {
     if ((mode !== 'FFA' && mode !== 'TEAMS') || typeof window.cocoSsd === 'undefined') return;
     try {
@@ -1654,7 +1586,11 @@
       window.LW.net.keepVoiceAlive();
     }
 
-    if (mode === 'SOLO' || mode === 'TRY') { spawnDroneWave(); ensureDroneBuzz(); }
+    if (mode === 'SOLO' || mode === 'TRY') {
+      preloadDroneGLB();
+      spawnDroneWave();
+      ensureDroneBuzz();
+    }
 
     window.addEventListener('deviceorientation', onOrientation);
     window.addEventListener('devicemotion', onMotion);
@@ -1669,5 +1605,5 @@
   }
 
   window.LW = window.LW || {};
-  window.LW.combat = { start: start, stop: cleanup };
+  window.LW.combat = { start: start, stop: cleanup, preloadDroneGLB: preloadDroneGLB };
 })();
