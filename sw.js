@@ -1,48 +1,48 @@
-/* sw.js - Laser Arena AR v3.8 Service Worker (v3.8 Cache,images/ Precache, models/ Runtime Cache incl. anim_*.glb & TWA Safe) */
-const CACHE_NAME = 'laser-arena-v3.8';
+/* sw.js - Laser Arena AR v3.8.1 Service Worker (v3.8.1 Cache, images/ Precache, models/ Runtime Cache & TWA Safe) */
+const CACHE_NAME = 'laser-arena-v3.8.1';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './manifest.json?v=3.8',
+  './manifest.json?v=3.8.1',
   './offline.html',
   './privacy.html',
   './images/icon.png',
   './images/lobby_bg.png',
   './images/loading_bg.png',
   './images/light_pass_badge.png',
-  './images/rifle_fps.png?v=3.8',
-  './images/spark9_fps.png?v=3.8',
-  './images/magno8_fps.png?v=3.8',
-  './images/blitz5_fps.png?v=3.8',
-  './images/kronos_fps.png?v=3.8',
-  './images/voltex_fps.png?v=3.8',
-  './images/breaker_fps.png?v=3.8',
-  './images/swarm40_fps.png?v=3.8',
-  './images/solaris_fps.png?v=3.8',
-  './images/spark9_side.jpg?v=3.8',
-  './style_v2.css?v=3.8',
-  './core_state.js?v=3.8',
-  './backend_bridge.js?v=3.8',
-  './vault_v2.js?v=3.8',
-  './gift_codes.js?v=3.8',
-  './sfx_pack.js?v=3.8',
-  './translations_v2.js?v=3.8',
-  './weapons_v2.js?v=3.8',
-  './weapon3d.js?v=3.8',
-  './lobby_char3d.js?v=3.8',
-  './onboarding_v2.js?v=3.8',
-  './ranks_v2.js?v=3.8',
-  './light_pass.js?v=3.8',
-  './coins_wheel.js?v=3.8',
-  './store_v2.js?v=3.8',
-  './armory_looks.js?v=3.8',
-  './standings_v2.js?v=3.8',
-  './lobby_v2.js?v=3.8',
-  './combat_v2.js?v=3.8',
-  './arena3d_core.js?v=3.8',
-  './arena3d.js?v=3.8',
-  './settings.js?v=3.8'
+  './images/rifle_fps.png?v=3.8.1',
+  './images/spark9_fps.png?v=3.8.1',
+  './images/magno8_fps.png?v=3.8.1',
+  './images/blitz5_fps.png?v=3.8.1',
+  './images/kronos_fps.png?v=3.8.1',
+  './images/voltex_fps.png?v=3.8.1',
+  './images/breaker_fps.png?v=3.8.1',
+  './images/swarm40_fps.png?v=3.8.1',
+  './images/solaris_fps.png?v=3.8.1',
+  './images/spark9_side.jpg?v=3.8.1',
+  './style_v2.css?v=3.8.1',
+  './core_state.js?v=3.8.1',
+  './backend_bridge.js?v=3.8.1',
+  './vault_v2.js?v=3.8.1',
+  './gift_codes.js?v=3.8.1',
+  './sfx_pack.js?v=3.8.1',
+  './translations_v2.js?v=3.8.1',
+  './weapons_v2.js?v=3.8.1',
+  './weapon3d.js?v=3.8.1',
+  './lobby_char3d.js?v=3.8.1',
+  './onboarding_v2.js?v=3.8.1',
+  './ranks_v2.js?v=3.8.1',
+  './light_pass.js?v=3.8.1',
+  './coins_wheel.js?v=3.8.1',
+  './store_v2.js?v=3.8.1',
+  './armory_looks.js?v=3.8.1',
+  './standings_v2.js?v=3.8.1',
+  './lobby_v2.js?v=3.8.1',
+  './combat_v2.js?v=3.8.1',
+  './arena3d_core.js?v=3.8.1',
+  './arena3d.js?v=3.8.1',
+  './settings.js?v=3.8.1'
 ];
 
 self.addEventListener('install', function (e) {
@@ -99,16 +99,12 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // बाहरी ओरिजिन (Supabase, Google Auth/Play, PeerJS, CDNs, Fonts) सीधे नेटवर्क पर
   if (reqUrl.origin !== self.location.origin) return;
-
-  // Play Store TWA assetlinks और खुद sw.js कभी कैश न करें
   if (reqUrl.pathname.indexOf('/.well-known/') === 0) return;
   if (/\/sw\.js$/i.test(reqUrl.pathname)) return;
 
   var isGLB = /\.glb$/i.test(reqUrl.pathname) || reqUrl.pathname.indexOf('/models/') === 0;
 
-  // 1. 3D GLB Models (models/*.glb): Network-First + Runtime Cache
   if (isGLB) {
     e.respondWith(
       fetch(e.request, { cache: 'no-cache' }).then(function (res) {
@@ -131,7 +127,6 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // 2. App Code, Gift Codes, HTML, CSS, images/ & Manifest: Network-First
   e.respondWith(
     fetch(e.request).then(function (res) {
       if (res && res.status === 200 && res.type === 'basic') {

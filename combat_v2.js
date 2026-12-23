@@ -1,4 +1,4 @@
-/* combat_v2.js - Laser Arena AR v3.8 (Unified SVG HUD Icons, Real Barrel-to-Crosshair Laser Beam, Tuned Drone Speed & 1.15x/1.05x Smooth Gyro, Persistent Voice & Return-To-Room) */
+/* combat_v2.js - Laser Arena AR v3.8.1 (Exact Barrel->Crosshair Straight Laser, Zero Aim Assist, Pixel-Tight Drone & AR Person Hitboxes, Spatial Buzz, Enemy Fire in Solo+Try & Persistent Voice) */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -90,12 +90,12 @@
   let buzzOsc = null;
   let buzzGain = null;
   let buzzFilter = null;
+  let buzzPanner = null;
   let lastBuzzCheckTs = 0;
 
   const CROSSHAIR_X_FRAC = 0.50;
   const CROSSHAIR_Y_FRAC = 0.46;
 
-  // Clash 3D व Customize HUD जैसे एक जैसे गोल SVG आइकॉन
   const HUD_SVGS = {
     aim: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
     reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
@@ -150,106 +150,59 @@
   }
 
   function injectCombatCSS() {
-    if (document.getElementById('lw-combat-v38-css')) return;
+    if (document.getElementById('lw-combat-v381-css')) return;
     const s = document.createElement('style');
-    s.id = 'lw-combat-v38-css';
+    s.id = 'lw-combat-v381-css';
     s.textContent = '.lw-hud-icon-btn.spinning svg { animation: lwSpin 0.65s linear infinite; }';
     document.head.appendChild(s);
   }
 
-  // असली रेंडर हुई PNG छवि के अंदर से बैरल टिप की सटीक स्क्रीन स्थिति निकालें
+  // सटीक स्क्रीनशॉट-मापी बैरल नली बिंदु + लाइव रिकॉइल/बॉब ऑफ़सेट (0 mm गैप!)
   function getLiveMuzzleScreenPos() {
     const hud = document.getElementById('lw-battle-hud');
     const hudW = hud ? (hud.clientWidth || window.innerWidth) : window.innerWidth;
     const hudH = hud ? (hud.clientHeight || window.innerHeight) : window.innerHeight;
     const W = window.LW && window.LW.weapons;
-    const norm = (W && typeof W.getFPSMuzzleNorm === 'function')
-      ? W.getFPSMuzzleNorm(activeWeaponId, !!(wStats && wStats.suppressed))
-      : { x: 0.12, y: 0.12 };
 
-    const img = document.getElementById('lwb-fps-img');
-    if (img && img.style.display !== 'none') {
-      if (!isCssRotated() && hud) {
-        const hudRect = hud.getBoundingClientRect();
-        const r = img.getBoundingClientRect();
-        if (r.width > 12 && r.height > 12) {
-          let drawL = r.left - hudRect.left;
-          let drawT = r.top - hudRect.top;
-          let drawW = r.width;
-          let drawH = r.height;
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            const natRatio = img.naturalWidth / img.naturalHeight;
-            const boxRatio = r.width / r.height;
-            if (boxRatio > natRatio) {
-              drawW = r.height * natRatio;
-              const isSide = wStats && (wStats.grip === 'rifle' || wStats.grip === 'shotgun');
-              drawL = (r.left - hudRect.left) + (isSide ? (r.width - drawW) : (r.width - drawW) * 0.5);
-            } else {
-              drawH = r.width / natRatio;
-              drawT = (r.top - hudRect.top) + (r.height - drawH);
-            }
-          }
-          const px = drawL + drawW * norm.x;
-          const py = drawT + drawH * norm.y;
-          return {
-            xPx: px,
-            yPx: py,
-            xPct: Math.max(0, Math.min(100, (px / Math.max(1, hudW)) * 100)),
-            yPct: Math.max(0, Math.min(100, (py / Math.max(1, hudH)) * 100))
-          };
-        }
-      } else {
-        const anchor = document.getElementById('lwb-fps-anchor');
-        if (anchor && img.offsetWidth > 12 && img.offsetHeight > 12) {
-          const ax = anchor.offsetLeft, ay = anchor.offsetTop;
-          const aw = anchor.offsetWidth, ah = anchor.offsetHeight;
-          const ox = ax + aw * 0.5, oy = ay + ah;
-          const basePx = ax + img.offsetLeft + img.offsetWidth * norm.x;
-          const basePy = ay + img.offsetTop + img.offsetHeight * norm.y;
-          const rx = (basePx - ox) * lastMotionScale;
-          const ry = (basePy - oy) * lastMotionScale;
-          const rad = (lastMotionRotDeg * Math.PI) / 180;
-          const cosR = Math.cos(rad), sinR = Math.sin(rad);
-          const px = ox + (rx * cosR - ry * sinR) + lastMotionTX;
-          const py = oy + (rx * sinR + ry * cosR) + lastMotionTY;
-          return {
-            xPx: px,
-            yPx: py,
-            xPct: Math.max(0, Math.min(100, (px / Math.max(1, hudW)) * 100)),
-            yPct: Math.max(0, Math.min(100, (py / Math.max(1, hudH)) * 100))
-          };
-        }
-      }
-    }
+    const pct = (W && typeof W.getFPSMuzzleScreenPct === 'function')
+      ? W.getFPSMuzzleScreenPct(activeWeaponId, !!(wStats && wStats.suppressed))
+      : { xPct: 58.0, yPct: 51.0 };
 
-    const grip = (wStats && wStats.grip) || 'pistol';
-    let x = 50, y = 52;
-    if (grip === 'revolver') { x = 50; y = 50; }
-    else if (grip === 'shotgun') { x = 58; y = 56; }
-    else if (grip === 'rifle') { x = 60; y = 58; }
-    return { xPx: (x / 100) * hudW, yPx: (y / 100) * hudH, xPct: x, yPct: y };
+    const px = (pct.xPct / 100) * hudW + lastMotionTX;
+    const py = (pct.yPct / 100) * hudH + lastMotionTY;
+
+    return {
+      xPx: px,
+      yPx: py,
+      xPct: Math.max(0, Math.min(100, (px / Math.max(1, hudW)) * 100)),
+      yPct: Math.max(0, Math.min(100, (py / Math.max(1, hudH)) * 100))
+    };
   }
 
-  // लंबी चमकती असली लेज़र बीम — बैरल की नली से सीधे क्रॉसहेयर/टारगेट तक!
-  function spawnScreenLaserBeam(endXPx, endYPx) {
+  // बैरल की ठीक नली से सीधे क्रॉसहेयर केंद्र तक सीधी चमकती असली लेज़र बीम
+  function spawnScreenLaserBeam(endXPx, endYPx, customColor, startOverride) {
     if (window.LW.state && window.LW.state.hideFlashes) return;
     const hud = document.getElementById('lw-battle-hud');
     if (!hud) return;
-    const trId = window.LW.getGunTracer ? window.LW.getGunTracer(activeWeaponId) : 'COBALT';
-    const tr = window.LW.weapons ? window.LW.weapons.findTracer(trId) : { color: '#38bdf8' };
-    const beamCol = (tr && tr.color && tr.id !== 'NONE') ? tr.color : '#38bdf8';
 
-    const start = getLiveMuzzleScreenPos();
+    let beamCol = customColor;
+    if (!beamCol) {
+      const trId = window.LW.getGunTracer ? window.LW.getGunTracer(activeWeaponId) : 'COBALT';
+      const tr = window.LW.weapons ? window.LW.weapons.findTracer(trId) : { color: '#38bdf8' };
+      beamCol = (tr && tr.color && tr.id !== 'NONE') ? tr.color : '#38bdf8';
+    }
+
+    const start = startOverride || getLiveMuzzleScreenPos();
     const dx = endXPx - start.xPx;
     const dy = endYPx - start.yPx;
-    const len = Math.max(24, Math.hypot(dx, dy));
+    const len = Math.max(14, Math.hypot(dx, dy));
     const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
 
     const beam = document.createElement('div');
     beam.className = 'lw-laser-beam';
     beam.style.setProperty('--lw-beam-color', beamCol);
     beam.style.left = start.xPx.toFixed(1) + 'px';
-    beam.style.top = (start.yPx - 1.75).toFixed(1) + 'px';
+    beam.style.top = (start.yPx - 1.5).toFixed(1) + 'px';
     beam.style.width = len.toFixed(1) + 'px';
     beam.style.transform = 'rotate(' + deg.toFixed(2) + 'deg)';
     hud.appendChild(beam);
@@ -261,20 +214,103 @@
     imp.style.top = endYPx.toFixed(1) + 'px';
     hud.appendChild(imp);
 
-    setTimeout(function () { if (beam.parentNode) beam.remove(); if (imp.parentNode) imp.remove(); }, 180);
+    setTimeout(function () {
+      if (beam.parentNode) beam.remove();
+      if (imp.parentNode) imp.remove();
+    }, 160);
+  }
+
+  function spawnDroneEnemyLaser(sx, sy, hudW, hudH) {
+    spawnScreenLaserBeam(hudW * 0.5, hudH * 0.72, '#ef4444', { xPx: sx, yPx: sy });
   }
 
   function getDroneProfile(weaponId) {
     const w = window.LW && window.LW.weapons ? window.LW.weapons.findWeapon(weaponId) : { grip: 'pistol' };
     if (w.grip === 'shotgun') {
-      return { baseDist: 5.4, spreadDist: 1.0, bossDist: 6.0, scale: 1.24, bossScale: 1.56, hitR: 88, bossHitR: 102 };
+      return { baseDist: 5.4, spreadDist: 1.0, bossDist: 6.0, scale: 1.24, bossScale: 1.56 };
     }
     if (w.grip === 'pistol' || w.grip === 'revolver') {
-      return { baseDist: 7.8, spreadDist: 1.2, bossDist: 8.8, scale: 1.04, bossScale: 1.44, hitR: 74, bossHitR: 92 };
+      return { baseDist: 7.8, spreadDist: 1.2, bossDist: 8.8, scale: 1.04, bossScale: 1.44 };
     }
-    return { baseDist: 11.0, spreadDist: 1.5, bossDist: 12.2, scale: 0.92, bossScale: 1.34, hitR: 64, bossHitR: 84 };
+    return { baseDist: 11.0, spreadDist: 1.5, bossDist: 12.2, scale: 0.92, bossScale: 1.34 };
   }
 
+  // असली 3D ड्रोन मेश का पिक्सेल-टाइट स्क्रीन बॉक्स (1 mm दूर = मिस!)
+  function computeDroneScreenBox(d, hudW, hudH) {
+    const THREE = window.THREE;
+    if (d.mesh && arCamera && THREE) {
+      d.mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(d.mesh);
+      if (!box.isEmpty()) {
+        const min = box.min, max = box.max;
+        const corners = [
+          new THREE.Vector3(min.x, min.y, min.z),
+          new THREE.Vector3(min.x, min.y, max.z),
+          new THREE.Vector3(min.x, max.y, min.z),
+          new THREE.Vector3(min.x, max.y, max.z),
+          new THREE.Vector3(max.x, min.y, min.z),
+          new THREE.Vector3(max.x, min.y, max.z),
+          new THREE.Vector3(max.x, max.y, min.z),
+          new THREE.Vector3(max.x, max.y, max.z)
+        ];
+        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, anyVis = false;
+        for (let i = 0; i < corners.length; i++) {
+          corners[i].project(arCamera);
+          if (corners[i].z < 1.0) {
+            anyVis = true;
+            const px = (corners[i].x * 0.5 + 0.5) * hudW;
+            const py = (-corners[i].y * 0.5 + 0.5) * hudH;
+            if (px < x1) x1 = px;
+            if (px > x2) x2 = px;
+            if (py < y1) y1 = py;
+            if (py > y2) y2 = py;
+          }
+        }
+        if (anyVis && x2 > x1 && y2 > y1) {
+          // हल्का 8% अंदर की ओर टाइट करें ताकि प्रोपेलर के खाली कोनों पर झूठा हरा निशान न आए
+          const padX = (x2 - x1) * 0.08;
+          const padY = (y2 - y1) * 0.08;
+          d.screenBox = { x1: x1 + padX, y1: y1 + padY, x2: x2 - padX, y2: y2 - padY };
+          return;
+        }
+      }
+    }
+    const hw = d.isBoss ? 38 : 28;
+    const hh = d.isBoss ? 22 : 16;
+    d.screenBox = { x1: d.sx - hw, y1: d.sy - hh, x2: d.sx + hw, y2: d.sy + hh };
+  }
+
+  function isPointInsideBox(px, py, box) {
+    return !!(box && px >= box.x1 && px <= box.x2 && py >= box.y1 && py <= box.y2);
+  }
+
+  // COCO-SSD वीडियो कोऑर्डिनेट को object-fit: cover स्क्रीन पिक्सेल में सटीक बदलें
+  function mapVideoBBoxToScreen(bbox, cam, hudW, hudH) {
+    if (!bbox || !cam || !cam.videoWidth || !cam.videoHeight) return null;
+    const vw = cam.videoWidth, vh = cam.videoHeight;
+    const vRatio = vw / vh;
+    const sRatio = hudW / Math.max(1, hudH);
+    let drawW = hudW, drawH = hudH, offX = 0, offY = 0;
+
+    if (sRatio > vRatio) {
+      drawW = hudW;
+      drawH = hudW / vRatio;
+      offY = (hudH - drawH) * 0.5;
+    } else {
+      drawH = hudH;
+      drawW = hudH * vRatio;
+      offX = (hudW - drawW) * 0.5;
+    }
+    const sx = drawW / vw;
+    const sy = drawH / vh;
+    const x1 = offX + bbox[0] * sx;
+    const y1 = offY + bbox[1] * sy;
+    const x2 = x1 + bbox[2] * sx;
+    const y2 = y1 + bbox[3] * sy;
+    return { x1: x1, y1: y1, x2: x2, y2: y2 };
+  }
+
+  // स्पैशियल ड्रोन भिनभिनाहट: पास/सामने = साफ़ (0.078 मैक्स), साइड/दूर = धीमी (0.01), गोली हमेशा सबसे साफ़!
   function ensureDroneBuzz() {
     if (!(mode === 'SOLO' || mode === 'TRY')) return;
     if (!window.LW || !window.LW.state || !window.LW.state.sound) return;
@@ -290,24 +326,34 @@
 
       buzzOsc = buzzCtx.createOscillator();
       buzzOsc.type = 'sawtooth';
-      buzzOsc.frequency.value = 92;
+      buzzOsc.frequency.value = 104;
 
       buzzFilter = buzzCtx.createBiquadFilter();
       buzzFilter.type = 'bandpass';
-      buzzFilter.frequency.value = 210;
-      buzzFilter.Q.value = 3.2;
+      buzzFilter.frequency.value = 240;
+      buzzFilter.Q.value = 3.0;
 
       buzzGain = buzzCtx.createGain();
       buzzGain.gain.value = 0.0001;
 
       buzzOsc.connect(buzzFilter);
       buzzFilter.connect(buzzGain);
-      buzzGain.connect(dest);
+
+      if (typeof buzzCtx.createStereoPanner === 'function') {
+        buzzPanner = buzzCtx.createStereoPanner();
+        buzzPanner.pan.value = 0;
+        buzzGain.connect(buzzPanner);
+        buzzPanner.connect(dest);
+      } else {
+        buzzPanner = null;
+        buzzGain.connect(dest);
+      }
+
       buzzOsc.start();
     } catch (e) { stopDroneBuzz(); }
   }
 
-  function updateDroneBuzz(ts) {
+  function updateDroneBuzz(ts, hudW) {
     if (!active || !(mode === 'SOLO' || mode === 'TRY')) {
       if (buzzOsc) stopDroneBuzz();
       return;
@@ -315,7 +361,7 @@
     const soundOn = !!(window.LW && window.LW.state && window.LW.state.sound);
     if (!soundOn || isPaused || drones.length === 0) {
       if (buzzGain && buzzCtx && buzzCtx.state === 'running') {
-        try { buzzGain.gain.setTargetAtTime(0.0001, buzzCtx.currentTime, 0.08); } catch (e) {}
+        try { buzzGain.gain.setTargetAtTime(0.0001, buzzCtx.currentTime, 0.1); } catch (e) {}
       }
       return;
     }
@@ -329,16 +375,33 @@
     }
     if (!buzzGain || !buzzOsc || !buzzCtx || buzzCtx.state !== 'running') return;
 
-    let nearest = 20;
+    const w = hudW || window.innerWidth || 800;
+    const cx = w * CROSSHAIR_X_FRAC;
+    let bestScore = 0;
+    let panVal = 0;
+    let hasBoss = false;
+
     for (let i = 0; i < drones.length; i++) {
-      if (drones[i].dist < nearest) nearest = drones[i].dist;
+      const d = drones[i];
+      if (d.isBoss) hasBoss = true;
+      const distFactor = Math.max(0.15, Math.min(1.0, 1 - (d.dist - 5.0) / 11.5));
+      const sideRatio = Math.min(1.0, Math.abs(d.sx - cx) / Math.max(120, w * 0.62));
+      const centerFactor = d.inFront ? (1.0 - sideRatio * 0.72) : 0.18;
+      const score = distFactor * centerFactor;
+      if (score > bestScore) {
+        bestScore = score;
+        panVal = d.inFront ? Math.max(-0.85, Math.min(0.85, (d.sx - cx) / Math.max(120, w * 0.5))) : 0;
+      }
     }
-    const proximity = Math.max(0.18, Math.min(1, 1 - (nearest - 4.5) / 11));
-    const vol = 0.012 + proximity * 0.03;
-    const freq = 82 + proximity * 36 + (drones.some(function (d) { return d.isBoss; }) ? -18 : 0);
+
+    // गोली की आवाज़ से काफी हल्का (0.01 .. 0.078) ताकि शॉट्स हमेशा साफ़ सुनाई दें
+    const targetVol = 0.008 + bestScore * 0.07;
+    const targetFreq = (hasBoss ? 86 : 102) + bestScore * 34;
+
     try {
-      buzzGain.gain.setTargetAtTime(vol, buzzCtx.currentTime, 0.12);
-      buzzOsc.frequency.setTargetAtTime(freq, buzzCtx.currentTime, 0.12);
+      buzzGain.gain.setTargetAtTime(targetVol, buzzCtx.currentTime, 0.14);
+      buzzOsc.frequency.setTargetAtTime(targetFreq, buzzCtx.currentTime, 0.14);
+      if (buzzPanner) buzzPanner.pan.setTargetAtTime(panVal, buzzCtx.currentTime, 0.12);
     } catch (e) {}
   }
 
@@ -347,18 +410,16 @@
     try { if (buzzOsc) buzzOsc.disconnect(); } catch (e) {}
     try { if (buzzFilter) buzzFilter.disconnect(); } catch (e) {}
     try { if (buzzGain) buzzGain.disconnect(); } catch (e) {}
-    buzzCtx = null; buzzOsc = null; buzzGain = null; buzzFilter = null;
+    try { if (buzzPanner) buzzPanner.disconnect(); } catch (e) {}
+    buzzCtx = null; buzzOsc = null; buzzGain = null; buzzFilter = null; buzzPanner = null;
   }
 
   function ensureScoreEntry(id, name, team, extra) {
     if (!id) return null;
     if (!scores[id]) {
       scores[id] = {
-        id: id,
-        name: name || 'PLAYER',
-        team: team || 'ALPHA',
-        kills: 0,
-        deaths: 0,
+        id: id, name: name || 'PLAYER', team: team || 'ALPHA',
+        kills: 0, deaths: 0,
         weapon: (extra && extra.weapon) || 'spark9',
         finish: (extra && extra.finish) || 'FACTORY',
         cardId: (extra && extra.card) || 'STANDARD',
@@ -378,23 +439,19 @@
   }
 
   function initScoreboard() {
-    scores = {};
-    seenKillEvents = {};
+    scores = {}; seenKillEvents = {};
     const st = window.LW.state || {};
     ensureScoreEntry(myId, st.name || 'YOU', myTeam, {
       weapon: activeWeaponId,
       finish: window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY',
-      card: st.equippedCard || 'STANDARD',
-      effect: st.equippedEffect || 'NONE'
+      card: st.equippedCard || 'STANDARD', effect: st.equippedEffect || 'NONE'
     });
     if (window.LW.net && window.LW.net.peersInfo) {
       Object.keys(window.LW.net.peersInfo).forEach(function (pid) {
         const info = window.LW.net.peersInfo[pid] || {};
         ensureScoreEntry(pid, info.name || 'PLAYER', info.team || 'BRAVO', {
-          weapon: info.weapon || 'spark9',
-          finish: info.finish || 'FACTORY',
-          card: info.card || 'STANDARD',
-          effect: info.effect || 'NONE'
+          weapon: info.weapon || 'spark9', finish: info.finish || 'FACTORY',
+          card: info.card || 'STANDARD', effect: info.effect || 'NONE'
         });
       });
     }
@@ -403,39 +460,27 @@
   function getTeamKillTotals() {
     let alpha = 0, bravo = 0;
     Object.keys(scores).forEach(function (k) {
-      const s = scores[k];
-      if (s.team === 'BRAVO') bravo += s.kills;
-      else alpha += s.kills;
+      if (scores[k].team === 'BRAVO') bravo += scores[k].kills;
+      else alpha += scores[k].kills;
     });
     return { alpha: alpha, bravo: bravo };
   }
 
   function buildScoreboardPayload(resultText) {
-    const leftTeam = [];
-    const rightTeam = [];
+    const leftTeam = [], rightTeam = [];
     Object.keys(scores).forEach(function (k) {
       const s = scores[k];
       const item = {
-        name: s.name,
-        kills: s.kills,
-        deaths: s.deaths,
-        weapon: s.weapon || 'spark9',
-        finish: s.finish || 'FACTORY',
-        cardId: s.cardId || 'STANDARD',
-        effectId: s.effectId || 'NONE',
-        isMe: s.id === myId
+        name: s.name, kills: s.kills, deaths: s.deaths,
+        weapon: s.weapon || 'spark9', finish: s.finish || 'FACTORY',
+        cardId: s.cardId || 'STANDARD', effectId: s.effectId || 'NONE', isMe: s.id === myId
       };
       if (mode === 'TEAMS') {
-        if (s.team === 'BRAVO') rightTeam.push(item);
-        else leftTeam.push(item);
+        if (s.team === 'BRAVO') rightTeam.push(item); else leftTeam.push(item);
       } else if (mode === 'FFA') {
-        if (s.id === myId || leftTeam.length < rightTeam.length) leftTeam.push(item);
-        else rightTeam.push(item);
-      } else {
-        leftTeam.push(item);
-      }
+        if (s.id === myId || leftTeam.length < rightTeam.length) leftTeam.push(item); else rightTeam.push(item);
+      } else leftTeam.push(item);
     });
-
     const totals = getTeamKillTotals();
     return {
       title: mode === 'TEAMS' ? 'TEAMS 3v3 • SCOREBOARD' : (mode === 'FFA' ? 'FREE FOR ALL • RANKINGS' : 'SOLO DRONES • WAVE ' + wave),
@@ -445,8 +490,7 @@
       rightLabel: mode === 'TEAMS' ? 'TEAM BRAVO' : 'PLAYERS B',
       scoreLeft: mode === 'TEAMS' ? totals.alpha : kills,
       scoreRight: mode === 'TEAMS' ? totals.bravo : undefined,
-      leftTeam: leftTeam,
-      rightTeam: rightTeam
+      leftTeam: leftTeam, rightTeam: rightTeam
     };
   }
 
@@ -507,9 +551,7 @@
         });
       }
       wrap.add(clone);
-    } else {
-      wrap.add(createFallback3DDroneMesh(isBoss));
-    }
+    } else wrap.add(createFallback3DDroneMesh(isBoss));
     const prof = getDroneProfile(activeWeaponId);
     wrap.scale.setScalar(isBoss ? prof.bossScale : prof.scale);
     return wrap;
@@ -524,9 +566,7 @@
         img.src = window.LW.weapons.getAssetURL(key);
         img.style.display = '';
         img.style.opacity = '1';
-      } else if (ev.detail.status === 'error') {
-        mountFPS2DWeapon(activeWeaponId);
-      }
+      } else if (ev.detail.status === 'error') mountFPS2DWeapon(activeWeaponId);
     }
   }
 
@@ -556,7 +596,7 @@
   function triggerRecoilFX() {
     const grip = (wStats && wStats.grip) || 'pistol';
     if (grip === 'shotgun') {
-      recoilKickY = 34; recoilKickX = 18; recoilRot = 6.8; recoilScale = 0.075; pumpDip = 1.0;
+      recoilKickY = 30; recoilKickX = 16; recoilRot = 6.0; recoilScale = 0.065; pumpDip = 1.0;
       const hud = document.getElementById('lw-battle-hud');
       if (hud && !(window.LW.state && window.LW.state.hideFlashes)) {
         hud.classList.remove('lw-shake'); void hud.offsetWidth; hud.classList.add('lw-shake');
@@ -564,14 +604,14 @@
         shakeTimer = setTimeout(function () { if (hud) hud.classList.remove('lw-shake'); }, 180);
       }
     } else if (grip === 'revolver') {
-      recoilKickY = 24; recoilKickX = 0; recoilRot = 4.6; recoilScale = 0.05;
+      recoilKickY = 20; recoilKickX = 0; recoilRot = 3.8; recoilScale = 0.04;
     } else if (grip === 'pistol') {
-      recoilKickY = 15; recoilKickX = 0; recoilRot = 2.8; recoilScale = 0.03;
+      recoilKickY = 12; recoilKickX = 0; recoilRot = 2.4; recoilScale = 0.025;
     } else {
-      recoilKickY = Math.min(20, recoilKickY + 9);
-      recoilKickX = Math.min(14, recoilKickX + 7);
-      recoilRot = Math.min(4.2, recoilRot + 1.9);
-      recoilScale = Math.min(0.04, recoilScale + 0.018);
+      recoilKickY = Math.min(16, recoilKickY + 7);
+      recoilKickX = Math.min(12, recoilKickX + 5);
+      recoilRot = Math.min(3.5, recoilRot + 1.5);
+      recoilScale = Math.min(0.032, recoilScale + 0.015);
     }
 
     if (wStats && !wStats.suppressed && !(window.LW.state && window.LW.state.hideFlashes)) {
@@ -595,13 +635,13 @@
     adsAlpha += ((isADS ? 1.0 : 0.0) - adsAlpha) * Math.min(1, dt * 14);
 
     const breathScale = 1 - adsAlpha * 0.65;
-    const bobX = Math.sin(ts * 0.0021) * 3.0 * breathScale;
-    const bobY = Math.cos(ts * 0.0042) * 2.5 * breathScale;
+    const bobX = Math.sin(ts * 0.0021) * 2.5 * breathScale;
+    const bobY = Math.cos(ts * 0.0042) * 2.0 * breathScale;
 
     const isSideGrip = wStats.grip === 'rifle' || wStats.grip === 'shotgun';
-    const adsX = isSideGrip ? (-34 * adsAlpha) : 0;
-    const adsY = isSideGrip ? (-16 * adsAlpha) : (-14 * adsAlpha);
-    const pumpY = (wStats.grip === 'shotgun' && pumpDip > 0.08) ? Math.sin(pumpDip * Math.PI) * 16 : 0;
+    const adsX = isSideGrip ? (-24 * adsAlpha) : 0;
+    const adsY = isSideGrip ? (-12 * adsAlpha) : (-10 * adsAlpha);
+    const pumpY = (wStats.grip === 'shotgun' && pumpDip > 0.08) ? Math.sin(pumpDip * Math.PI) * 14 : 0;
     const reloadY = reloadAlpha * 145;
     const reloadRot = reloadAlpha * (isSideGrip ? -18 : -22);
 
@@ -625,7 +665,7 @@
         sparkTimer -= dt;
         const p = Math.max(0, sparkTimer / 0.065);
         spark.style.opacity = String(Math.min(1, p * 1.35));
-        spark.style.transform = 'translate(-50%,-50%) scale(' + (0.6 + (1 - p) * 0.6).toFixed(2) + ')';
+        spark.style.transform = 'translate(-50%,-50%) scale(' + (0.6 + (1 - p) * 0.55).toFixed(2) + ')';
       } else {
         spark.style.opacity = '0';
       }
@@ -805,11 +845,7 @@
 
     const pBtn = document.getElementById('lwb-players-btn');
     if (pBtn) {
-      pBtn.onclick = function () {
-        sfxUI('tip');
-        muteDrawerOpen = !muteDrawerOpen;
-        renderMuteDrawer();
-      };
+      pBtn.onclick = function () { sfxUI('tip'); muteDrawerOpen = !muteDrawerOpen; renderMuteDrawer(); };
     }
 
     hud.addEventListener('pointerdown', function (e) {
@@ -967,21 +1003,19 @@
     const H = hud ? hud.clientHeight : window.innerHeight;
     const cx = W * CROSSHAIR_X_FRAC;
     const cy = H * CROSSHAIR_Y_FRAC;
-    let beamEndX = cx;
-    let beamEndY = cy;
+
+    // गोली हमेशा सीधी बैरल टिप -> ठीक क्रॉसहेयर केंद्र (cx, cy)! कभी तिरछी नहीं मुड़ेगी!
+    spawnScreenLaserBeam(cx, cy);
 
     if (mode === 'SOLO' || mode === 'TRY') {
-      const prof = getDroneProfile(activeWeaponId);
       let hitAny = false;
       for (let i = drones.length - 1; i >= 0; i--) {
         const d = drones[i];
-        if (!d.inFront) continue;
-        const baseR = d.isBoss ? prof.bossHitR : prof.hitR;
-        const hitRadius = isADS ? baseR + 12 : baseR;
-        if (Math.hypot(d.sx - cx, d.sy - cy) <= hitRadius) {
-          beamEndX = d.sx;
-          beamEndY = d.sy;
-          const isHeadshot = d.sy <= (cy - 8);
+        if (!d.inFront || !d.screenBox) continue;
+        // पिक्सेल-टाइट चेक: 1 mm भी क्रॉसहेयर से बाहर = मिस!
+        if (isPointInsideBox(cx, cy, d.screenBox)) {
+          const midY = (d.screenBox.y1 + d.screenBox.y2) * 0.5;
+          const isHeadshot = cy <= midY - (d.screenBox.y2 - d.screenBox.y1) * 0.14;
           const finalDmg = Math.round(wStats.dmg * (isHeadshot ? 1.5 : 1.0));
           d.hp -= finalDmg; d.hitFlash = 0.14; hitAny = true;
           if (isHeadshot) flashBanner('HEADSHOT! ⚡');
@@ -993,10 +1027,8 @@
             if (!isTryMode) matchCoinsEarned += (d.isBoss ? 30 : 10);
             if (d.mesh && arScene) arScene.remove(d.mesh);
             drones.splice(i, 1);
-            flashBanner(d.isBoss ? 'BOSS DESTROYED!' : 'DRONE DOWN! +10 C');
-          } else {
-            if (window.LW.sfx) window.LW.sfx.playHit(false);
-          }
+            flashBanner(d.isBoss ? 'BOSS DESTROYED!' : (isTryMode ? 'DRONE DOWN!' : 'DRONE DOWN! +10 C'));
+          } else if (window.LW.sfx) window.LW.sfx.playHit(false);
           break;
         }
       }
@@ -1007,7 +1039,8 @@
         setTimeout(function () { if (active) spawnDroneWave(); }, 950);
       }
     } else if (lockedPerson) {
-      const isHeadshot = lockedPerson.bbox && (lockedPerson.bbox[1] + (lockedPerson.bbox[3] * 0.22) >= cy);
+      const box = lockedPerson.screenBox;
+      const isHeadshot = box ? (cy <= box.y1 + (box.y2 - box.y1) * 0.25) : false;
       const finalDmg = Math.round(wStats.dmg * (isHeadshot ? 1.5 : 1.0));
       if (isHeadshot) flashBanner('HEADSHOT! ⚡');
       if (window.LW.sfx) window.LW.sfx.playHit(false);
@@ -1018,36 +1051,28 @@
         weapon: activeWeaponId, finish: window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY',
         team: myTeam, mode: mode
       });
-    } else if (mode === 'FFA' || mode === 'TEAMS') {
-      if (aiBotsFlag) {
-        Object.keys(remotePlayers).forEach(function (pid) {
-          const rp = remotePlayers[pid];
-          if (!rp || !rp.isBot) return;
-          if (mode === 'TEAMS' && rp.team === myTeam) return;
-          const sx = cx + (rp.yaw - aimYaw) * 11;
-          const sy = cy - (rp.pitch - aimPitch) * 10;
-          if (Math.hypot(sx - cx, sy - cy) <= (isADS ? 72 : 58)) {
-            beamEndX = sx;
-            beamEndY = sy;
-            rp.hp = Math.max(0, rp.hp - wStats.dmg); rp.hitFlash = 0.16;
-            if (window.LW.sfx) window.LW.sfx.playHit(rp.hp === 0);
-            if (rp.hp === 0) {
-              kills++;
-              ensureScoreEntry(myId, window.LW.state.name, myTeam).kills++;
-              ensureScoreEntry(pid, rp.name, rp.team).deaths++;
-              matchCoinsEarned += 15;
-              triggerExplosionFX(sx, sy);
-              flashBanner('TAGGED ' + rp.name + '!');
-              rp.hp = 500;
-              updateHUD();
-            }
+    } else if ((mode === 'FFA' || mode === 'TEAMS') && aiBotsFlag) {
+      Object.keys(remotePlayers).forEach(function (pid) {
+        const rp = remotePlayers[pid];
+        if (!rp || !rp.isBot || !rp.screenBox) return;
+        if (mode === 'TEAMS' && rp.team === myTeam) return;
+        if (isPointInsideBox(cx, cy, rp.screenBox)) {
+          rp.hp = Math.max(0, rp.hp - wStats.dmg); rp.hitFlash = 0.16;
+          if (window.LW.sfx) window.LW.sfx.playHit(rp.hp === 0);
+          if (rp.hp === 0) {
+            kills++;
+            ensureScoreEntry(myId, window.LW.state.name, myTeam).kills++;
+            ensureScoreEntry(pid, rp.name, rp.team).deaths++;
+            matchCoinsEarned += 15;
+            triggerExplosionFX((rp.screenBox.x1 + rp.screenBox.x2) * 0.5, (rp.screenBox.y1 + rp.screenBox.y2) * 0.5);
+            flashBanner('TAGGED ' + rp.name + '!');
+            rp.hp = 500;
+            updateHUD();
           }
-        });
-      }
+        }
+      });
     }
 
-    // छोटे भूरे कोन की जगह बैरल से क्रॉसहेयर/टारगेट तक लंबी चमकती असली लेज़र बीम
-    spawnScreenLaserBeam(beamEndX, beamEndY);
     if (curAmmo === 0) startReload();
   }
 
@@ -1117,7 +1142,6 @@
     }
   }
 
-  // v3.8: ड्रोन की मध्यम और एकसमान रफ़्तार ताकि कोनों में न भागें
   function spawnDroneWave() {
     drones.forEach(function (d) { if (d.mesh && arScene) arScene.remove(d.mesh); });
     drones = [];
@@ -1137,8 +1161,8 @@
         dist: dist, targetDist: dist,
         targetScale: isBossWave ? prof.bossScale : prof.scale,
         vx: (Math.random() < 0.5 ? -1 : 1) * baseSpd, hp: maxH, maxHp: maxH, isBoss: isBossWave,
-        bob: Math.random() * Math.PI * 2, shotCD: 2.6 + Math.random() * 1.5, hitFlash: 0, mesh: mesh,
-        worldPos: window.THREE ? new window.THREE.Vector3() : null, sx: 0, sy: 0, inFront: true
+        bob: Math.random() * Math.PI * 2, shotCD: 2.0 + Math.random() * 1.4, hitFlash: 0, mesh: mesh,
+        worldPos: window.THREE ? new window.THREE.Vector3() : null, sx: 0, sy: 0, inFront: true, screenBox: null
       });
     }
     updateHUD();
@@ -1184,13 +1208,23 @@
     }, 1000);
   }
 
+  // Solo और Try Weapon दोनों में ड्रोन की गोली से हेल्थ सचमुच कम होगी!
   function applyDamageToMe(dmg, attacker) {
-    if (isTryMode || isDead) return;
+    if (isDead) return;
     hp = Math.max(0, hp - dmg);
     const fx = document.getElementById('screen-fx');
-    if (fx && !window.LW.state.hideFlashes) { fx.style.background = 'rgba(239,68,68,0.45)'; fx.style.opacity = '0.85'; setTimeout(function () { fx.style.opacity = '0'; }, 140); }
+    if (fx && !(window.LW.state && window.LW.state.hideFlashes)) {
+      fx.style.background = 'rgba(239,68,68,0.45)'; fx.style.opacity = '0.8';
+      setTimeout(function () { if (fx) fx.style.opacity = '0'; }, 140);
+    }
     updateHUD();
     if (hp <= 0) {
+      if (isTryMode) {
+        hp = maxHP;
+        flashBanner('SHIELD RESET! KEEP PRACTICING');
+        updateHUD();
+        return;
+      }
       if (isRespawnMode()) startRespawnCountdown(attacker);
       else {
         if (attacker && window.LW.ranks) {
@@ -1223,7 +1257,6 @@
 
     if (!isPaused) {
       updateFPSHandVisual(dt, ts);
-      updateDroneBuzz(ts);
 
       const layer = document.getElementById('lwb-entities');
       const hud = document.getElementById('lw-battle-hud');
@@ -1233,23 +1266,10 @@
         const cx = hudW * CROSSHAIR_X_FRAC;
         const cy = hudH * CROSSHAIR_Y_FRAC;
         const ch = document.getElementById('lwb-crosshair');
-        let anyLock = lockedPerson ? true : false;
+        let anyLock = !!(lockedPerson && lockedPerson.screenBox && isPointInsideBox(cx, cy, lockedPerson.screenBox));
 
-        if (isHoldingFire && !isDead && (mode === 'SOLO' || mode === 'TRY')) {
-          let bestD = null, bestDist = 135;
-          for (let i = 0; i < drones.length; i++) {
-            const d = drones[i];
-            if (!d.inFront) continue;
-            const dist = Math.hypot(d.sx - cx, d.sy - cy);
-            if (dist < bestDist) { bestDist = dist; bestD = d; }
-          }
-          if (bestD) {
-            const pull = Math.min(1, dt * 4.5);
-            aimOffYaw += (bestD.yaw - aimYaw) * pull;
-            aimOffPitch = Math.max(-28, Math.min(28, aimOffPitch + (bestD.pitch - aimPitch) * pull));
-            syncAim();
-          }
-        }
+        // पहले कैमरा अपडेट करें ताकि 3D ड्रोन का प्रोजेक्टेड स्क्रीन बॉक्स 100% सटीक मिले
+        updateARCameraOnly(dt, hudW, hudH);
 
         if (mode === 'SOLO' || mode === 'TRY') {
           let overlayHTML = '';
@@ -1285,10 +1305,18 @@
 
             const isVisible = d.inFront && d.sx >= 24 && d.sx <= (hudW - 24) && d.sy >= 42 && d.sy <= (hudH - 42);
             if (isVisible) {
-              const rCheck = isADS ? (d.isBoss ? prof.bossHitR + 12 : prof.hitR + 12) : (d.isBoss ? prof.bossHitR : prof.hitR);
-              if (Math.hypot(d.sx - cx, d.sy - cy) <= rCheck) anyLock = true;
+              computeDroneScreenBox(d, hudW, hudH);
+              // हरा निशान केवल तब जब क्रॉसहेयर का ठीक केंद्र ड्रोन के असली शरीर के अंदर हो!
+              if (isPointInsideBox(cx, cy, d.screenBox)) anyLock = true;
+
+              // ड्रोन रह-रह कर लाल गोली चलाए (Solo और Try दोनों में!)
               d.shotCD -= dt;
-              if (d.shotCD <= 0) { d.shotCD = d.isBoss ? 1.85 : 2.7 + Math.random() * 1.4; if (window.LW.sfx) window.LW.sfx.playDroneShot(); applyDamageToMe(d.isBoss ? 28 : 16, null); }
+              if (d.shotCD <= 0) {
+                d.shotCD = d.isBoss ? 1.85 : 2.6 + Math.random() * 1.4;
+                if (window.LW.sfx) window.LW.sfx.playDroneShot();
+                spawnDroneEnemyLaser(d.sx, d.sy, hudW, hudH);
+                applyDamageToMe(d.isBoss ? 28 : 18, null);
+              }
               const hpPct = Math.max(0, (d.hp / d.maxHp) * 100).toFixed(0);
               const barOffset = d.isBoss ? 70 : (wStats.grip === 'shotgun' ? 62 : 46);
               overlayHTML +=
@@ -1296,6 +1324,7 @@
                 '<div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:10px solid #ef4444;margin-bottom:3px;filter:drop-shadow(0 0 4px #ef4444);"></div>' +
                 '<div class="lw-drone-hp-bg" style="width:' + (d.isBoss ? 92 : 68) + 'px;"><div class="lw-drone-hp-fill" style="width:' + hpPct + '%;background:' + (d.isBoss ? '#f97316' : '#ef4444') + ';"></div></div></div>';
             } else {
+              d.screenBox = null;
               const dx = d.inFront ? (d.sx - cx) : -(d.sx - cx);
               const dy = d.inFront ? (d.sy - cy) : -(d.sy - cy);
               const ang = Math.atan2(dy, dx);
@@ -1305,6 +1334,7 @@
             }
           }
           layer.innerHTML = overlayHTML;
+          updateDroneBuzz(ts, hudW);
         } else if (aiBotsFlag && (mode === 'FFA' || mode === 'TEAMS')) {
           let html = '';
           Object.keys(remotePlayers).forEach(function (pid) {
@@ -1324,12 +1354,16 @@
             const rawX = cx + (rp.yaw - aimYaw) * 11;
             const rawY = cy - (rp.pitch - aimPitch) * 10 + Math.sin(rp.bobPhase) * 6;
             if (rawX >= -20 && rawX <= (hudW + 20) && rawY >= -20 && rawY <= (hudH + 40)) {
-              if ((mode !== 'TEAMS' || rp.team !== myTeam) && Math.hypot(rawX - cx, rawY - cy) <= (isADS ? 72 : 58)) anyLock = true;
+              // AI Bot के असली शरीर का सटीक छोटा बॉक्स
+              rp.screenBox = { x1: rawX - 28, y1: rawY - 46, x2: rawX + 28, y2: rawY + 62 };
+              if ((mode !== 'TEAMS' || rp.team !== myTeam) && isPointInsideBox(cx, cy, rp.screenBox)) anyLock = true;
               const gunMini = window.LW.weapons ? window.LW.weapons.getWeaponSVG(rp.weapon || 'kronos', { finish: rp.finish || 'FACTORY' }) : '';
               html += '<div style="position:absolute;left:' + rawX.toFixed(1) + 'px;top:' + rawY.toFixed(1) + 'px;width:138px;transform:translate(-50%,-50%);' + (rp.hitFlash > 0 ? 'filter:brightness(2);' : '') + 'display:flex;flex-direction:column;align-items:center;">' +
                 '<div style="background:rgba(4,12,28,0.86);border:1px solid ' + (rp.team === 'BRAVO' ? '#f43f5e' : '#38bdf8') + ';padding:2px 8px;font-size:10px;font-weight:900;margin-bottom:2px;">' + esc(rp.name) + '</div>' +
                 '<div class="lw-drone-hp-bg" style="width:82px;margin-bottom:4px;"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (rp.hp / 500) * 100).toFixed(0) + '%;background:' + (rp.team === 'BRAVO' ? '#fb7185' : '#00e676') + ';"></div></div>' +
                 getFighterAvatarSVG(rp.team === 'BRAVO' ? '#fb7185' : '#38bdf8', gunMini) + '</div>';
+            } else {
+              rp.screenBox = null;
             }
           });
           layer.innerHTML = html;
@@ -1338,13 +1372,11 @@
         }
 
         if (ch) ch.classList.toggle('locked', anyLock);
-        updateARCameraOnly(dt, hudW, hudH);
       }
     }
     rafId = requestAnimationFrame(gameLoop);
   }
 
-  // v3.8: स्मूथ Gyroscope ट्यूनिंग (~1.15x / 1.05x) — फ़ोन 10–15 cm घुमाने पर भी ड्रोन आसानी से दिखें
   function onOrientation(e) {
     if (!active || isPaused || typeof e.alpha !== 'number') return;
     const screenAngle = (screen.orientation && screen.orientation.angle != null) ? screen.orientation.angle : (window.orientation || 0);
@@ -1386,6 +1418,7 @@
     finally { setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350); }
   }
 
+  // FFA/TEAMS असली इंसान पहचान: ठीक क्रॉसहेयर बिंदु (cx, cy) इंसान के शरीर बॉक्स के अंदर हो तभी लॉक!
   async function initPersonAI() {
     if ((mode !== 'FFA' && mode !== 'TEAMS') || typeof window.cocoSsd === 'undefined') return;
     try {
@@ -1393,10 +1426,25 @@
       clearInterval(aiTimer);
       aiTimer = setInterval(async function () {
         const cam = document.getElementById('camera');
-        if (!active || isPaused || !aiModel || !cam || cam.readyState !== 4) return;
+        const hud = document.getElementById('lw-battle-hud');
+        if (!active || isPaused || !aiModel || !cam || !hud || cam.readyState !== 4) return;
+        const hudW = hud.clientWidth || window.innerWidth;
+        const hudH = hud.clientHeight || window.innerHeight;
+        const cx = hudW * CROSSHAIR_X_FRAC;
+        const cy = hudH * CROSSHAIR_Y_FRAC;
         const preds = await aiModel.detect(cam);
-        lockedPerson = preds.find(function (x) { return x.class === 'person' && x.score > 0.5; }) || null;
-      }, 240);
+        let found = null;
+        for (let i = 0; i < preds.length; i++) {
+          const p = preds[i];
+          if (p.class !== 'person' || p.score < 0.5) continue;
+          const sBox = mapVideoBBoxToScreen(p.bbox, cam, hudW, hudH);
+          if (sBox && isPointInsideBox(cx, cy, sBox)) {
+            found = Object.assign({}, p, { screenBox: sBox });
+            break;
+          }
+        }
+        lockedPerson = found;
+      }, 180);
     } catch (e) {}
   }
 
@@ -1548,9 +1596,7 @@
 
     if (window.LW.standings && typeof window.LW.standings.showMatchScoreboard === 'function' && (prevMode === 'FFA' || prevMode === 'TEAMS')) {
       window.LW.standings.showMatchScoreboard(endPayload, { isEnd: true, buttonLabel: t('done') || 'CONTINUE', onContinue: openResultSummary });
-    } else {
-      openResultSummary();
-    }
+    } else openResultSummary();
   }
 
   function start(matchMode, opts) {
@@ -1585,7 +1631,7 @@
         const needed = Math.max(0, 4 - (1 + peers.length));
         for (let i = 0; i < needed; i++) {
           const bid = 'bot_ffa_' + (i + 1), bName = 'BOT_' + (i + 1), bWep = i % 2 === 0 ? 'kronos' : 'blitz5';
-          remotePlayers[bid] = { isBot: true, name: bName, weapon: bWep, finish: 'FACTORY', team: 'BRAVO', yaw: (i - 1) * 12, pitch: 0, vx: (i % 2 === 0 ? 5.5 : -5.5), hp: 500, bobPhase: i, botShotCD: 2.8 + i * 0.6, hitFlash: 0 };
+          remotePlayers[bid] = { isBot: true, name: bName, weapon: bWep, finish: 'FACTORY', team: 'BRAVO', yaw: (i - 1) * 12, pitch: 0, vx: (i % 2 === 0 ? 5.5 : -5.5), hp: 500, bobPhase: i, botShotCD: 2.8 + i * 0.6, hitFlash: 0, screenBox: null };
           ensureScoreEntry(bid, bName, 'BRAVO', { weapon: bWep, card: 'GRID', effect: 'SCANLINE' });
         }
       } else {
@@ -1594,7 +1640,7 @@
         let bIdx = 1;
         while (bCnt < 3) {
           const bid = 'bot_b_' + (bIdx++), bName = 'BRAVO_BOT' + (bIdx - 1);
-          remotePlayers[bid] = { isBot: true, name: bName, weapon: 'kronos', finish: 'FACTORY', team: 'BRAVO', yaw: (bIdx - 2) * 14, pitch: 0, vx: 6.0 * (bIdx % 2 === 0 ? 1 : -1), hp: 500, bobPhase: bIdx, botShotCD: 2.7 + bIdx * 0.4, hitFlash: 0 };
+          remotePlayers[bid] = { isBot: true, name: bName, weapon: 'kronos', finish: 'FACTORY', team: 'BRAVO', yaw: (bIdx - 2) * 14, pitch: 0, vx: 6.0 * (bIdx % 2 === 0 ? 1 : -1), hp: 500, bobPhase: bIdx, botShotCD: 2.7 + bIdx * 0.4, hitFlash: 0, screenBox: null };
           ensureScoreEntry(bid, bName, 'BRAVO', { weapon: 'kronos', card: 'STATIC', effect: 'SHOCKWAVE' }); bCnt++;
         }
         while (aCnt < 3) { ensureScoreEntry('bot_a_' + (bIdx++), 'ALLY_BOT' + (bIdx - 1), 'ALPHA', { weapon: 'blitz5', card: 'FIELD_DAY' }); aCnt++; }
@@ -1608,7 +1654,7 @@
       window.LW.net.keepVoiceAlive();
     }
 
-    if (mode === 'SOLO' || mode === 'TRY') spawnDroneWave();
+    if (mode === 'SOLO' || mode === 'TRY') { spawnDroneWave(); ensureDroneBuzz(); }
 
     window.addEventListener('deviceorientation', onOrientation);
     window.addEventListener('devicemotion', onMotion);
