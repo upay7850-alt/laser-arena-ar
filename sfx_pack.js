@@ -1,4 +1,4 @@
-/* sfx_pack.js - Laser Arena AR v3.7 (Voice-Safe AudioContext, Pop-Free Ramps, Pending Resume Queue, No Thrash-Rebuild & 8-Gun IDs) */
+/* sfx_pack.js - Laser Arena AR v3.7.1 (Fix Mobile User-Activation AudioContext Unlock, No resumeInFlight Deadlock, Voice-Safe & 8-Gun IDs) */
 (function () {
   let ctx = null;
   let masterGain = null;
@@ -19,11 +19,11 @@
   let pendingQueue = [];
 
   const MAX_VOICES = 18;
-  const MAX_PENDING = 5;
-  const PENDING_TTL_MS = 400;
+  const MAX_PENDING = 6;
+  const PENDING_TTL_MS = 650;
   const REBUILD_COOLDOWN_MS = 12000;
-  const BASE_GAIN = 0.76;
-  const VOICE_SAFE_GAIN = 0.62;
+  const BASE_GAIN = 0.88;
+  const VOICE_SAFE_GAIN = 0.68;
 
   function getPrefs() {
     if (window.LW && window.LW.state) {
@@ -64,7 +64,7 @@
   }
 
   function unlockSilentBuffer(c) {
-    if (!c || c.state !== 'running') return;
+    if (!c || c.state === 'closed') return;
     try {
       const buf = c.createBuffer(1, 1, c.sampleRate);
       const src = c.createBufferSource();
@@ -74,7 +74,7 @@
         try { src.disconnect(); } catch (e) {}
       };
       src.start(0);
-      unlockedOnce = true;
+      if (c.state === 'running') unlockedOnce = true;
     } catch (e) {}
   }
 
@@ -97,7 +97,6 @@
 
   function enqueuePending(fn, priority) {
     const now = Date.now();
-    // पुरानी एक्सपायर्ड आवाज़ें साफ़ करें ताकि लेट बर्स्ट न हो
     pendingQueue = pendingQueue.filter(function (item) {
       return now - item.ts <= PENDING_TTL_MS;
     });
@@ -134,7 +133,6 @@
     lastClockWall = now;
     stuckStrikes++;
 
-    // पहले एक बार बिना close किए सुरक्षित resume() आज़माएँ (PeerJS वॉइस स्विच के लिए सेफ)
     if (!softResumeTried && stuckStrikes >= 2 && typeof ctx.resume === 'function') {
       softResumeTried = true;
       try {
@@ -188,11 +186,11 @@
       ctx = new AC();
 
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.setValueAtTime(-18, ctx.currentTime);
-      comp.knee.setValueAtTime(28, ctx.currentTime);
-      comp.ratio.setValueAtTime(5, ctx.currentTime);
-      comp.attack.setValueAtTime(0.004, ctx.currentTime);
-      comp.release.setValueAtTime(0.2, ctx.currentTime);
+      comp.threshold.setValueAtTime(-14, ctx.currentTime);
+      comp.knee.setValueAtTime(24, ctx.currentTime);
+      comp.ratio.setValueAtTime(4, ctx.currentTime);
+      comp.attack.setValueAtTime(0.003, ctx.currentTime);
+      comp.release.setValueAtTime(0.18, ctx.currentTime);
 
       masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(voiceSafeMode ? VOICE_SAFE_GAIN : BASE_GAIN, ctx.currentTime);
@@ -210,6 +208,8 @@
       ctx.onstatechange = function () {
         if (!ctx) return;
         if (ctx.state === 'running') {
+          resumeInFlight = false;
+          clearTimeout(resumeTimer);
           lastClockVal = ctx.currentTime;
           lastClockWall = Date.now();
           stuckStrikes = 0;
@@ -228,14 +228,20 @@
 
   function safeResume(targetCtx, fromGesture) {
     if (!targetCtx || targetCtx.state === 'closed' || targetCtx.state === 'running') return;
-    if (resumeInFlight || typeof targetCtx.resume !== 'function') return;
+    if (typeof targetCtx.resume !== 'function') return;
+
+    // असली यूज़र टैप (fromGesture) पर कभी लॉक न लगाएँ — तुरंत resume() चलाएँ!
+    if (!fromGesture && resumeInFlight) return;
 
     resumeInFlight = true;
     clearTimeout(resumeTimer);
     resumeTimer = setTimeout(function () {
       resumeInFlight = false;
-      pendingQueue = [];
-    }, 1500);
+    }, 900);
+
+    if (fromGesture && !unlockedOnce) {
+      unlockSilentBuffer(targetCtx);
+    }
 
     try {
       targetCtx.resume().then(function () {
@@ -292,7 +298,6 @@
     if (c.state === 'running') {
       fn(c);
     } else {
-      // resume() के दौरान आवाज़ ड्रॉप न हो — क्यू में रखकर तुरंत बजाएँ
       enqueuePending(fn, priority);
       safeResume(c, !!priority);
     }
@@ -300,12 +305,14 @@
 
   function onGestureUnlock() {
     const now = Date.now();
-    if (now - lastGestureAt < 65) return;
+    if (ctx && ctx.state === 'running' && unlockedOnce) return;
+    if (now - lastGestureAt < 30) return;
     lastGestureAt = now;
     ensureContext(true);
   }
 
-  ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(function (evt) {
+  // केवल असली User-Activation इवेंट्स पर अनलॉक करें (pointerdown/touchstart पर नहीं!)
+  ['click', 'touchend', 'pointerup', 'keydown'].forEach(function (evt) {
     document.addEventListener(evt, onGestureUnlock, { capture: true, passive: true });
   });
 
@@ -335,11 +342,11 @@
     runAudio(function (c) {
       try {
         const dest = masterGain || c.destination;
-        const d = Math.max(0.022, dur || 0.05);
+        const d = Math.max(0.024, dur || 0.05);
         const dl = Math.max(0, delaySec || 0);
-        const t0 = c.currentTime + 0.002 + dl;
-        const atk = Math.min(0.004, d * 0.2);
-        const peak = Math.max(0.008, Math.min(0.85, vol || 0.25));
+        const t0 = c.currentTime + 0.003 + dl;
+        const atk = Math.min(0.004, d * 0.18);
+        const peak = Math.max(0.01, Math.min(0.9, vol || 0.28));
 
         const osc = c.createOscillator();
         const g = c.createGain();
@@ -350,7 +357,6 @@
           osc.frequency.exponentialRampToValueAtTime(Math.max(30, fEnd), t0 + d);
         }
 
-        // पॉप/क्लिक हटाने के लिए 3ms स्मूथ अटैक रैंप
         g.gain.setValueAtTime(0.0001, t0);
         g.gain.linearRampToValueAtTime(peak, t0 + atk);
         g.gain.exponentialRampToValueAtTime(0.0008, t0 + d);
@@ -370,10 +376,10 @@
           try { g.disconnect(); } catch (e) {}
         }
         osc.onended = cleanupNode;
-        tid = setTimeout(cleanupNode, Math.ceil((d + dl + 0.16) * 1000));
+        tid = setTimeout(cleanupNode, Math.ceil((d + dl + 0.18) * 1000));
 
         osc.start(t0);
-        osc.stop(t0 + d + 0.02);
+        osc.stop(t0 + d + 0.025);
       } catch (e) {}
     }, priority);
   }
@@ -383,11 +389,11 @@
       try {
         if (!noiseBuffer) return;
         const dest = masterGain || c.destination;
-        const d = Math.max(0.022, dur || 0.08);
+        const d = Math.max(0.024, dur || 0.08);
         const dl = Math.max(0, delaySec || 0);
-        const t0 = c.currentTime + 0.002 + dl;
+        const t0 = c.currentTime + 0.003 + dl;
         const atk = Math.min(0.004, d * 0.18);
-        const peak = Math.max(0.008, Math.min(0.85, vol || 0.28));
+        const peak = Math.max(0.01, Math.min(0.9, vol || 0.3));
 
         const src = c.createBufferSource();
         src.buffer = noiseBuffer;
@@ -422,10 +428,10 @@
           try { g.disconnect(); } catch (e) {}
         }
         src.onended = cleanupNode;
-        tid = setTimeout(cleanupNode, Math.ceil((d + dl + 0.16) * 1000));
+        tid = setTimeout(cleanupNode, Math.ceil((d + dl + 0.18) * 1000));
 
         src.start(t0);
-        src.stop(t0 + d + 0.02);
+        src.stop(t0 + d + 0.025);
       } catch (e) {}
     }, priority);
   }
@@ -443,52 +449,52 @@
     ensureContext(true);
 
     if (k === 'tip' || k === 'lang' || k === 'card' || k === 'btn') {
-      playTone('sine', 240, 82, 0.042, 0.32, 0, true);
-      playTone('triangle', 1280, 560, 0.032, 0.19, 0, true);
+      playTone('sine', 240, 82, 0.045, 0.36, 0, true);
+      playTone('triangle', 1280, 560, 0.035, 0.22, 0, true);
     } else if (k === 'tab') {
-      playTone('sine', 300, 110, 0.044, 0.3, 0, true);
-      playTone('triangle', 920, 1340, 0.046, 0.17, 0.01, true);
+      playTone('sine', 300, 110, 0.046, 0.34, 0, true);
+      playTone('triangle', 920, 1340, 0.048, 0.2, 0.01, true);
     } else if (k === 'continue' || k === 'forward') {
-      playTone('triangle', 520, 780, 0.075, 0.25, 0, true);
-      playTone('sine', 780, 1180, 0.11, 0.26, 0.05, true);
+      playTone('triangle', 520, 780, 0.075, 0.28, 0, true);
+      playTone('sine', 780, 1180, 0.11, 0.28, 0.05, true);
     } else if (k === 'play') {
-      playTone('sine', 180, 50, 0.16, 0.42, 0, true);
-      playTone('sawtooth', 420, 900, 0.11, 0.17, 0.025, true);
-      playTone('triangle', 880, 1380, 0.14, 0.25, 0.08, true);
+      playTone('sine', 180, 50, 0.16, 0.44, 0, true);
+      playTone('sawtooth', 420, 900, 0.11, 0.19, 0.025, true);
+      playTone('triangle', 880, 1380, 0.14, 0.28, 0.08, true);
     } else if (k === 'claim' || k === 'buy') {
-      playTone('triangle', 740, 760, 0.075, 0.26, 0, true);
-      playTone('triangle', 988, 1020, 0.085, 0.28, 0.055, true);
-      playTone('sine', 1318, 1560, 0.16, 0.3, 0.11, true);
+      playTone('triangle', 740, 760, 0.075, 0.28, 0, true);
+      playTone('triangle', 988, 1020, 0.085, 0.3, 0.055, true);
+      playTone('sine', 1318, 1560, 0.16, 0.32, 0.11, true);
     } else if (k === 'back' || k === 'close') {
-      playTone('sine', 420, 180, 0.065, 0.26, 0, true);
-      playTone('triangle', 680, 300, 0.055, 0.15, 0, true);
+      playTone('sine', 420, 180, 0.065, 0.28, 0, true);
+      playTone('triangle', 680, 300, 0.055, 0.18, 0, true);
     } else if (k === 'toggle_on') {
-      playTone('sine', 230, 92, 0.042, 0.28, 0, true);
-      playTone('triangle', 880, 1380, 0.055, 0.2, 0.008, true);
+      playTone('sine', 230, 92, 0.044, 0.3, 0, true);
+      playTone('triangle', 880, 1380, 0.055, 0.22, 0.008, true);
     } else if (k === 'toggle_off') {
-      playTone('sine', 170, 62, 0.042, 0.28, 0, true);
-      playTone('triangle', 780, 390, 0.055, 0.17, 0.008, true);
+      playTone('sine', 170, 62, 0.044, 0.3, 0, true);
+      playTone('triangle', 780, 390, 0.055, 0.19, 0.008, true);
     } else if (k === 'locked' || k === 'error') {
-      playTone('sawtooth', 170, 110, 0.085, 0.22, 0, true);
-      playTone('sawtooth', 140, 92, 0.095, 0.22, 0.09, true);
+      playTone('sawtooth', 170, 110, 0.085, 0.24, 0, true);
+      playTone('sawtooth', 140, 92, 0.095, 0.24, 0.09, true);
     } else if (k === 'wheel_tick') {
-      playTone('triangle', 1450, 520, 0.028, 0.2, 0, true);
+      playTone('triangle', 1450, 520, 0.028, 0.22, 0, true);
     } else if (k === 'wheel_win') {
-      playTone('triangle', 660, 660, 0.09, 0.26, 0, true);
-      playTone('triangle', 880, 880, 0.09, 0.26, 0.08, true);
-      playTone('triangle', 1100, 1100, 0.1, 0.28, 0.16, true);
-      playTone('sine', 1320, 1760, 0.24, 0.32, 0.24, true);
+      playTone('triangle', 660, 660, 0.09, 0.28, 0, true);
+      playTone('triangle', 880, 880, 0.09, 0.28, 0.08, true);
+      playTone('triangle', 1100, 1100, 0.1, 0.3, 0.16, true);
+      playTone('sine', 1320, 1760, 0.24, 0.34, 0.24, true);
     } else if (k === 'crate_charge') {
-      playTone('sine', 220, 980, 0.36, 0.3, 0, true);
-      playTone('triangle', 330, 1460, 0.36, 0.18, 0.02, true);
+      playTone('sine', 220, 980, 0.36, 0.32, 0, true);
+      playTone('triangle', 330, 1460, 0.36, 0.2, 0.02, true);
     } else if (k === 'crate_open') {
-      playTone('sine', 155, 42, 0.2, 0.42, 0, true);
-      playNoise(0.24, 'bandpass', 2200, 600, 1.2, 0.3, 0, true);
-      playTone('triangle', 880, 1340, 0.16, 0.26, 0.09, true);
-      playTone('sine', 1320, 1980, 0.28, 0.28, 0.18, true);
+      playTone('sine', 155, 42, 0.2, 0.44, 0, true);
+      playNoise(0.24, 'bandpass', 2200, 600, 1.2, 0.32, 0, true);
+      playTone('triangle', 880, 1340, 0.16, 0.28, 0.09, true);
+      playTone('sine', 1320, 1980, 0.28, 0.3, 0.18, true);
     } else {
-      playTone('sine', 220, 75, 0.04, 0.28, 0, true);
-      playTone('triangle', 1050, 420, 0.03, 0.17, 0, true);
+      playTone('sine', 220, 75, 0.042, 0.32, 0, true);
+      playTone('triangle', 1050, 420, 0.032, 0.2, 0, true);
     }
   }
 
@@ -504,57 +510,49 @@
 
     if (isSuppressed) {
       const isHeavy = id === 'breaker' || id === 'kronos' || id === 'solaris' || id === 'magno8';
-      playTone('sine', isHeavy ? 210 : 290, 58, 0.075, isHeavy ? 0.28 : 0.22, 0, false);
-      playNoise(isHeavy ? 0.095 : 0.07, 'bandpass', 1800, 520, 2.0, 0.26, 0, false);
-      playTone('triangle', 950, 320, 0.032, 0.11, 0.01, false);
+      playTone('sine', isHeavy ? 210 : 290, 58, 0.075, isHeavy ? 0.3 : 0.24, 0, false);
+      playNoise(isHeavy ? 0.095 : 0.07, 'bandpass', 1800, 520, 2.0, 0.28, 0, false);
+      playTone('triangle', 950, 320, 0.032, 0.12, 0.01, false);
       return;
     }
 
     if (id === 'spark9') {
-      // SPARK-9 (Pistol)
-      playTone('triangle', 360, 68, 0.085, 0.4, 0, false);
-      playNoise(0.095, 'highpass', 1300, 650, 0.8, 0.32, 0, false);
-      playTone('sine', 1650, 420, 0.03, 0.14, 0, false);
-      playTone('sine', 3400, 2850, 0.04, 0.065, 0.095, false);
+      playTone('triangle', 360, 68, 0.085, 0.42, 0, false);
+      playNoise(0.095, 'highpass', 1300, 650, 0.8, 0.34, 0, false);
+      playTone('sine', 1650, 420, 0.03, 0.15, 0, false);
+      playTone('sine', 3400, 2850, 0.04, 0.07, 0.095, false);
     } else if (id === 'magno8') {
-      // MAGNO-8 (Revolver)
-      playTone('sawtooth', 260, 46, 0.17, 0.4, 0, false);
-      playTone('sine', 180, 38, 0.2, 0.44, 0, false);
-      playNoise(0.19, 'lowpass', 2800, 480, 0.9, 0.42, 0, false);
+      playTone('sawtooth', 260, 46, 0.17, 0.42, 0, false);
+      playTone('sine', 180, 38, 0.2, 0.46, 0, false);
+      playNoise(0.19, 'lowpass', 2800, 480, 0.9, 0.44, 0, false);
     } else if (id === 'blitz5') {
-      // BLITZ-5 (MP5 SMG)
-      playTone('triangle', 380, 82, 0.065, 0.32, 0, false);
-      playNoise(0.065, 'bandpass', 1900, 750, 1.1, 0.26, 0, false);
+      playTone('triangle', 380, 82, 0.065, 0.34, 0, false);
+      playNoise(0.065, 'bandpass', 1900, 750, 1.1, 0.28, 0, false);
     } else if (id === 'voltex') {
-      // VOLTEX (Vector PDW SMG)
-      playTone('sawtooth', 330, 74, 0.07, 0.3, 0, false);
-      playNoise(0.072, 'bandpass', 2300, 900, 1.0, 0.28, 0, false);
+      playTone('sawtooth', 330, 74, 0.07, 0.32, 0, false);
+      playNoise(0.072, 'bandpass', 2300, 900, 1.0, 0.3, 0, false);
     } else if (id === 'swarm40') {
-      // SWARM-40 (P90 40-Rnd SMG)
-      playTone('triangle', 520, 115, 0.055, 0.26, 0, false);
-      playNoise(0.055, 'highpass', 2100, 1100, 0.9, 0.24, 0, false);
-      playTone('sine', 1100, 420, 0.035, 0.11, 0, false);
+      playTone('triangle', 520, 115, 0.055, 0.28, 0, false);
+      playNoise(0.055, 'highpass', 2100, 1100, 0.9, 0.26, 0, false);
+      playTone('sine', 1100, 420, 0.035, 0.12, 0, false);
     } else if (id === 'kronos') {
-      // KRONOS (Assault Rifle)
-      playTone('sawtooth', 290, 58, 0.1, 0.34, 0, false);
-      playTone('sine', 175, 45, 0.11, 0.38, 0, false);
-      playNoise(0.12, 'bandpass', 1650, 480, 0.9, 0.35, 0, false);
-      playTone('sine', 3100, 2600, 0.035, 0.055, 0.085, false);
+      playTone('sawtooth', 290, 58, 0.1, 0.36, 0, false);
+      playTone('sine', 175, 45, 0.11, 0.4, 0, false);
+      playNoise(0.12, 'bandpass', 1650, 480, 0.9, 0.36, 0, false);
+      playTone('sine', 3100, 2600, 0.035, 0.06, 0.085, false);
     } else if (id === 'solaris') {
-      // SOLARIS (Light Pass T25 AR)
-      playTone('sawtooth', 280, 54, 0.12, 0.36, 0, false);
-      playTone('sine', 165, 44, 0.13, 0.4, 0, false);
-      playTone('triangle', 1280, 320, 0.075, 0.19, 0, false);
-      playNoise(0.11, 'bandpass', 2400, 620, 1.2, 0.34, 0, false);
+      playTone('sawtooth', 280, 54, 0.12, 0.38, 0, false);
+      playTone('sine', 165, 44, 0.13, 0.42, 0, false);
+      playTone('triangle', 1280, 320, 0.075, 0.2, 0, false);
+      playNoise(0.11, 'bandpass', 2400, 620, 1.2, 0.36, 0, false);
     } else if (id === 'breaker') {
-      // BREAKER (Pump Shotgun)
-      playTone('sine', 165, 30, 0.25, 0.5, 0, false);
-      playTone('sawtooth', 140, 35, 0.21, 0.35, 0, false);
-      playNoise(0.26, 'lowpass', 3200, 320, 0.7, 0.48, 0, false);
-      playNoise(0.06, 'bandpass', 2600, 1800, 2.4, 0.17, 0.24, false);
+      playTone('sine', 165, 30, 0.25, 0.52, 0, false);
+      playTone('sawtooth', 140, 35, 0.21, 0.36, 0, false);
+      playNoise(0.26, 'lowpass', 3200, 320, 0.7, 0.5, 0, false);
+      playNoise(0.06, 'bandpass', 2600, 1800, 2.4, 0.18, 0.24, false);
     } else {
-      playTone('triangle', 320, 70, 0.09, 0.34, 0, false);
-      playNoise(0.09, 'bandpass', 1700, 600, 1.0, 0.3, 0, false);
+      playTone('triangle', 320, 70, 0.09, 0.36, 0, false);
+      playNoise(0.09, 'bandpass', 1700, 600, 1.0, 0.32, 0, false);
     }
   }
 
@@ -568,59 +566,58 @@
 
     if (id === 'breaker') {
       if (stg === 'start') {
-        playTone('sine', 190, 95, 0.06, 0.24, 0, false);
-        playNoise(0.055, 'bandpass', 1400, 900, 2.0, 0.2, 0.06, false);
+        playTone('sine', 190, 95, 0.06, 0.26, 0, false);
+        playNoise(0.055, 'bandpass', 1400, 900, 2.0, 0.22, 0.06, false);
       } else {
-        playNoise(0.06, 'bandpass', 2200, 1400, 2.2, 0.26, 0, false);
-        playTone('triangle', 680, 320, 0.05, 0.22, 0.01, false);
-        playNoise(0.065, 'bandpass', 2800, 1800, 2.4, 0.28, 0.12, false);
-        playTone('triangle', 920, 480, 0.05, 0.24, 0.13, false);
+        playNoise(0.06, 'bandpass', 2200, 1400, 2.2, 0.28, 0, false);
+        playTone('triangle', 680, 320, 0.05, 0.24, 0.01, false);
+        playNoise(0.065, 'bandpass', 2800, 1800, 2.4, 0.3, 0.12, false);
+        playTone('triangle', 920, 480, 0.05, 0.26, 0.13, false);
       }
       return;
     }
 
     if (id === 'magno8') {
       if (stg === 'start') {
-        playTone('triangle', 840, 460, 0.05, 0.22, 0, false);
-        playTone('sine', 2600, 2100, 0.045, 0.1, 0.07, false);
-        playTone('sine', 2850, 2300, 0.045, 0.1, 0.15, false);
+        playTone('triangle', 840, 460, 0.05, 0.24, 0, false);
+        playTone('sine', 2600, 2100, 0.045, 0.11, 0.07, false);
+        playTone('sine', 2850, 2300, 0.045, 0.11, 0.15, false);
       } else {
-        playTone('triangle', 520, 220, 0.06, 0.28, 0, false);
-        playNoise(0.05, 'bandpass', 2500, 1600, 2.0, 0.2, 0.02, false);
+        playTone('triangle', 520, 220, 0.06, 0.3, 0, false);
+        playNoise(0.05, 'bandpass', 2500, 1600, 2.0, 0.22, 0.02, false);
       }
       return;
     }
 
     if (id === 'spark9') {
       if (stg === 'start') {
-        playNoise(0.05, 'bandpass', 2400, 1400, 1.8, 0.2, 0, false);
-        playTone('triangle', 740, 380, 0.045, 0.2, 0.02, false);
+        playNoise(0.05, 'bandpass', 2400, 1400, 1.8, 0.22, 0, false);
+        playTone('triangle', 740, 380, 0.045, 0.22, 0.02, false);
       } else {
-        playTone('triangle', 560, 1180, 0.05, 0.24, 0, false);
-        playNoise(0.045, 'highpass', 2200, 1200, 1.5, 0.22, 0.05, false);
+        playTone('triangle', 560, 1180, 0.05, 0.26, 0, false);
+        playNoise(0.045, 'highpass', 2200, 1200, 1.5, 0.24, 0.05, false);
       }
       return;
     }
 
     if (id === 'blitz5' || id === 'voltex' || id === 'swarm40') {
       if (stg === 'start') {
-        playNoise(0.055, 'bandpass', 2000, 1000, 1.6, 0.22, 0, false);
-        playTone('triangle', 620, 340, 0.04, 0.2, 0, false);
+        playNoise(0.055, 'bandpass', 2000, 1000, 1.6, 0.24, 0, false);
+        playTone('triangle', 620, 340, 0.04, 0.22, 0, false);
       } else {
-        playTone('triangle', 540, 980, 0.05, 0.24, 0, false);
-        playNoise(0.05, 'bandpass', 2600, 1800, 2.0, 0.22, 0.05, false);
+        playTone('triangle', 540, 980, 0.05, 0.26, 0, false);
+        playNoise(0.05, 'bandpass', 2600, 1800, 2.0, 0.24, 0.05, false);
       }
       return;
     }
 
-    // kronos / solaris
     if (stg === 'start') {
-      playTone('sine', 210, 90, 0.06, 0.26, 0, false);
-      playNoise(0.07, 'bandpass', 1800, 900, 1.8, 0.22, 0.02, false);
+      playTone('sine', 210, 90, 0.06, 0.28, 0, false);
+      playNoise(0.07, 'bandpass', 1800, 900, 1.8, 0.24, 0.02, false);
     } else {
-      playTone('triangle', 480, 240, 0.055, 0.26, 0, false);
-      playNoise(0.06, 'bandpass', 2400, 1500, 2.2, 0.26, 0.06, false);
-      playTone('triangle', 920, 1320, 0.05, 0.22, 0.11, false);
+      playTone('triangle', 480, 240, 0.055, 0.28, 0, false);
+      playNoise(0.06, 'bandpass', 2400, 1500, 2.2, 0.28, 0.06, false);
+      playTone('triangle', 920, 1320, 0.05, 0.24, 0.11, false);
     }
   }
 
@@ -630,37 +627,37 @@
     ensureContext(false);
 
     if (isKill) {
-      playTone('triangle', 1100, 1650, 0.07, 0.28, 0, true);
-      playTone('sine', 1650, 2200, 0.11, 0.26, 0.05, true);
+      playTone('triangle', 1100, 1650, 0.07, 0.3, 0, true);
+      playTone('sine', 1650, 2200, 0.11, 0.28, 0.05, true);
     } else {
-      playTone('triangle', 1480, 920, 0.04, 0.22, 0, true);
+      playTone('triangle', 1480, 920, 0.04, 0.24, 0, true);
     }
   }
 
   function playDroneShot() {
     if (!getPrefs().sound) return;
     ensureContext(false);
-    playTone('sawtooth', 980, 240, 0.11, 0.18, 0, false);
-    playTone('sine', 620, 190, 0.1, 0.16, 0, false);
+    playTone('sawtooth', 980, 240, 0.11, 0.2, 0, false);
+    playTone('sine', 620, 190, 0.1, 0.18, 0, false);
   }
 
   function playDroneBlast() {
     vibrate([35, 25, 45]);
     if (!getPrefs().sound) return;
     ensureContext(false);
-    playTone('sine', 180, 32, 0.36, 0.45, 0, false);
-    playNoise(0.38, 'lowpass', 2400, 260, 0.8, 0.44, 0, false);
-    playTone('sawtooth', 540, 85, 0.24, 0.2, 0.03, false);
+    playTone('sine', 180, 32, 0.36, 0.46, 0, false);
+    playNoise(0.38, 'lowpass', 2400, 260, 0.8, 0.46, 0, false);
+    playTone('sawtooth', 540, 85, 0.24, 0.22, 0.03, false);
   }
 
   function playFlashbang(isBlackFlash) {
     vibrate([45, 30, 50]);
     if (!getPrefs().sound) return;
     ensureContext(true);
-    playTone('sine', 170, 42, 0.22, 0.4, 0, false);
-    playNoise(0.26, 'bandpass', 2800, 700, 1.0, 0.38, 0, false);
+    playTone('sine', 170, 42, 0.22, 0.42, 0, false);
+    playNoise(0.26, 'bandpass', 2800, 700, 1.0, 0.4, 0, false);
     if (!isBlackFlash) {
-      playTone('sine', 3100, 2900, 0.55, 0.08, 0.05, false);
+      playTone('sine', 3100, 2900, 0.55, 0.09, 0.05, false);
     }
   }
 
@@ -668,30 +665,30 @@
     vibrate([50, 30, 60]);
     if (!getPrefs().sound) return;
     ensureContext(true);
-    playTone('sine', 140, 28, 0.44, 0.48, 0, false);
-    playNoise(0.46, 'lowpass', 1800, 220, 0.7, 0.46, 0, false);
+    playTone('sine', 140, 28, 0.44, 0.5, 0, false);
+    playNoise(0.46, 'lowpass', 1800, 220, 0.7, 0.48, 0, false);
   }
 
   function playSmoke() {
     vibrate(25);
     if (!getPrefs().sound) return;
     ensureContext(true);
-    playTone('triangle', 600, 240, 0.07, 0.22, 0, false);
-    playNoise(0.65, 'bandpass', 3200, 1400, 1.4, 0.28, 0.04, false);
+    playTone('triangle', 600, 240, 0.07, 0.24, 0, false);
+    playNoise(0.65, 'bandpass', 3200, 1400, 1.4, 0.3, 0.04, false);
   }
 
   function playLowAmmo() {
     if (!getPrefs().sound) return;
     ensureContext(false);
-    playTone('sine', 1320, 1320, 0.055, 0.18, 0, true);
+    playTone('sine', 1320, 1320, 0.055, 0.2, 0, true);
   }
 
   function playSwitchGun() {
     vibrate(14);
     if (!getPrefs().sound) return;
     ensureContext(true);
-    playNoise(0.055, 'bandpass', 2100, 1300, 1.8, 0.2, 0, true);
-    playTone('triangle', 520, 860, 0.05, 0.18, 0.02, true);
+    playNoise(0.055, 'bandpass', 2100, 1300, 1.8, 0.22, 0, true);
+    playTone('triangle', 520, 860, 0.05, 0.2, 0.02, true);
   }
 
   function setVoiceSafe(enabled) {
@@ -706,6 +703,9 @@
     getMasterGain: function () { ensureContext(false); return masterGain; },
     resetAudio: function () { return rebuildContext(true); },
     setVoiceSafe: setVoiceSafe,
+    debugState: function () {
+      return { hasCtx: !!ctx, state: ctx ? ctx.state : 'none', sound: getPrefs().sound, voices: activeVoices };
+    },
     vibrate: vibrate,
     playUI: playUI,
     playShot: playShot,
