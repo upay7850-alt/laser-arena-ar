@@ -1,4 +1,4 @@
-/* settings.js - Laser Arena AR v3.9.0 (Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera) */
+/* settings.js - Laser Arena AR v3.9.3 (OpenStreetMap Line Removed, V3.9.3 Header, Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera) */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -505,8 +505,7 @@
         '<div class="lws-sec-lbl">3D MODEL ATTRIBUTIONS (SKETCHFAB CC-BY)</div>',
         '<div style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;padding-right:4px;">' + renderCreditsHTML() + '</div>',
         '<div class="lws-sec-lbl">ABOUT</div>',
-        '<div class="lws-btn-row"><button class="lws-btn-green" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Thanks for rating Laser Arena AR!\')">RATE LASER ARENA AR</button><button class="lws-btn-dark" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Terms of Service: Fair play & safety first.\')">TERMS OF SERVICE</button></div>',
-        '<div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; flex-shrink:0;"><div style="font-size:14px; font-weight:700; color:#e2e8f0;">Map data © OpenStreetMap contributors</div><button class="lws-btn-dark" onclick="window._lwsBtnTap();window.open(\'https://openstreetmap.org\',\'_blank\')">VIEW</button></div>'
+        '<div class="lws-btn-row"><button class="lws-btn-green" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Thanks for rating Laser Arena AR!\')">RATE LASER ARENA AR</button><button class="lws-btn-dark" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Terms of Service: Fair play & safety first.\')">TERMS OF SERVICE</button></div>'
       ].join('');
     }
   }
@@ -533,7 +532,7 @@
       return '<button class="lws-nav-btn ' + (activeSubTab === t ? 'active' : '') + '" onclick="window._lwsTab(\'' + t + '\')">' + ICONS[t] + '<span>' + t + '</span></button>';
     }).join('');
     root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.9.0 • LASER ARENA AR • SEASON 1</div></div>',
+      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.9.3 • LASER ARENA AR • SEASON 1</div></div>',
       '<div class="lws-main" id="lws-elastic-display"><div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div><div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div></div>'
     ].join('');
     bindSensitivitySliders();

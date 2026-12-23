@@ -1,10 +1,10 @@
-/* sw.js - Laser Arena AR v3.9.1 Service Worker (v3.9.1 Cache, lobby_friends.js Added, SOLARIS Removed, Exact Image Query Match & TWA Safe) */
-const CACHE_NAME = 'laser-arena-v3.9.1';
+/* sw.js - Laser Arena AR v3.9.3 Service Worker (v3.9.3 Cache Sync, Navigation no-cache, Exact ?v=3.9.0 Image Query Match, SOLARIS Removed & TWA Safe) */
+const CACHE_NAME = 'laser-arena-v3.9.3';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './manifest.json?v=3.9.1',
+  './manifest.json?v=3.9.3',
   './offline.html',
   './privacy.html',
   './images/icon.png',
@@ -20,29 +20,29 @@ const CORE_ASSETS = [
   './images/breaker_fps.png?v=3.9.0',
   './images/swarm40_fps.png?v=3.9.0',
   './images/spark9_side.jpg?v=3.9.0',
-  './style_v2.css?v=3.9.1',
-  './core_state.js?v=3.9.1',
-  './backend_bridge.js?v=3.9.1',
-  './vault_v2.js?v=3.9.1',
-  './gift_codes.js?v=3.9.1',
-  './sfx_pack.js?v=3.9.1',
-  './translations_v2.js?v=3.9.1',
-  './weapons_v2.js?v=3.9.1',
-  './weapon3d.js?v=3.9.1',
-  './lobby_char3d.js?v=3.9.1',
-  './onboarding_v2.js?v=3.9.1',
-  './ranks_v2.js?v=3.9.1',
-  './light_pass.js?v=3.9.1',
-  './coins_wheel.js?v=3.9.1',
-  './store_v2.js?v=3.9.1',
-  './armory_looks.js?v=3.9.1',
-  './standings_v2.js?v=3.9.1',
-  './lobby_friends.js?v=3.9.1',
-  './lobby_v2.js?v=3.9.1',
-  './combat_v2.js?v=3.9.1',
-  './arena3d_core.js?v=3.9.1',
-  './arena3d.js?v=3.9.1',
-  './settings.js?v=3.9.1'
+  './style_v2.css?v=3.9.3',
+  './core_state.js?v=3.9.3',
+  './backend_bridge.js?v=3.9.3',
+  './vault_v2.js?v=3.9.3',
+  './gift_codes.js?v=3.9.3',
+  './sfx_pack.js?v=3.9.3',
+  './translations_v2.js?v=3.9.3',
+  './weapons_v2.js?v=3.9.3',
+  './weapon3d.js?v=3.9.3',
+  './lobby_char3d.js?v=3.9.3',
+  './onboarding_v2.js?v=3.9.3',
+  './ranks_v2.js?v=3.9.3',
+  './light_pass.js?v=3.9.3',
+  './coins_wheel.js?v=3.9.3',
+  './store_v2.js?v=3.9.3',
+  './armory_looks.js?v=3.9.3',
+  './standings_v2.js?v=3.9.3',
+  './lobby_friends.js?v=3.9.3',
+  './lobby_v2.js?v=3.9.3',
+  './combat_v2.js?v=3.9.3',
+  './arena3d_core.js?v=3.9.3',
+  './arena3d.js?v=3.9.3',
+  './settings.js?v=3.9.3'
 ];
 
 self.addEventListener('install', function (e) {
@@ -127,8 +127,12 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
+  var fetchPromise = (e.request.mode === 'navigate')
+    ? fetch(e.request, { cache: 'no-cache' })
+    : fetch(e.request);
+
   e.respondWith(
-    fetch(e.request).then(function (res) {
+    fetchPromise.then(function (res) {
       if (res && res.status === 200 && res.type === 'basic') {
         var clone = res.clone();
         caches.open(CACHE_NAME).then(function (cache) {

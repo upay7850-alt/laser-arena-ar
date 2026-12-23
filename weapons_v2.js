@@ -1,4 +1,4 @@
-/* weapons_v2.js - Laser Arena AR v3.9.2 (Fixed TDZ ReferenceError on Startup, 7 Active Guns, Exact getFPSMuzzleScreenPct, Per-Gun Charm Anchors, 5 PBR Finishes, 8 Stylish Charms, Realistic Grenades & Animated Tracer Bolts) */
+/* weapons_v2.js - Laser Arena AR v3.9.3 (Screenshot-Tuned AR Try Muzzle Coords for BREAKER/BLITZ-5/SPARK-9 Only, Untouched Other 4 Guns, TDZ-Safe Preloads, 5 PBR Finishes, 8 Charms & Animated Tracer Bolts) */
 (function () {
   let svgSeq = 0;
 
@@ -267,8 +267,7 @@
 
   /*
    * 7 ACTIVE WEAPONS (SOLARIS sidelined from Light Pass T25 & active loadout)
-   * - fpsMuzzleScreenPct: Exact screenshot-measured barrel bore coordinates for combat_v2.js!
-   * - charmAnchor: normalized gun-body local coords [x: rear->front, y: bottom->top, z: side]
+   * - v3.9.3: Updated fpsMuzzleScreenPct ONLY for spark9, blitz5, and breaker from screenshots!
    */
   const WEAPONS_DATA = [
     {
@@ -279,7 +278,7 @@
       handling: 100, climb: 0.55, stability: 0.06, autoFire: false,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Tactical Hi-Capa pistol with crisp steel slide.',
       fpsMuzzle: { x: 0.36, y: 0.11, supShiftX: -0.02, supShiftY: -0.05 },
-      fpsMuzzleScreenPct: { xPct: 56.7, yPct: 51.5, supShiftX: -1.1, supShiftY: -1.4 },
+      fpsMuzzleScreenPct: { xPct: 56.8, yPct: 50.3, supShiftX: -1.1, supShiftY: -1.4 },
       fpsAlign: { mode: 'pistol', shiftX: 11, scale: 1.0 },
       charmAnchor: { x: -0.18, y: 0.14, z: 0.13 },
       clashRig: {
@@ -325,7 +324,7 @@
       handling: 94, climb: 0.48, stability: 0.07, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Compact rapid-fire SMG built for agile pushes.',
       fpsMuzzle: { x: 0.11, y: 0.12, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsMuzzleScreenPct: { xPct: 64.0, yPct: 49.5, supShiftX: -1.6, supShiftY: -1.2 },
+      fpsMuzzleScreenPct: { xPct: 65.2, yPct: 51.2, supShiftX: -1.6, supShiftY: -1.2 },
       fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
       charmAnchor: { x: -0.02, y: 0.12, z: 0.11 },
       clashRig: {
@@ -394,7 +393,7 @@
       handling: 82, climb: 1.25, stability: 0.12, autoFire: false,
       rangeLabel: 'CLOSE', storeDesc: 'Pump-action tactical shotgun with devastating burst.',
       fpsMuzzle: { x: 0.10, y: 0.11, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsMuzzleScreenPct: { xPct: 56.5, yPct: 66.5, supShiftX: -1.5, supShiftY: -1.5 },
+      fpsMuzzleScreenPct: { xPct: 56.2, yPct: 57.2, supShiftX: -1.4, supShiftY: -1.5 },
       fpsAlign: { mode: 'shotgun', shiftX: 0, scale: 1.03 },
       charmAnchor: { x: -0.06, y: 0.06, z: 0.09 },
       clashRig: {

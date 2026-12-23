@@ -1,10 +1,11 @@
-/* sfx_pack.js - Laser Arena AR v3.8 (Non-Blocking v3.7.1 Chrome/Android Unlock, 650ms Queue, 12s Cooldown, 5-Click Crate Rising Pitch & 8-Gun Audio) */
+/* sfx_pack.js - Laser Arena AR v3.9.3 (Fast Wake Clock Probe, Instant Gesture Self-Heal on Frozen Context, 3s Rebuild Cooldown, Non-Blocking Chrome/Android Unlock, 5-Click Crate Rising Pitch & 8-Gun Audio) */
 (function () {
   let ctx = null;
   let masterGain = null;
   let noiseBuffer = null;
   let bgResumeInFlight = false;
   let resumeTimer = null;
+  let wakeProbeTimer = null;
   let unlockedOnce = false;
   let voiceSafeMode = false;
   let activeVoices = 0;
@@ -21,7 +22,7 @@
   const MAX_VOICES = 18;
   const MAX_PENDING = 6;
   const PENDING_TTL_MS = 650;
-  const REBUILD_COOLDOWN_MS = 12000;
+  const REBUILD_COOLDOWN_MS = 3000;
   const BASE_GAIN = 0.76;
   const VOICE_SAFE_GAIN = 0.62;
 
@@ -104,9 +105,10 @@
     pendingQueue.push({ fn: fn, ts: now, priority: !!priority });
   }
 
-  function shouldHardRebuild() {
+  function shouldHardRebuild(fromGesture) {
     if (!ctx || ctx.state === 'closed') return true;
-    if (document.hidden || bgResumeInFlight) return false;
+    if (document.hidden) return false;
+    if (!fromGesture && bgResumeInFlight) return false;
     if (ctx.state !== 'running') return false;
 
     const now = Date.now();
@@ -124,12 +126,18 @@
       softResumeTried = false;
       return false;
     }
-    if (now - lastClockWall < 2200) return false;
+
+    // Fast gesture self-heal if Chrome left context in zombie 'running' state after app-switch
+    if (fromGesture && (now - lastClockWall >= 550) && (now - lastRebuildAt >= REBUILD_COOLDOWN_MS)) {
+      return true;
+    }
+
+    if (now - lastClockWall < 850) return false;
 
     lastClockWall = now;
     stuckStrikes++;
 
-    if (!softResumeTried && stuckStrikes >= 2 && typeof ctx.resume === 'function') {
+    if (!softResumeTried && stuckStrikes >= 1 && typeof ctx.resume === 'function') {
       softResumeTried = true;
       try {
         ctx.resume().then(function () {
@@ -143,13 +151,13 @@
       return false;
     }
 
-    if (stuckStrikes >= 3 && now - lastRebuildAt >= REBUILD_COOLDOWN_MS) {
+    if (stuckStrikes >= 2 && now - lastRebuildAt >= REBUILD_COOLDOWN_MS) {
       return true;
     }
     return false;
   }
 
-  function rebuildContext(force) {
+  function rebuildContext(force, preservePending) {
     if (!force && ctx && ctx.state !== 'closed' && Date.now() - lastRebuildAt < REBUILD_COOLDOWN_MS) {
       return ctx;
     }
@@ -159,7 +167,7 @@
     bgResumeInFlight = false;
     unlockedOnce = false;
     activeVoices = 0;
-    pendingQueue = [];
+    if (!preservePending) pendingQueue = [];
     resetClockWatch();
     lastRebuildAt = Date.now();
 
@@ -220,7 +228,6 @@
     }
   }
 
-  // गैर-ब्लॉकिंग resume: असली click/touchend/pointerup को bgResumeInFlight कभी नहीं रोकेगा
   function safeResume(targetCtx, fromGesture) {
     if (!targetCtx || targetCtx.state === 'closed' || targetCtx.state === 'running') return;
     if (typeof targetCtx.resume !== 'function') return;
@@ -231,7 +238,7 @@
       clearTimeout(resumeTimer);
       resumeTimer = setTimeout(function () {
         bgResumeInFlight = false;
-      }, 1500);
+      }, 900);
     }
 
     try {
@@ -262,9 +269,9 @@
   function ensureContext(fromGesture) {
     try {
       if (!ctx || ctx.state === 'closed') {
-        rebuildContext(true);
-      } else if (shouldHardRebuild()) {
-        rebuildContext(false);
+        rebuildContext(true, !!fromGesture);
+      } else if (shouldHardRebuild(!!fromGesture)) {
+        rebuildContext(false, !!fromGesture);
       }
       if (!ctx) return null;
 
@@ -298,12 +305,13 @@
 
   function onGestureUnlock() {
     const now = Date.now();
-    if (now - lastGestureAt < 50) return;
+    // Never throttle valid gestures while AudioContext is still suspended/not running!
+    if (ctx && ctx.state === 'running' && unlockedOnce && (now - lastGestureAt < 50)) return;
     lastGestureAt = now;
-    ensureContext(true);
+    const c = ensureContext(true);
+    if (c && c.state === 'running') flushPending();
   }
 
-  // Chrome/Android v3.7.1 फिक्स: केवल वैध यूज़र-एक्टिवेशन इवेंट ही सुनें
   ['click', 'touchend', 'pointerup', 'keydown'].forEach(function (evt) {
     document.addEventListener(evt, onGestureUnlock, { capture: true, passive: true });
   });
@@ -311,11 +319,31 @@
   function onWake() {
     if (document.hidden) return;
     resetClockWatch();
+    clearTimeout(wakeProbeTimer);
+
     if (!ctx || ctx.state === 'closed') {
       ensureContext(false);
-    } else if (ctx.state !== 'running') {
+      return;
+    }
+
+    const tBefore = ctx.currentTime;
+    if (ctx.state !== 'running') {
       safeResume(ctx, false);
     }
+
+    // Fast 280ms probe after returning from another app/tab to detect frozen audio clock early
+    wakeProbeTimer = setTimeout(function () {
+      if (document.hidden || !ctx) return;
+      if (ctx.state !== 'running') {
+        safeResume(ctx, false);
+      } else if (ctx.currentTime <= tBefore) {
+        if (typeof ctx.resume === 'function') {
+          try { ctx.resume().catch(function () {}); } catch (e) {}
+        }
+        lastClockVal = ctx.currentTime;
+        lastClockWall = Date.now() - 600;
+      }
+    }, 280);
   }
 
   document.addEventListener('visibilitychange', onWake);
@@ -482,7 +510,6 @@
       playTone('triangle', 1100, 1100, 0.1, 0.28, 0.16, true);
       playTone('sine', 1320, 1760, 0.24, 0.32, 0.24, true);
     } else if (k === 'crate_charge') {
-      // v3.8: 5-Click क्रेट — क्लिक 1..4 पर लगातार बढ़ती पिच व ऊर्जा
       const baseF = 200 + (step - 1) * 95;
       const peakF = 480 + (step - 1) * 235;
       const dur = 0.22 + step * 0.045;

@@ -1,4 +1,4 @@
-/* arena3d.js - Laser Arena AR Clash 3D v3.9.0 (4-State Sync w/ IK Core, Gyroscope Aim, Touch Sensitivity, Emote Empty-State, Animated Bolts) */
+/* arena3d.js - Laser Arena AR Clash 3D v3.9.3 (360° + Vertical Free-Look Eye Camera Beside Emoji, Emote-Safe Inspection, Auto-Return on Joystick/Sprint/Fire/Aim/Crouch, Pure Procedural Sync w/ arena3d_core v3.9.3 & Gyro/Touch Controls) */
 (function () {
   const WIN_ROUNDS = 3, ROUND_SECONDS = 90;
   const PLAYER_SPEED = 3.9, SPRINT_SPEED = 5.4, CROUCH_SPEED = 2.4, BOT_SPEED = 2.25;
@@ -20,6 +20,10 @@
   let lookPointerId = null, lookSX = 0, lookSY = 0, lookStartX = 0, lookStartY = 0;
   let firePtrId = null, fireSX = 0, fireSY = 0, fireStartX = 0, fireStartY = 0;
   let aimRaycaster = null, _v1 = null, _v2 = null;
+
+  // 360° + Vertical Free-Look Camera State (stays put on finger lift & during emotes!)
+  let freeLookActive = false, freeLookYaw = 0, freeLookPitch = 0.14;
+  let eyePtrId = null, eyeSX = 0, eyeSY = 0, eyeStartX = 0, eyeStartY = 0, eyeMoved = false;
 
   // Gyroscope state
   let gyroBound = false, gyroPrevA = null, gyroPrevB = null, gyroPrevG = null;
@@ -45,6 +49,39 @@
   function isCssRotated() { return window.innerHeight > window.innerWidth; }
   function toAppDelta(dx, dy) { return isCssRotated() ? { dx: dy, dy: -dx } : { dx: dx, dy: dy }; }
 
+  // ===== 360° + VERTICAL FREE-LOOK HELPERS =====
+  function syncFreeLookUI() {
+    const btn = document.getElementById('lwa3-eye');
+    if (btn) btn.classList.toggle('active', freeLookActive);
+    const ch = document.getElementById('lwa3-ch');
+    if (ch) ch.style.opacity = freeLookActive ? '0' : '1';
+  }
+  function enterFreeLook(silent) {
+    if (freeLookActive) return;
+    freeLookActive = true;
+    freeLookYaw = 0;
+    freeLookPitch = 0.14;
+    stopHoldingFire();
+    clearTimeout(longPressTimer); longPressTimer = null;
+    recalibrateGyro();
+    syncFreeLookUI();
+    if (!silent) showBanner('360° FREE-LOOK ON • SWIPE OR DRAG 👁️', '#38bdf8', 1200);
+  }
+  function exitFreeLook(silent) {
+    if (!freeLookActive) return;
+    freeLookActive = false;
+    freeLookYaw = 0;
+    freeLookPitch = 0.14;
+    recalibrateGyro();
+    syncFreeLookUI();
+    if (!silent) showBanner('CAMERA RESET', '#00e676', 700);
+  }
+  function applyFreeLookDelta(dx, dy) {
+    const sens = getTouchSens();
+    freeLookYaw -= dx * 0.0085 * sens;
+    freeLookPitch = Math.max(-0.55, Math.min(1.15, freeLookPitch + dy * 0.0068 * sens));
+  }
+
   // ===== GYROSCOPE ENGINE =====
   function recalibrateGyro() { gyroPrevA = null; gyroPrevB = null; gyroPrevG = null; gyroSmoothYaw = 0; gyroSmoothPitch = 0; }
   async function requestGyroPermission() {
@@ -57,7 +94,7 @@
     } catch (e) { return false; }
   }
   function onDeviceOrientation(e) {
-    if (!active || paused || !e) return;
+    if (!active || paused || freeLookActive || !e) return;
     const g = getGyroCfg(); if (!g.on) { recalibrateGyro(); return; }
     const a = (typeof e.alpha === 'number') ? e.alpha : null;
     const b = (typeof e.beta === 'number') ? e.beta : null;
@@ -67,7 +104,6 @@
     let dA = ((a - gyroPrevA + 540) % 360) - 180;
     let dB = b - gyroPrevB, dG = gm - gyroPrevG;
     gyroPrevA = a; gyroPrevB = b; gyroPrevG = gm;
-    // गिम्बल फ्लिप / तेज़ स्पाइक सुरक्षा
     if (Math.abs(dA) > 16 || Math.abs(dB) > 16 || Math.abs(dG) > 16) return;
     const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 90);
     let rawPitch = 0;
@@ -184,7 +220,7 @@
   function resetRound() {
     const C = core(); clearTimeout(roundResetTimer); roundResetTimer = null; clearTimeout(reloadTimer); reloadTimer = null;
     roundEnding = false; roundTime = ROUND_SECONDS; isReloading = false; curAmmo = maxAmmo;
-    isCrouching = false; isSprinting = false; isHoldingFire = false; syncSprintBtnUI(); recalibrateGyro();
+    isCrouching = false; isSprinting = false; isHoldingFire = false; exitFreeLook(true); syncSprintBtnUI(); recalibrateGyro();
     if (window.LW.net && window.LW.net.keepVoiceAlive) window.LW.net.keepVoiceAlive();
     const aL = Object.values(units).filter(function (u) { return u.team === 'ALPHA'; });
     const bL = Object.values(units).filter(function (u) { return u.team === 'BRAVO'; });
@@ -279,6 +315,7 @@
     const me = units[myId];
     if (!active || paused || roundEnding || !me || !me.alive || isReloading) return;
     if (me.model && me.model.emoteUntil && performance.now() < me.model.emoteUntil) return;
+    if (freeLookActive) exitFreeLook(true);
     if (isSprinting) { isSprinting = false; me.sprinting = false; syncSprintBtnUI(); return; }
     if (curAmmo <= 0) { startReload(); return; }
     curAmmo--; reticleSpread = Math.min(10, reticleSpread + 4.5); updateHUD();
@@ -310,6 +347,7 @@
 
   function startHoldingFire() {
     if (isHoldingFire) return;
+    if (freeLookActive) exitFreeLook(true);
     if (isSprinting) { isSprinting = false; syncSprintBtnUI(); if (units[myId]) units[myId].sprinting = false; }
     if (units[myId] && units[myId].model && units[myId].model.emoteUntil && performance.now() < units[myId].model.emoteUntil) return;
     isHoldingFire = true; const b = document.getElementById('lwa3-fire'); if (b) b.classList.add('holding');
@@ -343,7 +381,7 @@
   function syncSprintBtnUI() { const btn = document.getElementById('lwa3-sprint'); if (btn) btn.classList.toggle('active', isSprinting); }
 
   function applySoftAimAssist(dt) {
-    const me = units[myId]; if (!isHoldingFire || paused || roundEnding || !me || !me.alive || !window.THREE) return;
+    const me = units[myId]; if (!isHoldingFire || paused || roundEnding || freeLookActive || !me || !me.alive || !window.THREE) return;
     const T = window.THREE, eyeMe = new T.Vector3(me.x, me.crouch ? 1.25 : 1.6, me.z); let best = 0.22, pick = 0;
     Object.values(units).forEach(function (u) {
       if (!u.alive || u.team === myTeam) return; const d = Math.hypot(u.x - me.x, u.z - me.z); if (d > 30 || d < 1.2) return;
@@ -380,7 +418,7 @@
     });
   }
 
-  // ===== UNIFIED VISUAL & 4-POSE IK LOOP (NO OLD LERP/LOOKAT OVERRIDE!) =====
+  // ===== PURE PROCEDURAL 4-POSE VISUAL LOOP (Synced w/ arena3d_core v3.9.3; mixer runs ONLY for real Mixamo Emotes!) =====
   function updateUnitVisuals(dt, ts) {
     ensureScratch(); const C = core();
     Object.values(units).forEach(function (u) {
@@ -400,7 +438,7 @@
       if (u.moving) u.walkPhase += dt * (unitSprint ? 12.0 : 9.2);
       const playingEmote = !!(u.model.emoteUntil && performance.now() < u.model.emoteUntil);
 
-      // 1) EMOTE: गन पूरी तरह गायब!
+      // 1) EMOTE: hide gun; Free-Look stays untouched so you can watch from the front!
       if (playingEmote) {
         if (u.model.gunMount) u.model.gunMount.visible = false;
         if (u.model.procEmote && u.model.rig && C.applyProceduralUnitEmote) C.applyProceduralUnitEmote(u.model.procEmote.kind, (performance.now() - u.model.procEmote.startMs) * 0.001, u.model.rig, u.model.root, u.model.bodyGrp);
@@ -422,24 +460,17 @@
         return;
       }
 
-      // 2) STANDING CALM (Room start / joystick released / after emote) -> Image 2 / Image 4 (ZERO T-Pose!)
+      // 2) STANDING CALM -> Clean Low-Ready (zero T-Pose!)
       if (!u.moving && !unitCombat) {
         if (u.model.rig && C.applyLowReadyPose) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, u.crouch, ts || 0, u.isPistol, u.model);
       }
-      // 3) SPRINTING -> Image 1 (Pistol raised) / Image 3 (Rifle tight across chest w/ 2-Bone IK!)
+      // 3) SPRINTING -> Smooth Shoulder+Elbow Pistol Sprint (calm left arm) / Tight Rifle Sprint
       else if (unitSprint && !unitCombat) {
-        if (u.model.mixer && (u.model.sprintAction || u.model.walkAction)) {
-          const mv = u.model.sprintAction || u.model.walkAction; mv.setEffectiveWeight(1); mv.setEffectiveTimeScale(1.18); u.model.mixer.update(dt);
-        }
         if (u.model.rig && C.applySprintPose) C.applySprintPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, true, u.crouch, u.isPistol, u.model);
       }
-      // 4) WALKING / FIRING / ADS -> Aim Pose + 2-Bone Left-Hand IK & Gun Snapped to Right Palm!
+      // 4) JOYSTICK DRAG / WALK / FIRE / ADS -> Clean Two-Handed Firing Stance for ALL 7 Guns!
       else {
-        if (u.model.moving !== false && u.moving && u.model.mixer && u.model.walkAction) {
-          u.model.walkAction.setEffectiveWeight(1); u.model.walkAction.setEffectiveTimeScale(0.95); u.model.mixer.update(dt);
-        }
         if (u.model.rig && C.applyWorldSpaceCombatPose) {
-          // अगर mixer ने पैर चलाए हों तब भी ऊपर के हाथ/गन/IK सटीक ओवरराइड होते हैं
           C.applyWorldSpaceCombatPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, u.moving, u.crouch, u.recoilKick, ts || 0, u.isPistol, uPitch, u.model);
         }
       }
@@ -448,6 +479,25 @@
 
   function updateTPPCamera(dt) {
     const me = units[myId]; if (!me || !camera) return; const T = window.THREE;
+
+    // 360° + Vertical Free-Look Orbit around stationary soldier
+    if (freeLookActive) {
+      const orbitYaw = yaw + freeLookYaw;
+      const orbitPitch = Math.max(-0.55, Math.min(1.15, freeLookPitch));
+      const orbitDist = Math.max(2.35, camCfg.dist * 1.05);
+      const targetY = me.crouch ? 0.92 : 1.18;
+      const piv = new T.Vector3(me.x, targetY, me.z);
+      const cp = Math.cos(orbitPitch);
+      const offDir = new T.Vector3(Math.sin(orbitYaw) * cp, Math.sin(orbitPitch), Math.cos(orbitYaw) * cp).normalize();
+      const hits = new T.Raycaster(piv, offDir, 0.2, orbitDist).intersectObjects(coverMeshes, false);
+      const finalDist = hits.length > 0 ? Math.max(0.85, hits[0].distance - 0.24) : orbitDist;
+      camera.fov += (56 - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix();
+      camera.position.copy(piv).addScaledVector(offDir, finalDist);
+      if (camera.position.y < 0.34) camera.position.y = 0.34;
+      camera.lookAt(piv.x, targetY + 0.08, piv.z);
+      return;
+    }
+
     recoilPitch += (0 - recoilPitch) * Math.min(1, dt * 12);
     const effP = Math.max(-0.82, Math.min(0.86, pitch + recoilPitch));
     camera.fov += ((isADS ? 40 : 60) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
@@ -460,6 +510,7 @@
     if (camera.position.y < 0.36) camera.position.y = 0.36;
     camera.lookAt(piv.clone().addScaledVector(aimD, 40));
   }
+
   function updateFX(dt) {
     for (let i = tracerBolts.length - 1; i >= 0; i--) {
       const b = tracerBolts[i]; b.life -= dt;
@@ -471,6 +522,8 @@
   }
   function updateCrosshairOnly(dt) {
     ensureScratch(); const ch = document.getElementById('lwa3-ch'); if (!ch) return;
+    if (freeLookActive) { ch.style.opacity = '0'; return; }
+    ch.style.opacity = '1';
     reticleSpread = Math.max(0, reticleSpread - dt * 28); const me = units[myId];
     ch.style.setProperty('--ch-gap', Math.max(3, Math.round(6 + reticleSpread + ((me && me.moving) ? (isSprinting ? 5 : 2.5) : 0) + (isADS ? -4 : 0))) + 'px');
     ch.style.left = RETICLE_LEFT_PCT + '%'; ch.style.top = RETICLE_TOP_PCT + '%';
@@ -513,6 +566,7 @@
   }
 
   const SVG_ICONS = {
+    eye: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12s3.8-6.5 10.5-6.5S22.5 12 22.5 12s-3.8 6.5-10.5 6.5S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>',
     aim: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
     reload: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
     fire: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M12 2L14.5 9.5H20L15.5 13.5L17.5 21L12 16.5L6.5 21L8.5 13.5L4 9.5H9.5L12 2Z" opacity="0.25"/><path d="M8 20v-7l2-5V3h4v5l2 5v7H8zm2-9h4v7h-4v-7z"/></svg>',
@@ -524,7 +578,7 @@
   function injectCSS() {
     if (document.getElementById('lw-arena3d-css')) return;
     const s = document.createElement('style'); s.id = 'lw-arena3d-css';
-    s.textContent = '#lw-arena3d-root{position:absolute;inset:0;z-index:28;overflow:hidden;background:#9bc4ec;touch-action:none;}#lwa3-hud,#lwa3-hud button{touch-action:none;}.lwa3-ch{--ch-gap:6px;position:absolute;top:' + RETICLE_TOP_PCT + '%;left:' + RETICLE_LEFT_PCT + '%;transform:translate(-50%,-50%);width:0;height:0;z-index:15;pointer-events:none;}.lwa3-ch-dot{position:absolute;left:-1.5px;top:-1.5px;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 4px #000;}.lwa3-ch-t{position:absolute;left:-1px;bottom:var(--ch-gap);width:2px;height:6px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch-b{position:absolute;left:-1px;top:var(--ch-gap);width:2px;height:6px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch-l{position:absolute;top:-1px;right:var(--ch-gap);width:6px;height:2px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch-r{position:absolute;top:-1px;left:var(--ch-gap);width:6px;height:2px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch.locked .lwa3-ch-dot,.lwa3-ch.locked span{background:#ef4444;}.lwa3-ch.hit span{background:#facc15;}.lwa3-hitmark{position:absolute;top:' + RETICLE_TOP_PCT + '%;left:' + RETICLE_LEFT_PCT + '%;transform:translate(-50%,-50%) scale(0.7);width:22px;height:22px;opacity:0;pointer-events:none;z-index:16;transition:opacity 0.07s,transform 0.07s;}.lwa3-hitmark.show{opacity:1;transform:translate(-50%,-50%) scale(1.1);}.lwa3-hitmark::before,.lwa3-hitmark::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:2.2px;background:#fff;box-shadow:0 0 5px #000;}.lwa3-hitmark.head::before,.lwa3-hitmark.head::after{background:#ef4444;height:2.8px;}.lwa3-hitmark::before{transform:translate(-50%,-50%) rotate(45deg);}.lwa3-hitmark::after{transform:translate(-50%,-50%) rotate(-45deg);}.lwa3-icon-btn{pointer-events:auto;width:48px;height:48px;border-radius:50%;background:rgba(12,20,36,0.58);backdrop-filter:blur(4px);border:2px solid rgba(255,255,255,0.72);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;}.lwa3-icon-btn.active{border-color:#00e676;background:rgba(0,168,79,0.42);color:#00e676;}.lwa3-icon-btn.spinning svg{animation:lwSpin 0.65s linear infinite;}#lwa3-joy-zone{pointer-events:auto;width:118px;height:118px;border-radius:50%;background:rgba(10,18,32,0.44);border:2px solid rgba(255,255,255,0.42);touch-action:none;position:relative;}#lwa3-joy-knob{position:absolute;top:50%;left:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,0.48);border:2px solid #fff;pointer-events:none;}.lwa3-dmg-num{position:absolute;z-index:22;pointer-events:none;font-family:Orbitron,sans-serif;font-weight:900;text-shadow:0 2px 6px rgba(0,0,0,0.9);transform:translate(-50%,-50%);white-space:nowrap;}.lwa3-dmg-num.body{font-size:15px;color:#f8fafc;}.lwa3-dmg-num.head{font-size:19px;color:#facc15;text-shadow:0 0 8px rgba(239,68,68,0.95),0 2px 6px #000;}.lwa3-emote-ring{pointer-events:auto;position:absolute;right:74px;top:54px;min-width:124px;min-height:124px;border-radius:50%;background:radial-gradient(circle,rgba(12,24,48,0.94),rgba(20,34,62,0.88));border:2px solid rgba(250,204,21,0.68);box-shadow:0 10px 26px rgba(0,0,0,0.68);display:none;align-items:center;justify-content:center;z-index:34;}.lwa3-emote-ring.open{display:flex;}.lwa3-em-slot{position:absolute;width:40px;height:40px;border-radius:50%;border:1.5px solid #38bdf8;background:rgba(8,20,42,0.95);font-size:18px;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;}.lwa3-em-slot.s0{top:5px;left:50%;transform:translateX(-50%);}.lwa3-em-slot.s1{right:5px;top:50%;transform:translateY(-50%);}.lwa3-em-slot.s2{bottom:5px;left:50%;transform:translateX(-50%);}.lwa3-em-slot.s3{left:5px;top:50%;transform:translateY(-50%);}';
+    s.textContent = '#lw-arena3d-root{position:absolute;inset:0;z-index:28;overflow:hidden;background:#9bc4ec;touch-action:none;}#lwa3-hud,#lwa3-hud button{touch-action:none;}.lwa3-ch{--ch-gap:6px;position:absolute;top:' + RETICLE_TOP_PCT + '%;left:' + RETICLE_LEFT_PCT + '%;transform:translate(-50%,-50%);width:0;height:0;z-index:15;pointer-events:none;transition:opacity 0.12s;}.lwa3-ch-dot{position:absolute;left:-1.5px;top:-1.5px;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 4px #000;}.lwa3-ch-t{position:absolute;left:-1px;bottom:var(--ch-gap);width:2px;height:6px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch-b{position:absolute;left:-1px;top:var(--ch-gap);width:2px;height:6px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch-l{position:absolute;top:-1px;right:var(--ch-gap);width:6px;height:2px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch-r{position:absolute;top:-1px;left:var(--ch-gap);width:6px;height:2px;background:#fff;box-shadow:0 0 3px #000;}.lwa3-ch.locked .lwa3-ch-dot,.lwa3-ch.locked span{background:#ef4444;}.lwa3-ch.hit span{background:#facc15;}.lwa3-hitmark{position:absolute;top:' + RETICLE_TOP_PCT + '%;left:' + RETICLE_LEFT_PCT + '%;transform:translate(-50%,-50%) scale(0.7);width:22px;height:22px;opacity:0;pointer-events:none;z-index:16;transition:opacity 0.07s,transform 0.07s;}.lwa3-hitmark.show{opacity:1;transform:translate(-50%,-50%) scale(1.1);}.lwa3-hitmark::before,.lwa3-hitmark::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:2.2px;background:#fff;box-shadow:0 0 5px #000;}.lwa3-hitmark.head::before,.lwa3-hitmark.head::after{background:#ef4444;height:2.8px;}.lwa3-hitmark::before{transform:translate(-50%,-50%) rotate(45deg);}.lwa3-hitmark::after{transform:translate(-50%,-50%) rotate(-45deg);}.lwa3-icon-btn{pointer-events:auto;width:48px;height:48px;border-radius:50%;background:rgba(12,20,36,0.58);backdrop-filter:blur(4px);border:2px solid rgba(255,255,255,0.72);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;}.lwa3-icon-btn.active{border-color:#00e676;background:rgba(0,168,79,0.42);color:#00e676;}.lwa3-icon-btn.spinning svg{animation:lwSpin 0.65s linear infinite;}#lwa3-eye.active{border-color:#38bdf8;background:rgba(14,165,233,0.46);color:#e0f2fe;box-shadow:0 0 12px rgba(56,189,248,0.65);}#lwa3-joy-zone{pointer-events:auto;width:118px;height:118px;border-radius:50%;background:rgba(10,18,32,0.44);border:2px solid rgba(255,255,255,0.42);touch-action:none;position:relative;}#lwa3-joy-knob{position:absolute;top:50%;left:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,0.48);border:2px solid #fff;pointer-events:none;}.lwa3-dmg-num{position:absolute;z-index:22;pointer-events:none;font-family:Orbitron,sans-serif;font-weight:900;text-shadow:0 2px 6px rgba(0,0,0,0.9);transform:translate(-50%,-50%);white-space:nowrap;}.lwa3-dmg-num.body{font-size:15px;color:#f8fafc;}.lwa3-dmg-num.head{font-size:19px;color:#facc15;text-shadow:0 0 8px rgba(239,68,68,0.95),0 2px 6px #000;}.lwa3-emote-ring{pointer-events:auto;position:absolute;right:74px;top:54px;min-width:124px;min-height:124px;border-radius:50%;background:radial-gradient(circle,rgba(12,24,48,0.94),rgba(20,34,62,0.88));border:2px solid rgba(250,204,21,0.68);box-shadow:0 10px 26px rgba(0,0,0,0.68);display:none;align-items:center;justify-content:center;z-index:34;}.lwa3-emote-ring.open{display:flex;}.lwa3-em-slot{position:absolute;width:40px;height:40px;border-radius:50%;border:1.5px solid #38bdf8;background:rgba(8,20,42,0.95);font-size:18px;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;}.lwa3-em-slot.s0{top:5px;left:50%;transform:translateX(-50%);}.lwa3-em-slot.s1{right:5px;top:50%;transform:translateY(-50%);}.lwa3-em-slot.s2{bottom:5px;left:50%;transform:translateX(-50%);}.lwa3-em-slot.s3{left:5px;top:50%;transform:translateY(-50%);}';
     document.head.appendChild(s);
   }
   function buildEmoteRingHTML() {
@@ -549,7 +603,10 @@
       '<div style="position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:rgba(10,16,28,0.86);border:1px solid rgba(148,163,184,0.35);padding:4px 12px;z-index:20;">' +
       '<button type="button" id="lwa3-score-tap" style="pointer-events:auto;display:flex;align-items:center;gap:6px;background:none;border:none;color:#fff;cursor:pointer;padding:0 4px;"><span class="font-hud" id="lwa3-score-a" style="color:#38bdf8;font-size:15px;">0</span><span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span><span class="font-hud" id="lwa3-round" style="font-size:11px;color:#facc15;">R1</span><span id="lwa3-timer" class="font-hud" style="font-size:11px;margin:0 4px;">01:30</span><span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span><span class="font-hud" id="lwa3-score-b" style="color:#f43f5e;font-size:15px;">0</span></button>' +
       '<button id="lwa3-mic" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;border-color:' + (micOn ? '#00e676' : 'rgba(148,163,184,0.34)') + ';">' + (micOn ? '🎙️' : '🔇') + '</button><button id="lwa3-players" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;">👥</button><button id="lwa3-cam-preset" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;">📷</button></div>' +
-      '<div style="position:absolute;top:12px;right:16px;display:flex;align-items:center;gap:8px;z-index:20;"><button type="button" id="lwa3-emote-btn" class="lwa3-icon-btn" style="width:36px;height:36px;font-size:17px;border-color:#facc15;">😊</button><div style="text-align:right;text-shadow:0 2px 6px #000;"><div id="lwa3-wname" class="font-hud" style="font-size:11px;color:#38bdf8;">SPARK-9</div><div class="font-hud" style="font-size:17px;"><span id="lwa3-ammo-cur">17</span><span style="font-size:11px;opacity:0.75;">/<span id="lwa3-ammo-max">17</span></span></div></div></div>' +
+      '<div style="position:absolute;top:12px;right:16px;display:flex;align-items:center;gap:7px;z-index:20;">' +
+      '<button type="button" id="lwa3-eye" class="lwa3-icon-btn" title="360 Free Look" style="width:36px;height:36px;border-color:rgba(56,189,248,0.85);">' + SVG_ICONS.eye + '</button>' +
+      '<button type="button" id="lwa3-emote-btn" class="lwa3-icon-btn" style="width:36px;height:36px;font-size:17px;border-color:#facc15;">😊</button>' +
+      '<div style="text-align:right;text-shadow:0 2px 6px #000;"><div id="lwa3-wname" class="font-hud" style="font-size:11px;color:#38bdf8;">SPARK-9</div><div class="font-hud" style="font-size:17px;"><span id="lwa3-ammo-cur">17</span><span style="font-size:11px;opacity:0.75;">/<span id="lwa3-ammo-max">17</span></span></div></div></div>' +
       buildEmoteRingHTML() +
       '<div style="position:absolute;left:' + hl.joy.x + '%;top:' + hl.joy.y + '%;transform:translate(-50%,-50%) scale(' + hl.joy.scale + ');z-index:20;"><div id="lwa3-joy-zone"><div id="lwa3-joy-knob"></div></div></div>' +
       '<div style="position:absolute;left:' + hl.sprint.x + '%;top:' + hl.sprint.y + '%;transform:translate(-50%,-50%) scale(' + hl.sprint.scale + ');z-index:20;"><button id="lwa3-sprint" class="lwa3-icon-btn">' + SVG_ICONS.sprint + '</button></div>' +
@@ -564,28 +621,123 @@
   function applyVerticalDrag(dy, sens) { pitch = Math.max(-0.82, Math.min(0.86, pitch - dy * sens * getTouchSens() * (isInvertY() ? -1 : 1))); }
   function bindControls() {
     const jz = document.getElementById('lwa3-joy-zone'), jk = document.getElementById('lwa3-joy-knob'), lz = document.getElementById('lwa3-look-zone');
-    jz.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); joyPointerId = e.pointerId; const r = jz.getBoundingClientRect(); joyCenterX = r.left + r.width / 2; joyCenterY = r.top + r.height / 2; try { jz.setPointerCapture(e.pointerId); } catch (err) {} });
+    const eyeBtn = document.getElementById('lwa3-eye');
+
+    // Eye 360° Free-Look Button: Tap to toggle ON/OFF, or drag right on Eye icon to orbit 360° + up/down!
+    if (eyeBtn) {
+      eyeBtn.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        eyePtrId = e.pointerId;
+        eyeSX = eyeStartX = e.clientX;
+        eyeSY = eyeStartY = e.clientY;
+        eyeMoved = false;
+        try { eyeBtn.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      eyeBtn.addEventListener('pointermove', function (e) {
+        if (e.pointerId !== eyePtrId || paused) return;
+        const dRaw = Math.hypot(e.clientX - eyeStartX, e.clientY - eyeStartY);
+        if (!eyeMoved && dRaw > 6) {
+          eyeMoved = true;
+          if (!freeLookActive) enterFreeLook(true);
+        }
+        if (eyeMoved && freeLookActive) {
+          const d = toAppDelta(e.clientX - eyeSX, e.clientY - eyeSY);
+          eyeSX = e.clientX; eyeSY = e.clientY;
+          applyFreeLookDelta(d.dx, d.dy);
+        }
+      });
+      function endEye(e) {
+        if (e.pointerId !== eyePtrId) return;
+        eyePtrId = null;
+        if (!eyeMoved) {
+          sfxUI('tip');
+          if (freeLookActive) exitFreeLook(false);
+          else enterFreeLook(false);
+        }
+        // If dragged, DO NOT reset on finger lift — stays where user stopped!
+      }
+      eyeBtn.addEventListener('pointerup', endEye);
+      eyeBtn.addEventListener('pointercancel', endEye);
+    }
+
+    jz.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (freeLookActive) exitFreeLook(true);
+      joyPointerId = e.pointerId;
+      const r = jz.getBoundingClientRect();
+      joyCenterX = r.left + r.width / 2; joyCenterY = r.top + r.height / 2;
+      try { jz.setPointerCapture(e.pointerId); } catch (err) {}
+    });
     jz.addEventListener('pointermove', function (e) { if (e.pointerId !== joyPointerId) return; const maxR = 40, d = toAppDelta(e.clientX - joyCenterX, e.clientY - joyCenterY), cl = Math.min(maxR, Math.hypot(d.dx, d.dy)), ang = Math.atan2(d.dy, d.dx), ox = Math.cos(ang) * cl, oy = Math.sin(ang) * cl; jk.style.transform = 'translate(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px)'; joyX = ox / maxR; joyY = oy / maxR; if (joyY > 0.2 && isSprinting) { isSprinting = false; syncSprintBtnUI(); } });
     function endJoy(e) { if (e.pointerId !== joyPointerId) return; joyPointerId = null; joyX = 0; joyY = 0; jk.style.transform = 'translate(0px,0px)'; }
     jz.addEventListener('pointerup', endJoy); jz.addEventListener('pointercancel', endJoy);
-    lz.addEventListener('pointerdown', function (e) { if (lookPointerId !== null) return; lookPointerId = e.pointerId; lookSX = lookStartX = e.clientX; lookSY = lookStartY = e.clientY; clearTimeout(longPressTimer); const r = lz.getBoundingClientRect(), fx = (e.clientX - r.left) / Math.max(1, r.width), fy = (e.clientY - r.top) / Math.max(1, r.height); if (fx > 0.28 && fx < 0.72 && fy > 0.20 && fy < 0.80 && !paused) longPressTimer = setTimeout(function () { longPressTimer = null; openLiveCamBar(); }, 550); });
-    lz.addEventListener('pointermove', function (e) { if (e.pointerId !== lookPointerId || paused) return; if (Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) > 10) { clearTimeout(longPressTimer); longPressTimer = null; } const d = toAppDelta(e.clientX - lookSX, e.clientY - lookSY); lookSX = e.clientX; lookSY = e.clientY; yaw -= d.dx * (isADS ? 0.0038 : 0.0062) * getTouchSens(); applyVerticalDrag(d.dy, isADS ? 0.0032 : 0.0052); });
+
+    lz.addEventListener('pointerdown', function (e) {
+      if (lookPointerId !== null) return;
+      lookPointerId = e.pointerId; lookSX = lookStartX = e.clientX; lookSY = lookStartY = e.clientY;
+      clearTimeout(longPressTimer);
+      if (!freeLookActive && !paused) {
+        const r = lz.getBoundingClientRect(), fx = (e.clientX - r.left) / Math.max(1, r.width), fy = (e.clientY - r.top) / Math.max(1, r.height);
+        if (fx > 0.28 && fx < 0.72 && fy > 0.20 && fy < 0.80) {
+          longPressTimer = setTimeout(function () { longPressTimer = null; openLiveCamBar(); }, 550);
+        }
+      }
+    });
+    lz.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== lookPointerId || paused) return;
+      if (Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) > 10) { clearTimeout(longPressTimer); longPressTimer = null; }
+      const d = toAppDelta(e.clientX - lookSX, e.clientY - lookSY);
+      lookSX = e.clientX; lookSY = e.clientY;
+      if (freeLookActive) {
+        applyFreeLookDelta(d.dx, d.dy);
+      } else {
+        yaw -= d.dx * (isADS ? 0.0038 : 0.0062) * getTouchSens();
+        applyVerticalDrag(d.dy, isADS ? 0.0032 : 0.0052);
+      }
+    });
     function endLook(e) { if (e.pointerId === lookPointerId) { lookPointerId = null; clearTimeout(longPressTimer); longPressTimer = null; } }
     lz.addEventListener('pointerup', endLook); lz.addEventListener('pointercancel', endLook);
+
     const fb = document.getElementById('lwa3-fire');
-    fb.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); firePtrId = e.pointerId; fireSX = fireStartX = e.clientX; fireSY = fireStartY = e.clientY; try { fb.setPointerCapture(e.pointerId); } catch (err) {} if (window.LW && window.LW.sfx && window.LW.sfx.unlock) window.LW.sfx.unlock(); startHoldingFire(); });
+    fb.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (freeLookActive) exitFreeLook(true);
+      firePtrId = e.pointerId; fireSX = fireStartX = e.clientX; fireSY = fireStartY = e.clientY;
+      try { fb.setPointerCapture(e.pointerId); } catch (err) {}
+      if (window.LW && window.LW.sfx && window.LW.sfx.unlock) window.LW.sfx.unlock();
+      startHoldingFire();
+    });
     fb.addEventListener('pointermove', function (e) { if (e.pointerId !== firePtrId || !isHoldingFire || paused) return; const d = toAppDelta(e.clientX - fireSX, e.clientY - fireSY); fireSX = e.clientX; fireSY = e.clientY; yaw -= d.dx * (isADS ? 0.0036 : 0.0060) * getTouchSens(); applyVerticalDrag(d.dy, isADS ? 0.0030 : 0.0050); const db = toAppDelta(e.clientX - fireStartX, e.clientY - fireStartY); fb.style.transform = 'translate3d(' + Math.max(-16, Math.min(16, db.dx)).toFixed(1) + 'px,' + Math.max(-16, Math.min(16, db.dy)).toFixed(1) + 'px,0) scale(0.92)'; });
     function endFire(e) { if (e && firePtrId !== null && e.pointerId !== firePtrId) return; firePtrId = null; fb.style.transform = ''; stopHoldingFire(); }
     fb.addEventListener('pointerup', endFire); fb.addEventListener('pointercancel', endFire);
+
     document.getElementById('lwa3-score-tap').onclick = function (e) { e.stopPropagation(); muteDrawerOpen = false; renderMuteDrawer(); openLiveScoreboard(); };
     const emRing = document.getElementById('lwa3-emote-ring');
+    // Emote buttons intentionally DO NOT exit Free-Look so player can inspect emotes from the front!
     document.getElementById('lwa3-emote-btn').onclick = function (e) { e.stopPropagation(); sfxUI('tip'); emoteWheelOpen = !emoteWheelOpen; if (emRing) emRing.classList.toggle('open', emoteWheelOpen); };
     const emX = document.getElementById('lwa3-em-x'); if (emX) emX.onclick = function (e) { e.stopPropagation(); sfxUI('close'); emoteWheelOpen = false; if (emRing) emRing.classList.remove('open'); };
     if (emRing) emRing.querySelectorAll('[data-a3em]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); const id = this.getAttribute('data-a3em'); sfxUI('claim'); emoteWheelOpen = false; emRing.classList.remove('open'); stopHoldingFire(); if (units[myId] && core().playUnitEmote) core().playUnitEmote(units[myId], id, isActiveFn); if (window.LW.net) window.LW.net.broadcast({ type: 'emote', id: myId, emoteId: id }); }; });
-    document.getElementById('lwa3-sprint').onclick = function (e) { e.stopPropagation(); if (isCrouching) isCrouching = false; const cb = document.getElementById('lwa3-crouch'); if (cb) cb.classList.remove('active'); isSprinting = !isSprinting; if (isSprinting) stopHoldingFire(); sfxUI('tip'); syncSprintBtnUI(); };
-    document.getElementById('lwa3-aim').onclick = function (e) { e.stopPropagation(); isADS = !isADS; sfxUI('tip'); this.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)'; };
+
+    document.getElementById('lwa3-sprint').onclick = function (e) {
+      e.stopPropagation();
+      if (freeLookActive) exitFreeLook(true);
+      if (isCrouching) isCrouching = false;
+      const cb = document.getElementById('lwa3-crouch'); if (cb) cb.classList.remove('active');
+      isSprinting = !isSprinting; if (isSprinting) stopHoldingFire();
+      sfxUI('tip'); syncSprintBtnUI();
+    };
+    document.getElementById('lwa3-aim').onclick = function (e) {
+      e.stopPropagation();
+      if (freeLookActive) exitFreeLook(true);
+      isADS = !isADS; sfxUI('tip'); this.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)';
+    };
     document.getElementById('lwa3-reload').onclick = function (e) { e.stopPropagation(); startReload(); };
-    document.getElementById('lwa3-crouch').onclick = function (e) { e.stopPropagation(); isCrouching = !isCrouching; if (isCrouching) { isSprinting = false; syncSprintBtnUI(); } sfxUI('tip'); this.classList.toggle('active', isCrouching); };
+    document.getElementById('lwa3-crouch').onclick = function (e) {
+      e.stopPropagation();
+      if (freeLookActive) exitFreeLook(true);
+      isCrouching = !isCrouching; if (isCrouching) { isSprinting = false; syncSprintBtnUI(); }
+      sfxUI('tip'); this.classList.toggle('active', isCrouching);
+    };
     const sw = document.getElementById('lwa3-switch'); if (sw) sw.onclick = function (e) { e.stopPropagation(); switchActiveGun(); };
     document.getElementById('lwa3-cam-preset').onclick = function (e) { e.stopPropagation(); if (camAdjustOpen) closeLiveCamBar(); else openLiveCamBar(); };
     document.getElementById('lwa3-mic').onclick = async function (e) { e.stopPropagation(); if (!window.LW.net) return; const on = await window.LW.net.toggleMic(); this.textContent = on ? '🎙️' : '🔇'; this.style.borderColor = on ? '#00e676' : 'rgba(148,163,184,0.34)'; };
@@ -610,7 +762,7 @@
       if (!st.gyroEnabled) { const ok = await requestGyroPermission(); if (!ok) { showBanner('GYRO SENSOR UNAVAILABLE', '#f87171', 1200); return; } st.gyroEnabled = true; recalibrateGyro(); } else st.gyroEnabled = false;
       this.classList.toggle('on', !!st.gyroEnabled); if (window.LW.save) window.LW.save(); sfxUI(st.gyroEnabled ? 'toggle_on' : 'toggle_off');
     };
-    document.getElementById('lwa3-cam-rst').onclick = function () { sfxUI('tip'); camCfg = Object.assign({}, core().DEFAULT_CAM); saveCamConfig(); recalibrateGyro(); m.remove(); paused = false; showBanner('CAMERA & GYRO RESET', '#38bdf8', 900); };
+    document.getElementById('lwa3-cam-rst').onclick = function () { sfxUI('tip'); camCfg = Object.assign({}, core().DEFAULT_CAM); saveCamConfig(); exitFreeLook(true); recalibrateGyro(); m.remove(); paused = false; showBanner('CAMERA & GYRO RESET', '#38bdf8', 900); };
     document.getElementById('lwa3-res').onclick = function () { sfxUI('continue'); recalibrateGyro(); m.remove(); paused = false; };
     document.getElementById('lwa3-ext').onclick = function () { sfxUI('back'); m.remove(); stop(); exitToRoomOrHome(); };
   }
@@ -649,6 +801,7 @@
   function onResize() { if (!active || !renderer || !camera || !rootEl) return; const w = rootEl.clientWidth || window.innerWidth, h = rootEl.clientHeight || window.innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); }
   function stop() {
     active = false; paused = false; roundEnding = false; isHoldingFire = false; isSprinting = false; emoteWheelOpen = false;
+    freeLookActive = false; freeLookYaw = 0; freeLookPitch = 0.14; eyePtrId = null;
     closeLiveCamBar(); unbindGyro(); clearTimeout(longPressTimer); longPressTimer = null; clearTimeout(roundResetTimer); roundResetTimer = null; clearTimeout(reloadTimer); reloadTimer = null;
     firePtrId = null; joyPointerId = null; lookPointerId = null; muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; } clearInterval(fireInterval); clearInterval(clockInt); window.removeEventListener('resize', onResize);
@@ -685,7 +838,7 @@
     const ld = document.getElementById('lwa3-loading'); if (ld) ld.remove();
     buildHUD(); bindNet(); bindGyro(); recalibrateGyro(); updateHUD();
     if (window.LW.net && window.LW.net.keepVoiceAlive) window.LW.net.keepVoiceAlive();
-    showBanner(hasOpposingTeam ? 'CLASH 3D • HOLD CENTER FOR CAMERA' : 'PRACTICE VIEW • HOLD CENTER FOR CAMERA', '#00e676', 2000);
+    showBanner(hasOpposingTeam ? 'CLASH 3D • TAP 👁️ FOR 360° VIEW' : 'PRACTICE VIEW • TAP 👁️ FOR 360° VIEW', '#00e676', 2000);
     window.addEventListener('resize', onResize);
     if (window.LW.ui && window.LW.ui.forceLandscapeLock) window.LW.ui.forceLandscapeLock();
     clockInt = setInterval(function () {

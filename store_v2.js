@@ -1,4 +1,4 @@
-/* store_v2.js - Laser Arena AR v3.9.0 (Animated Laser Bolts, Realistic Grenades, Equipped-Gun-Matched Skin Cards + Live 3D Skin/Charm Previews, Safe Padded Gun Modal & Instant Thumb Fallback) */
+/* store_v2.js - Laser Arena AR v3.9.3 (Dynamic Non-Empty Vault Filter Tabs Fix, Animated Laser Bolts, Realistic Grenades, Equipped-Gun-Matched Skin Cards + Live 3D Skin/Charm Previews & Synced Coin Event) */
 (function () {
   let activeModalViewer = null;
   let activeVaultViewer = null;
@@ -132,6 +132,9 @@
     }
     sfxUI('buy');
     window.LW.grantReward(rewardObj);
+    try {
+      window.dispatchEvent(new CustomEvent('lw:coins-updated', { detail: { coins: window.LW.state.coins } }));
+    } catch (e) {}
     window.LW.ui.showAlert(label + ' unlocked! Added to ' + destName + '.', 'PURCHASED');
     if (typeof onAfter === 'function') onAfter();
   }
@@ -181,7 +184,7 @@
       activeModalViewer = window.LW.w3d.mountViewer(stageEl, {
         weaponId: w.id,
         finish: 'FACTORY',
-        fillPadding: 1.15 // Clean margin so long shotgun barrels never touch modal edge
+        fillPadding: 1.15
       });
     }
 
@@ -385,18 +388,29 @@
         }).join('') + '</div>'
       : '<div style="background:rgba(16,185,129,0.12);border:1px solid #00e676;padding:12px;text-align:center;font-weight:800;color:#00e676;">ALL STORE GUNS UNLOCKED IN ARMORY ✓</div>';
 
+    // Only show filter tabs for categories that ACTUALLY have store items (prevents empty tabs!)
     let vaultSectionHTML = '';
     if (V && typeof V.getAllStoreItems === 'function') {
       const allVItems = V.getAllStoreItems();
       if (allVItems.length > 0) {
-        const filteredV = vaultFilterCat === 'ALL'
+        const availableCats = [];
+        allVItems.forEach(function (it) {
+          if (it && it.category && availableCats.indexOf(it.category) === -1) {
+            availableCats.push(it.category);
+          }
+        });
+        if (vaultFilterCat !== 'ALL' && availableCats.indexOf(vaultFilterCat) === -1) {
+          vaultFilterCat = 'ALL';
+        }
+        const vTabKeys = availableCats.length > 1 ? ['ALL'].concat(availableCats) : availableCats;
+        const activeTabKey = vTabKeys.length === 1 ? vTabKeys[0] : vaultFilterCat;
+        const filteredV = activeTabKey === 'ALL'
           ? allVItems
-          : allVItems.filter(function (it) { return it.category === vaultFilterCat; });
+          : allVItems.filter(function (it) { return it.category === activeTabKey; });
 
-        const vTabKeys = ['ALL'].concat(V.CATEGORIES || ['EMOTE']);
         const vTabsHTML = '<div class="lws2-vtabs">' + vTabKeys.map(function (k) {
           const lbl = k === 'ALL' ? 'ALL' : ((V.CAT_LABELS && V.CAT_LABELS[k]) || k);
-          return '<button type="button" class="lws2-vtab' + (vaultFilterCat === k ? ' active' : '') + '" data-svtab="' + k + '">' + esc(lbl) + '</button>';
+          return '<button type="button" class="lws2-vtab' + (activeTabKey === k ? ' active' : '') + '" data-svtab="' + k + '">' + esc(lbl) + '</button>';
         }).join('') + '</div>';
 
         const vCardsHTML = '<div class="lws2-grid-4">' + filteredV.map(function (it) {
@@ -427,7 +441,6 @@
       );
     }).join('') + '</div>';
 
-    // Animated Firing Broken-Dash Laser Bolts (Zero static lines!)
     const storeTracers = W.TRACERS_DATA.filter(function (tr) { return tr.price > 0; });
     const tracersHTML = '<div class="lws2-grid-4">' + storeTracers.map(function (tr) {
       const owned = st.unlockedTracers.indexOf(tr.id) !== -1;
@@ -440,7 +453,6 @@
       );
     }).join('') + '</div>';
 
-    // Skin cards shaped like player's CURRENTLY EQUIPPED gun (4 premium store PBR finishes!)
     const storeSkins = W.FINISHES_DATA.filter(function (f) { return f.price > 0; });
     const skinsHTML = '<div class="lws2-grid-2" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">' + storeSkins.map(function (f) {
       const owned = st.unlockedFinishes.indexOf(f.id) !== -1;
@@ -452,7 +464,6 @@
       );
     }).join('') + '</div>';
 
-    // 8 Brand-New Distinct Shiny Charms (with spinning 3D inspect on tap!)
     const charmsHTML = '<div class="lws2-grid-4">' + W.CHARMS_DATA.map(function (c) {
       const owned = st.unlockedCharms.indexOf(c.id) !== -1;
       return (

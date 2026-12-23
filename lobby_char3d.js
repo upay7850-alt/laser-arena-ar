@@ -1,12 +1,10 @@
-/* lobby_char3d.js - Laser Arena AR v3.9.0 (Individual Per-Soldier 360° Raycast Swipe Rotation, Single-Source Vault Emote Mapping, Emote Race Fix & Safe Lobby Idle) */
+/* lobby_char3d.js - Laser Arena AR v3.9.3 (Portrait Swipe Fix in mountPreview for Vault/Profile, Zero 404 anim_lobby_idle Fetch, Individual Per-Soldier 360° Raycast Swipe Rotation, Single-Source Vault Emote Mapping & Safe Lobby Idle) */
 (function () {
   const CHAR_GLB_PATH = 'models/soldier_alpha.glb';
   const FALLBACK_CHAR_PATHS = ['models/soldier_bravo.glb', 'models/lobby_char.glb'];
-  // केवल लॉबी ब्रीदिंग आइडल क्लिप ही लोड करें (anim_idle.glb राइफल-ऐम क्लिप होने की आशंका से लॉबी में न चलाएँ)
-  const OPTIONAL_LOBBY_IDLE_PATH = 'models/anim_lobby_idle.glb';
   const TARGET_HEIGHT = 1.85;
 
-  // vault_v2.js (v3.9.0) के साथ सिंक फॉलबैक मैप (Wave Salute -> emote3, Victory Pose -> emote1)
+  // Synced with vault_v2.js (Wave Salute -> emote3, Tactical Taunt -> emote2, Victory Pose -> emote1)
   const EMOTE_FALLBACK_GLB = {
     EMOTE_1: 'models/emote3.glb',
     EMOTE_2: 'models/emote2.glb',
@@ -17,7 +15,6 @@
   const animLoading = {};
   let charGltfPromise = null;
   let loadedCharPath = CHAR_GLB_PATH;
-  let optionalIdleTried = false;
 
   const BONE_ALIAS_RULES = [
     ['hips', /^(hips|pelvis|root|hip)$/i],
@@ -100,13 +97,8 @@
 
   function preload() {
     loadCharacterGLTF().catch(function () {});
-    if (!optionalIdleTried) {
-      optionalIdleTried = true;
-      loadRawAnimClip(OPTIONAL_LOBBY_IDLE_PATH).catch(function () {});
-    }
   }
 
-  // हमेशा vault_v2.js को सिंगल सोर्स ऑफ़ ट्रुथ मानें ताकि मैपिंग कभी न भटके
   function resolveEmotePath(emoteIdOrPath) {
     const s = String(emoteIdOrPath || '').trim();
     if (!s) return '';
@@ -403,24 +395,13 @@
       }
     });
 
-    // दोनों हाथ जांघों के बगल रिलैक्स
     applyStandingRelaxPose(boneMap, restQuats, restPositions, root);
 
     const mixer = new THREE.AnimationMixer(inner);
-    let idleAction = null, curEmoteAction = null, procEmote = null, emoteEndTimer = null, emoteSeq = 0, disposed = false;
+    let curEmoteAction = null, procEmote = null, emoteEndTimer = null, emoteSeq = 0, disposed = false;
     const baseInnerY = inner.position.y;
     const baseSpine = boneMap.spine1 || boneMap.spine || null;
     const baseSpineRotX = baseSpine ? baseSpine.rotation.x : 0;
-
-    loadRawAnimClip(OPTIONAL_LOBBY_IDLE_PATH).then(function (rawIdle) {
-      if (disposed || !rawIdle || curEmoteAction || procEmote) return;
-      const ret = retargetClipToBones(rawIdle, boneMap, false);
-      if (!ret) return;
-      const act = mixer.clipAction(ret);
-      act.setLoop(THREE.LoopRepeat, Infinity);
-      act.reset().fadeIn(0.2).play();
-      idleAction = act;
-    }).catch(function () {});
 
     function returnToStanding() {
       if (disposed) return;
@@ -430,12 +411,8 @@
         curEmoteAction = null;
       }
       inner.position.y = baseInnerY;
-      if (idleAction) {
-        idleAction.reset().fadeIn(0.2).play();
-      } else {
-        try { mixer.stopAllAction(); } catch (e) {}
-        applyStandingRelaxPose(boneMap, restQuats, restPositions, root);
-      }
+      try { mixer.stopAllAction(); } catch (e) {}
+      applyStandingRelaxPose(boneMap, restQuats, restPositions, root);
     }
 
     function playEmote(emoteIdOrPath) {
@@ -461,7 +438,6 @@
           }, Math.max(1200, Math.round((retargeted.duration || 2.3) * 1000)));
         } else {
           if (curEmoteAction) { try { curEmoteAction.stop(); } catch (e) {} curEmoteAction = null; }
-          if (idleAction) { try { idleAction.stop(); } catch (e) {} }
           procEmote = { kind: kind, startMs: performance.now() };
           emoteEndTimer = setTimeout(function () {
             if (mySeq === emoteSeq) returnToStanding();
@@ -484,7 +460,7 @@
           applyProceduralEmoteFrame(procEmote.kind, Math.max(0, (performance.now() - procEmote.startMs) * 0.001), boneMap, restQuats, restPositions, inner, root, baseInnerY);
           return;
         }
-        if (curEmoteAction || idleAction) {
+        if (curEmoteAction) {
           mixer.update(dt);
         } else {
           const b = Math.sin((t || 0) * 2.0);
@@ -551,7 +527,6 @@
       const THREE = getTHREE();
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(34, 1, 0.05, 40);
-      // Vault प्रीव्यू में ऊपर व नीचे (पेडेस्टल लेबल के लिए) थोड़ी अधिक साफ़ जगह
       camera.position.set(0, 1.08, 4.05);
       camera.lookAt(0, 0.84, 0);
       try {
@@ -565,17 +540,20 @@
       containerEl.innerHTML = ''; containerEl.appendChild(canvas);
 
       if (o.rotatable !== false) {
-        let down = false, sx = 0;
+        let down = false, lastCoord = 0;
         canvas.addEventListener('pointerdown', function (e) {
           down = true;
-          sx = e.clientX;
+          const isPortrait = window.innerHeight > window.innerWidth;
+          lastCoord = isPortrait ? e.clientY : e.clientX;
           canvas.style.cursor = 'grabbing';
           try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
         });
         canvas.addEventListener('pointermove', function (e) {
           if (!down || !pivot) return;
-          pivot.rotation.y += (e.clientX - sx) * 0.015;
-          sx = e.clientX;
+          const isPortrait = window.innerHeight > window.innerWidth;
+          const cur = isPortrait ? e.clientY : e.clientX;
+          pivot.rotation.y += (cur - lastCoord) * 0.015;
+          lastCoord = cur;
         });
         function endDrag() { down = false; canvas.style.cursor = 'grab'; }
         canvas.addEventListener('pointerup', endDrag);
@@ -614,7 +592,6 @@
     return ctrl;
   }
 
-  // होम लॉबी: 1–4 असली फौजी + व्यक्तिगत Raycast 360° रोटेशन (जिस फौजी पर उंगली रखो, केवल वही घूमेगा!)
   function mountSquad(containerEl, opts) {
     const o = opts || {}; if (!containerEl) return null;
     if (containerEl._lwChar3DCleanup) { try { containerEl._lwChar3DCleanup(); } catch (e) {} }
@@ -659,7 +636,6 @@
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 2 || rect.height <= 2) return null;
 
-      // 1) असली Raycaster चेक (CSS-रोटेशन रहित सामान्य लैंडस्केप में बिल्कुल सटीक)
       const isPortrait = window.innerHeight > window.innerWidth;
       if (!isPortrait) {
         const ndc = new THREE.Vector2(
@@ -680,7 +656,6 @@
         }
       }
 
-      // 2) स्क्रीन-स्पेस नज़दीकी फ़ॉलबैक (पैरों के बीच हल्की छूटी जगह या पोर्ट्रेट व्यू के लिए)
       const relX = isPortrait ? (clientY - rect.top) : (clientX - rect.left);
       const spanW = isPortrait ? rect.height : rect.width;
       let bestId = null;
@@ -705,7 +680,6 @@
         }
       });
 
-      // केवल तभी लॉक करें जब उंगली सच में किसी सैनिक के दायरे में हो (बेवजह दूर बैकग्राउंड पर न घूमे)
       const maxRadius = Math.max(76, spanW * 0.14);
       return bestDist <= maxRadius ? bestId : null;
     }
@@ -808,7 +782,6 @@
       canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:auto;touch-action:none;cursor:grab;';
       containerEl.innerHTML = ''; containerEl.appendChild(canvas); containerEl.appendChild(labelLayer);
 
-      // व्यक्तिगत कैरेक्टर 360° स्वाइप — जिस एक सैनिक पर उंगली रखेंगे, केवल वही घूमेगा!
       let dragging = false, activeSlotId = null, lastCoord = 0;
       canvas.addEventListener('pointerdown', function (e) {
         const picked = pickSlotAtPointer(canvas, e.clientX, e.clientY);

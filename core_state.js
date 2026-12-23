@@ -1,8 +1,8 @@
-/* core_state.js - Laser Arena AR v3.9.1 (State v8: Single Active Gun, 30-Tier Pass Cap Fix, Full Vault/Emote Sync, Gyro/Touch/InvertY Key Match & item.id Reward Fix) */
+/* core_state.js - Laser Arena AR v3.9.3 (State v9: EMOTE_1 Wave Salute Free Only, EMOTE_2/EMOTE_3 Paid w/ One-Time v8->v9 Migration, Single Active Gun, 30-Tier Pass, Vault/Emote Sync & Gyro/Touch Key Match) */
 (function () {
   const STORAGE_KEY = 'lwar2_master_v2';
   const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-  const STATE_VERSION = 8;
+  const STATE_VERSION = 9;
 
   // 7 Active Weapons (SOLARIS sidelined from active loadout & Light Pass T25)
   const PRIMARY_WEAPON_IDS = ['blitz5', 'kronos', 'voltex', 'breaker', 'swarm40'];
@@ -10,7 +10,7 @@
   const ACTIVE_WEAPON_IDS = PRIMARY_WEAPON_IDS.concat(SECONDARY_WEAPON_IDS);
   const RETIRED_WEAPON_IDS = ['kodiak', 'solaris'];
 
-  // Clean v3.9.0 Finish Registry (5 crisp PBR finishes incl. FACTORY; old muddy skins purged)
+  // Clean Finish Registry (5 crisp PBR finishes incl. FACTORY)
   const VALID_FINISH_IDS = [
     'FACTORY',
     'CARBON_WEAVE',
@@ -19,7 +19,7 @@
     'OBSIDIAN_EMBER'
   ];
 
-  // 8 Stylish Distinct Charms (rendered with real shapes in Store/LOOKS/3D)
+  // 8 Stylish Distinct Charms
   const VALID_CHARM_IDS = [
     'DOG_TAG',
     'HEX_NUT',
@@ -31,7 +31,7 @@
     'CROWN'
   ];
 
-  // Exclusive Light Pass Tier 25 animated laser tracer (usable on all 7 active guns)
+  // Exclusive Light Pass Tier 25 animated laser tracer
   const EXCLUSIVE_PASS_TRACER_ID = 'PRISM_PULSE';
   const VALID_EMOTE_IDS = ['EMOTE_1', 'EMOTE_2', 'EMOTE_3', 'EMOTE_4'];
 
@@ -198,14 +198,13 @@
       notifications: notifications,
       bugReports: bugReports,
 
-      // Canonical Clash 3D Gyroscope & Sensitivity keys (matched with settings.js & arena3d.js!)
+      // Canonical Clash 3D Gyroscope & Sensitivity keys
       gyroEnabled: gyroEnabled,
       gyroInvertX: gyroInvertX,
       gyroInvertY: gyroInvertY,
       gyroSens: gyroSens,
       touchSens: touchSens,
       invertY: invertY,
-      // Legacy aliases kept mirrored in sync for backward safety
       gyroSensitivity: gyroSens,
       touchSensitivity: touchSens,
       aimInvertY: invertY,
@@ -227,7 +226,7 @@
       claimedRankRewards: ['RECRUIT'],
       claimedGifts: [],
 
-      // Strict Single Active Gun rule: exactly ONE of primary/secondary is non-null
+      // Strict Single Active Gun rule
       unlockedWeapons: ['spark9'],
       equippedPrimary: null,
       equippedSecondary: 'spark9',
@@ -264,19 +263,16 @@
       unlockedEffects: ['NONE'],
       equippedEffect: 'NONE',
 
-      // Vault Wardrobe & Independent 3-Slot Emote Toggles (+ future slot 4)
+      // Only EMOTE_1 (Wave Salute 👋) is free by default; EMOTE_2 & EMOTE_3 are paid!
       unlockedVault: [
         'DRESS_CLASSIC',
         'SHIRT_DEFAULT',
         'PANT_DEFAULT',
         'MASK_NONE',
         'HAIR_DEFAULT',
-        'EMOTE_1',
-        'EMOTE_2',
-        'EMOTE_3'
+        'EMOTE_1'
       ],
-      // Canonical top-level active emotes array read by vault_v2.js & lobby_v2.js
-      equippedEmotes: ['EMOTE_1', 'EMOTE_2', 'EMOTE_3'],
+      equippedEmotes: ['EMOTE_1'],
       equippedVault: {
         dress: null,
         shirt: 'SHIRT_DEFAULT',
@@ -284,7 +280,7 @@
         mask: 'MASK_NONE',
         hair: 'HAIR_DEFAULT',
         EMOTE: 'EMOTE_1',
-        emotes: ['EMOTE_1', 'EMOTE_2', 'EMOTE_3', null]
+        emotes: ['EMOTE_1', null, null, null]
       },
 
       pass: {
@@ -459,7 +455,6 @@
     merged.arenaCam = Object.assign({}, baseDef.arenaCam, raw.arenaCam || {});
     merged.equippedVault = Object.assign({}, baseDef.equippedVault, raw.equippedVault || {});
 
-    // Normalize uppercase Vault keys if written by legacy vault_v2.js
     if (raw.equippedVault) {
       if (raw.equippedVault.DRESS !== undefined && !raw.equippedVault.dress) merged.equippedVault.dress = raw.equippedVault.DRESS || null;
       if (raw.equippedVault.SHIRT && !raw.equippedVault.shirt) merged.equippedVault.shirt = raw.equippedVault.SHIRT;
@@ -549,7 +544,6 @@
     if (!Array.isArray(merged.unlockedFieldKit)) merged.unlockedFieldKit = [];
     if (!Array.isArray(merged.claimedRankRewards)) merged.claimedRankRewards = ['RECRUIT'];
 
-    // Normalize unlockedVault (preserve array form expected by core + vault_v2.js)
     if (!Array.isArray(merged.unlockedVault)) {
       const flat = baseDef.unlockedVault.slice();
       if (merged.unlockedVault && typeof merged.unlockedVault === 'object') {
@@ -560,11 +554,19 @@
       }
       merged.unlockedVault = flat;
     }
+
+    // One-time v8 -> v9 migration: remove force-granted paid emotes so only EMOTE_1 starts free!
+    if (oldVer < 9) {
+      merged.unlockedVault = merged.unlockedVault.filter(function (id) {
+        return id !== 'EMOTE_2' && id !== 'EMOTE_3';
+      });
+    }
+
     baseDef.unlockedVault.forEach(function (dv) {
       if (merged.unlockedVault.indexOf(dv) === -1) merged.unlockedVault.push(dv);
     });
 
-    // Preserve intentionally cleared [] / [null,null,null,null] emote toggles across reloads!
+    // Preserve intentionally cleared [] emote toggles across reloads & filter locked emotes
     let resolvedEmotes = null;
     if (Array.isArray(raw.equippedEmotes)) {
       resolvedEmotes = sanitizeActiveEmoteIds(raw.equippedEmotes);
@@ -573,6 +575,11 @@
     } else {
       resolvedEmotes = baseDef.equippedEmotes.slice();
     }
+    if (Array.isArray(resolvedEmotes)) {
+      resolvedEmotes = resolvedEmotes.filter(function (id) {
+        return merged.unlockedVault.indexOf(id) !== -1;
+      });
+    }
     syncEmoteMirrors(merged, resolvedEmotes);
 
     merged.coins = Math.max(0, Math.floor(Number(merged.coins) || 0)) + retiredRefund;
@@ -580,7 +587,6 @@
     merged.kills = Math.max(0, Math.floor(Number(merged.kills) || 0));
     merged.soloBestWave = Math.max(1, Math.floor(Number(merged.soloBestWave) || 1));
 
-    // Preserve old gyroSensitivity/touchSensitivity/aimInvertY when migrating from v7 -> v8
     if (raw.gyroSens == null && raw.gyroSensitivity != null) merged.gyroSens = raw.gyroSensitivity;
     if (raw.touchSens == null && raw.touchSensitivity != null) merged.touchSens = raw.touchSensitivity;
     if (typeof raw.invertY !== 'boolean' && typeof raw.aimInvertY === 'boolean') merged.invertY = raw.aimInvertY;
@@ -683,7 +689,7 @@
   }
 
   function setBio(newBio) {
-    const clean = String(newBio == null ? '' : newBio).replace(/[\r\n\t<>]/g, '').trim().slice(0, 64);
+    const clean = String(newBio == null ? '' : newBio).replace(/[\r\n<>]/g, '').trim().slice(0, 64);
     state.bio = clean || 'Ready for Laser Arena AR!';
     save();
     emit('profile', { name: state.name, uid: state.uid, bio: state.bio });
@@ -760,12 +766,14 @@
     return snap;
   }
 
-  /* ---- Vault & Independent Multi-Toggle Emotes (100% synced with vault_v2.js!) ---- */
+  /* ---- Vault & Independent Multi-Toggle Emotes ---- */
   function getEquippedEmoteIds() {
     const raw = Array.isArray(state.equippedEmotes)
       ? state.equippedEmotes
       : (state.equippedVault && Array.isArray(state.equippedVault.emotes) ? state.equippedVault.emotes : []);
-    return (sanitizeActiveEmoteIds(raw) || []).slice(0, 3);
+    return (sanitizeActiveEmoteIds(raw) || []).filter(function (id) {
+      return Array.isArray(state.unlockedVault) && state.unlockedVault.indexOf(id) !== -1;
+    }).slice(0, 3);
   }
 
   function getVaultLoadout() {
@@ -778,7 +786,6 @@
       mask: v.mask || 'MASK_NONE',
       hair: v.hair || 'HAIR_DEFAULT',
       emotes: toSlotsFromActive(activeIds),
-      // Uppercase aliases so vault_v2.js reads the exact same single source
       DRESS: v.dress || '',
       SHIRT: v.shirt || 'SHIRT_DEFAULT',
       PANT: v.pant || 'PANT_DEFAULT',
@@ -1066,7 +1073,6 @@
     return { xpAdded: xpAdded, newRanks: newRanks };
   }
 
-  // Fixed: synced to 30-Tier Light Pass (light_pass.js MAX_TIERS = 30)
   function getPassTier() {
     return Math.min(30, Math.floor(state.pass.xp / 1000) + 1);
   }

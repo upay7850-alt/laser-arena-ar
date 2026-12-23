@@ -1,4 +1,4 @@
-/* style_v2.css - Laser Arena AR Design System (v3.9.0 - Squad Scaling, Request Inbox, Armory Containment, Vault Padding, Animated Tracer Bolts, Realistic Charms/Skins & Portrait Popups) */
+/* style_v2.css - Laser Arena AR Design System (v3.9.3 - Synced .squad-2/3/4 Lobby Scaling w/ lobby_v2.js, Request Inbox, Armory Containment, Vault Padding, Animated Tracer Bolts & Portrait Popups) */
 :root {
   --lw-bg-deep: #040d1f;
   --lw-bg-mid: #0a1f44;
@@ -129,7 +129,7 @@ html, body {
 .lw-store-thumb-box { height: 76px; width: 100%; background: radial-gradient(circle at 50% 50%, #416292 0%, #1d3356 80%, #11223e 100%); border: 1px solid rgba(148, 197, 255, 0.2); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
 .lw-thumb-shimmer { width: 72%; height: 28px; border-radius: 4px; background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(56,189,248,0.22) 50%, rgba(255,255,255,0.06) 75%); background-size: 200% 100%; animation: lwShimmer 1.2s infinite; }
 
-/* Animated Firing Laser Bolt Previews (Store, LOOKS Tracers & Light Pass T25) */
+/* Animated Firing Laser Bolt Previews */
 .lw-tracer-anim {
   position: relative;
   width: 100%;
@@ -268,7 +268,7 @@ html, body {
 .lw-modal-box { background: linear-gradient(155deg, #0b2248 0%, #061329 100%); border: 1px solid rgba(148, 163, 184, 0.28); border-top: 2.5px solid var(--lw-cyan); width: 100%; max-width: 540px; padding: 18px 22px; color: #ffffff; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
 
 /* =========================================================
-   ARMORY CONTAINMENT (Bug #2 — No Overlap, Strip Scrolls Only Inside Left Column)
+   ARMORY CONTAINMENT (No Overlap, Strip Scrolls Only Inside Left Column)
    ========================================================= */
 .lw-armory-wrap { flex: 1; display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(210px, 0.62fr); gap: 10px; min-height: 0; min-width: 0; overflow: hidden; }
 .lw-armory-left { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 6px; overflow: hidden; }
@@ -302,7 +302,6 @@ html, body {
 .lw-side-pill.vault { border-color: rgba(192, 132, 252, 0.72); background: linear-gradient(135deg, rgba(76, 29, 149, 0.88), rgba(15, 23, 42, 0.92)); }
 .lw-side-pill:active { transform: scale(0.95); }
 
-/* Lobby Team Code Pill (Bug #1 — Shareable Lobby Party Code) */
 .lw-team-code-pill {
   display: inline-flex;
   align-items: center;
@@ -322,28 +321,36 @@ html, body {
 }
 .lw-team-code-pill:active { transform: scale(0.95); border-color: #00e676; }
 
-/* Dynamic Squad Scaling (Bug #1 — Prevents Overlap When 2–4 Friends Stand in Lobby) */
+/* Dynamic Squad Scaling (Synced to lobby_v2.js .squad-2 / .squad-3 / .squad-4 classes!) */
+.lw-screen.squad-2 .lw-side-actions,
 .lw-lobby-body.lw-squad-2 .lw-side-actions,
-.lw-screen.lw-squad-2 .lw-side-actions { left: 6px; top: 6px; transform: scale(0.92); }
+.lw-screen.lw-squad-2 .lw-side-actions { left: 6px; top: 6px; transform: scale(0.90); }
+.lw-screen.squad-2 .lw-btn-green,
 .lw-lobby-body.lw-squad-2 .lw-btn-green,
 .lw-screen.lw-squad-2 .lw-btn-green { padding: 8px 20px; font-size: 12px; }
 
+.lw-screen.squad-3 .lw-side-actions,
+.lw-screen.squad-4 .lw-side-actions,
 .lw-lobby-body.lw-squad-3 .lw-side-actions,
 .lw-lobby-body.lw-squad-4 .lw-side-actions,
 .lw-screen.lw-squad-3 .lw-side-actions,
 .lw-screen.lw-squad-4 .lw-side-actions { left: 4px; top: 4px; transform: scale(0.84); }
+.lw-screen.squad-3 .lw-btn-green,
+.lw-screen.squad-4 .lw-btn-green,
 .lw-lobby-body.lw-squad-3 .lw-btn-green,
 .lw-lobby-body.lw-squad-4 .lw-btn-green,
 .lw-screen.lw-squad-3 .lw-btn-green,
 .lw-screen.lw-squad-4 .lw-btn-green { padding: 7px 16px; font-size: 11px; }
+.lw-screen.squad-3 .lw-home-pass-badge,
+.lw-screen.squad-4 .lw-home-pass-badge,
 .lw-lobby-body.lw-squad-3 .lw-home-pass-badge,
 .lw-lobby-body.lw-squad-4 .lw-home-pass-badge,
 .lw-screen.lw-squad-3 .lw-home-pass-badge,
 .lw-screen.lw-squad-4 .lw-home-pass-badge { right: 4px; width: 92px; transform: translateY(-50%) scale(0.82); transform-origin: right center; }
+.lw-screen.squad-4 .lw-crate-mini,
 .lw-lobby-body.lw-squad-4 .lw-crate-mini,
 .lw-screen.lw-squad-4 .lw-crate-mini { width: 46px; height: 36px; }
 
-/* Emote icon sits cleanly RIGHT NEXT TO VAULT button (same row, same 34px size, default for all) */
 .lw-emote-fab {
   position: relative;
   z-index: 18;
@@ -399,7 +406,6 @@ html, body {
 .lw-emote-slot.s2 { bottom: 6px; left: 50%; transform: translateX(-50%); }
 .lw-emote-slot.s3 { left: 6px; top: 50%; transform: translateY(-50%); }
 
-/* Friend Request Inbox Icon, Red Dot & UID Preview Popups (Bug #1) */
 .lw-freq-btn {
   position: relative;
   display: inline-flex;
@@ -448,7 +454,7 @@ html, body {
 }
 
 /* =========================================================
-   SQUAD CHAT BOX (Bottom-Left Green Strip in Room + Styled Quick Tags)
+   SQUAD CHAT BOX
    ========================================================= */
 .lw-sq-chat-box {
   position: absolute;
@@ -684,7 +690,7 @@ html, body {
 .lw-inv-pop { position: fixed; top: 14px; right: 14px; z-index: 99500; width: min(312px, 88vw); background: linear-gradient(145deg, #0c2248, #07132a); border: 2px solid #facc15; border-radius: 10px; padding: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75); }
 
 /* =========================================================
-   VAULT (vault_v2.js) — Solid #040d1f, Pedestal-Safe Label & Toggle Remove State
+   VAULT (vault_v2.js)
    ========================================================= */
 .lw-vault-overlay,
 body > #lw-vault-modal {
@@ -709,7 +715,6 @@ body > #lw-vault-modal {
 .lw-vault-preview { position: relative; border-radius: 10px; border: 1.5px solid rgba(192, 132, 252, 0.38); background: radial-gradient(circle at 50% 42%, #132c52 0%, #061229 72%, #040d1f 100%); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 .lw-vault-stage { flex: 1; position: relative; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .lw-vault-fb { display: flex; flex-direction: column; align-items: center; justify-content: center; }
-/* Pedestal-safe badge backdrop (Bug #3 — Prevents Name Touching Glowing Ring) */
 .lw-vault-prev-meta {
   position: absolute;
   left: 10px;
@@ -800,7 +805,6 @@ body > #lw-vault-modal {
 .lw-mode-teams { background: linear-gradient(180deg, #6366f1 0%, #3730a3 58%, #1e1b4b 100%); }
 .lw-mode-online { background: linear-gradient(180deg, #06b6d4 0%, #0369a1 58%, #082f49 100%); }
 
-/* Gyroscope & Sensitivity Sliders Helper (Bug #9) */
 .lw-gyro-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .lw-gyro-slider { accent-color: #38bdf8; cursor: pointer; }
 
@@ -814,7 +818,6 @@ body > #lw-vault-modal {
 
 .lw-fps-layer { position: absolute; inset: 0; z-index: 12; pointer-events: none; overflow: hidden; }
 .lw-fps-anchor { position: absolute; bottom: -5%; display: flex; align-items: flex-end; pointer-events: none; }
-/* SPARK-9 & MAGNO-8 shifted right so crosshair (50%) sits clearly on the LEFT side of the barrel */
 .lw-fps-anchor.grip-pistol { left: 66.2%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 54%; justify-content: center; }
 .lw-fps-anchor.gun-spark9 { left: 66.5%; bottom: -4%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 54%; justify-content: center; }
 .lw-fps-anchor.grip-revolver { left: 66.8%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 55%; justify-content: center; }

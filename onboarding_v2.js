@@ -1,4 +1,4 @@
-/* onboarding_v2.js - Laser Arena AR Splash (loading_bg.png), Login, 15-Lang Picker, Safety Cards & Permission Flow */
+/* onboarding_v2.js - Laser Arena AR v3.9.3 (Splash, Login, 15-Lang Picker, Safety Cards & Camera-Only Permission Flow; Unused Location Removed) */
 (function () {
   function t(key, vars) {
     if (window.LW && window.LW.i18n && typeof window.LW.i18n.t === 'function') {
@@ -278,7 +278,6 @@
 
   let rootEl = null;
   let camGranted = false;
-  let locGranted = false;
   let agreedTerms = false;
 
   function ensureRoot() {
@@ -521,8 +520,6 @@
       if (!navigator.permissions || !navigator.permissions.query) return;
       const cRes = await navigator.permissions.query({ name: 'camera' }).catch(function () { return null; });
       if (cRes && cRes.state === 'granted') camGranted = true;
-      const lRes = await navigator.permissions.query({ name: 'geolocation' }).catch(function () { return null; });
-      if (lRes && lRes.state === 'granted') locGranted = true;
     } catch (e) {}
   }
 
@@ -531,9 +528,9 @@
     el.innerHTML =
       '<div class="lw-screen active">' +
       stepBarHTML(3) +
-      '<div class="lw-two-col" style="grid-template-columns:0.75fr 1.25fr;">' +
+      '<div class="lw-two-col" style="grid-template-columns:0.8fr 1.2fr;">' +
       '<div class="font-hud" style="font-size:32px;font-weight:900;line-height:1.1;">' + esc(t('game_access')) + '</div>' +
-      '<div class="lw-access-grid">' +
+      '<div class="lw-access-grid" style="grid-template-columns:1fr;max-width:440px;width:100%;">' +
       '<div class="lw-access-card">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' + ICONS.cam +
       '<span id="lw-cam-st" style="font-size:12px;font-weight:900;color:' + (camGranted ? '#00e676' : '#94a3b8') + ';">' + (camGranted ? 'ON' : 'OFF') + '</span></div>' +
@@ -541,19 +538,12 @@
       '<div style="font-size:12px;color:#cbd5e1;margin-top:4px;font-weight:600;">' + esc(t('cam_desc')) + '</div></div>' +
       '<button class="lw-btn-dark" id="lw-en-cam" data-no-fs="1" style="width:100%;font-size:11px;">' + esc(camGranted ? 'CAMERA ON ✓' : t('enable_cam')) + '</button>' +
       '</div>' +
-      '<div class="lw-access-card">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;">' + ICONS.pin +
-      '<span id="lw-loc-st" style="font-size:12px;font-weight:900;color:' + (locGranted ? '#00e676' : '#94a3b8') + ';">' + (locGranted ? 'ON' : 'OFF') + '</span></div>' +
-      '<div><div class="font-hud" style="font-size:16px;font-weight:900;">' + esc(t('location')) + '</div>' +
-      '<div style="font-size:12px;color:#cbd5e1;margin-top:4px;font-weight:600;">' + esc(t('loc_desc')) + '</div></div>' +
-      '<button class="lw-btn-dark" id="lw-en-loc" data-no-fs="1" style="width:100%;font-size:11px;">' + esc(locGranted ? 'LOCATION ON ✓' : t('enable_loc')) + '</button>' +
-      '</div>' +
       '</div></div>' +
       '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
       '<button class="lw-btn-green" id="lw-acc-next" data-no-fs="1" style="min-width:210px;padding:12px;">' + esc(camGranted ? t('continue') : t('enable_cam')) + '</button>' +
       '</div></div>';
 
-    async function askCamera() {
+    async function askCamera(skipRerender) {
       sfxUI('tip');
       window.LW._inPermissionPrompt = true;
       try {
@@ -568,30 +558,13 @@
       } finally {
         setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
       }
-      renderGameAccess();
+      if (!skipRerender) renderGameAccess();
     }
 
-    function askLocation() {
-      sfxUI('tip');
-      if (!navigator.geolocation) return;
-      window.LW._inPermissionPrompt = true;
-      navigator.geolocation.getCurrentPosition(function () {
-        locGranted = true;
-        sfxUI('toggle_on');
-        setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
-        renderGameAccess();
-      }, function () {
-        sfxUI('locked');
-        setTimeout(function () { window.LW._inPermissionPrompt = false; }, 350);
-        renderGameAccess();
-      }, { timeout: 8000 });
-    }
-
-    document.getElementById('lw-en-cam').onclick = askCamera;
-    document.getElementById('lw-en-loc').onclick = askLocation;
+    document.getElementById('lw-en-cam').onclick = function () { askCamera(false); };
     document.getElementById('lw-acc-next').onclick = function () {
       if (!camGranted) {
-        askCamera().then(function () {
+        askCamera(true).then(function () {
           setTimeout(function () {
             renderShareData();
           }, 260);

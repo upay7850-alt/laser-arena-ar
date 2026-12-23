@@ -1,8 +1,9 @@
-/* lobby_v2.js - Laser Arena AR v3.9.0 (Compact Core: Lobby Party, Team Code, Leave/Dismiss, 4-Mode PLAY, Zero-Autofill Chat, Multi-Emote & Voice) */
+/* lobby_v2.js - Laser Arena AR v3.9.3 (Open standbyPeer Invite Priority, Auto-Retry Standby UID Peer + Visibility Reconnect, 140ms Safe Dismiss/Leave Flush, Team Code, Zero-Autofill Chat & Multi-Emote Sync) */
 (function () {
   let activeTab = 'HOME', expandedMode = null;
   let activeHomeSquad = null, activeProfileChar = null;
   let peerWaitTimer = null, joinTimeoutTimer = null, voiceKeepAliveTimer = null;
+  let standbyRetryTimer = null, dismissPending = false;
   let autoplayUnlockBound = false, lifecycleBound = false, emoteCircleOpen = false;
   let standbyPeer = null;
 
@@ -59,7 +60,14 @@
   function getConnectedCount() { return 1 + Object.keys(net.peersInfo).length; }
   function hasSquadMembers() { return Object.keys(net.peersInfo).length >= 1; }
   function genCode() { return Math.random().toString(36).substring(2, 6).toUpperCase(); }
-  function getSenderPeer() { return (net.peer && !net.peer.destroyed) ? net.peer : standbyPeer; }
+
+  // Prefer already-OPEN standbyPeer so direct invites never fire through an unready brand-new net.peer!
+  function getSenderPeer() {
+    if (standbyPeer && !standbyPeer.destroyed && standbyPeer.open) return standbyPeer;
+    if (net.peer && !net.peer.destroyed && net.peer.open) return net.peer;
+    if (standbyPeer && !standbyPeer.destroyed) return standbyPeer;
+    return (net.peer && !net.peer.destroyed) ? net.peer : null;
+  }
 
   function findQuickTag(id) {
     for (let i = 0; i < QUICK_TAGS.length; i++) if (QUICK_TAGS[i].id === id) return QUICK_TAGS[i];
@@ -208,19 +216,47 @@
     return '<div class="lw-sq-chat-box' + (inRoom ? ' in-room' : '') + ((inRoom || hasSquadMembers()) ? '' : ' is-hidden') + '" id="lw-sq-chat-box" data-in-room="' + (inRoom ? '1' : '0') + '" data-no-fs="1"></div>';
   }
 
-  // ===== PEERJS + STANDBY UID + PERSISTENT VOICE =====
+  // ===== PEERJS + AUTO-RETRY STANDBY UID + PERSISTENT VOICE =====
   function ensureStandbyUIDPeer() {
-    if (net.inMatch || (standbyPeer && !standbyPeer.destroyed) || typeof window.Peer === 'undefined' || !LF()) return;
+    if (net.inMatch || !LF()) return;
+    if (standbyPeer && !standbyPeer.destroyed) {
+      if (standbyPeer.disconnected) {
+        try { standbyPeer.reconnect(); } catch (e) {}
+      }
+      return;
+    }
+    if (typeof window.Peer === 'undefined') {
+      if (!standbyRetryTimer) {
+        standbyRetryTimer = setTimeout(function () {
+          standbyRetryTimer = null;
+          ensureStandbyUIDPeer();
+        }, 600);
+      }
+      return;
+    }
+    clearTimeout(standbyRetryTimer);
+    standbyRetryTimer = null;
     const uidClean = LF().cleanUIDForPeer(getMyUID()); if (!uidClean) return;
     try {
       standbyPeer = new window.Peer('LWAR-UID-' + uidClean, { config: ICE_CONFIG });
       standbyPeer.on('connection', function (c) {
         c.on('data', function (d) { LF().handleStandbyPacket(c, d, { getMyProfile: getMyProfile, showInvite: showIncomingInvitePopup }); });
       });
+      standbyPeer.on('disconnected', function () {
+        if (!net.inMatch && standbyPeer && !standbyPeer.destroyed) {
+          setTimeout(function () {
+            try { if (standbyPeer && !standbyPeer.destroyed && standbyPeer.disconnected) standbyPeer.reconnect(); } catch (e) {}
+          }, 700);
+        }
+      });
       standbyPeer.on('error', function () {});
     } catch (e) {}
   }
-  function destroyStandbyUIDPeer() { if (standbyPeer) { try { standbyPeer.destroy(); } catch (e) {} standbyPeer = null; } }
+  function destroyStandbyUIDPeer() {
+    clearTimeout(standbyRetryTimer);
+    standbyRetryTimer = null;
+    if (standbyPeer) { try { standbyPeer.destroy(); } catch (e) {} standbyPeer = null; }
+  }
   function broadcast(obj) {
     Object.keys(net.conns).forEach(function (pid) { const c = net.conns[pid]; if (c && c.open) { try { c.send(obj); } catch (e) {} } });
   }
@@ -292,7 +328,17 @@
   function bindLifecycle() {
     if (lifecycleBound) return; lifecycleBound = true;
     ['visibilitychange', 'pageshow', 'focus', 'online'].forEach(function (ev) {
-      (ev === 'visibilitychange' ? document : window).addEventListener(ev, function () { if (document.visibilityState !== 'hidden') setTimeout(keepVoiceAlive, 300); });
+      (ev === 'visibilitychange' ? document : window).addEventListener(ev, function () {
+        if (document.visibilityState !== 'hidden') {
+          setTimeout(function () {
+            keepVoiceAlive();
+            if (!net.inMatch) ensureStandbyUIDPeer();
+            if (LF() && window.LW.backend && window.LW.backend.isConfigured && window.LW.backend.isConfigured()) {
+              LF().refreshPendingRequests();
+            }
+          }, 300);
+        }
+      });
     });
   }
   async function toggleMic() {
@@ -430,10 +476,22 @@
     if (activeHomeSquad && activeHomeSquad.setSquad) activeHomeSquad.setSquad(getSquadMembersFor3D());
     syncHomeControls(); ensureStandbyUIDPeer();
   }
+  // Safe 140ms flush before closing PeerJS channels so squad_dismiss / member_leave reaches peers reliably!
   function dismissLobbyParty() {
+    if (dismissPending) return;
     sfxUI('back');
-    if (hasSquadMembers()) broadcast(roomRole === 'HOST' ? { type: 'squad_dismiss' } : { type: 'member_leave' });
-    leaveRoom(); open('HOME');
+    if (hasSquadMembers()) {
+      dismissPending = true;
+      broadcast(roomRole === 'HOST' ? { type: 'squad_dismiss' } : { type: 'member_leave' });
+      setTimeout(function () {
+        dismissPending = false;
+        leaveRoom();
+        open('HOME');
+      }, 140);
+    } else {
+      leaveRoom();
+      open('HOME');
+    }
   }
   function createHostRoom(mode, code, attempt) {
     if (typeof window.Peer === 'undefined') {
@@ -513,7 +571,7 @@
   }
   function closeFriendsDrawer() { if (LF()) LF().closeDrawer(); }
 
-  // ===== MULTI-EMOTE RING (BUG #3 SYNC) =====
+  // ===== MULTI-EMOTE RING =====
   function renderEmoteRing() {
     const h = document.getElementById('lw-emote-ring-holder'); if (!h) return;
     if (!emoteCircleOpen) { h.innerHTML = ''; return; }

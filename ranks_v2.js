@@ -1,4 +1,4 @@
-/* ranks_v2.js - Laser Arena AR v3.7 (Scroll Preserve Fix, 8-Gun spark9 Default, 15 Tag Cards & 8 Live Tag Effects) */
+/* ranks_v2.js - Laser Arena AR v3.9.3 (Wheel Close Coin Refresh Callback + lw:coins-updated Sync, Enemy Tag Banner Finish/Charm Isolation, Scroll Preserve Fix, 7-Gun spark9 Default, 15 Tag Cards & 8 Live Tag Effects) */
 (function () {
   let activeTab = 'RANK LADDER';
   let previewCard = 'STANDARD';
@@ -79,7 +79,6 @@
       id: 'EMERALD_PULSE', name: 'EMERALD PULSE', rarity: 'MYTHIC', price: 600,
       art: '<svg viewBox="0 0 320 140" width="100%" height="100%" preserveAspectRatio="none"><rect width="320" height="140" fill="#022c22"/><polyline points="0,72 86,72 114,28 140,108 166,42 192,88 214,72 320,72" fill="none" stroke="#00e676" stroke-width="4" stroke-linejoin="round"/></svg>'
     },
-    // Light Pass Exclusive Cards (वेरिफ़ाइड IDs सुरक्षित)
     {
       id: 'LOW_TIDE', name: 'LOW TIDE', rarity: 'RARE', price: 0, passLabel: 'LIGHT PASS T05 FREE',
       art: '<svg viewBox="0 0 320 140" width="100%" height="100%" preserveAspectRatio="none"><rect width="320" height="140" fill="#1e3a8a"/><rect y="48" width="320" height="44" fill="#fb923c"/><circle cx="242" cy="48" r="20" fill="#fef08a"/><path d="M0,96 Q90,82 180,96 T320,90 L320,140 L0,140 Z" fill="#0f172a"/><path d="M0,114 Q120,98 320,118 L320,140 L0,140 Z" fill="#d97706"/></svg>'
@@ -305,7 +304,6 @@
       );
     }
 
-    // TAG EFFECTS (Live preview with ACTUAL equipped gun!)
     const ef = TAG_EFFECTS_LIST.find(function (e) { return e.id === previewEffect; }) || TAG_EFFECTS_LIST[0];
     const efUnl = st.unlockedEffects.indexOf(ef.id) !== -1;
     const efApp = st.equippedEffect === ef.id;
@@ -374,7 +372,6 @@
       shell.appendChild(root);
     }
 
-    // क्लिक पर scrollTop=0 / scrollLeft=0 जंप रोकने के लिए मौजूदा स्क्रॉल सेव करें
     const prevVS = preserveScroll ? document.getElementById('lwr2-vs') : null;
     const prevHS = preserveScroll ? document.getElementById('lwr2-hs') : null;
     const savedScrollY = prevVS ? prevVS.scrollTop : 0;
@@ -407,7 +404,11 @@
     document.getElementById('lwr2-back').onclick = close;
     document.getElementById('lwr2-coin-pill').onclick = function () {
       sfxUI('tab');
-      if (window.LW && window.LW.wheel) window.LW.wheel.open();
+      if (window.LW && window.LW.wheel) {
+        window.LW.wheel.open(function () {
+          if (document.getElementById('lw-ranks-v2')) render(true);
+        });
+      }
     };
 
     const tabBtns = root.querySelectorAll('.lwr2-tab');
@@ -496,17 +497,26 @@
     attachElastic(vsEl, 'y');
   }
 
+  function onCoinsChanged() {
+    if (document.getElementById('lw-ranks-v2')) {
+      render(true);
+    }
+  }
+
   function open(cb) {
     sfxUI('tab');
     onCloseCallback = typeof cb === 'function' ? cb : null;
     const st = getState();
     previewCard = st.equippedCard;
     previewEffect = st.equippedEffect;
+    window.removeEventListener('lw:coins-updated', onCoinsChanged);
+    window.addEventListener('lw:coins-updated', onCoinsChanged);
     render(false);
   }
 
   function close() {
     sfxUI('back');
+    window.removeEventListener('lw:coins-updated', onCoinsChanged);
     const el = document.getElementById('lw-ranks-v2');
     if (el) el.remove();
     if (onCloseCallback) {
@@ -516,11 +526,17 @@
     }
   }
 
-  // Reusable "TAGGED BY" Battle Banner HTML for Multiplayer
-  function getTagBannerHTML(playerName, cardId, effectId, weaponId) {
+  // Reusable "TAGGED BY" Battle Banner HTML for Multiplayer (isolates enemy gun from local player's skin/charm)
+  function getTagBannerHTML(playerName, cardId, effectId, weaponId, opts) {
+    const o = opts || {};
     const card = TAG_CARDS_LIST.find(function (c) { return c.id === cardId; }) || TAG_CARDS_LIST[0];
     const ef = TAG_EFFECTS_LIST.find(function (e) { return e.id === effectId; }) || TAG_EFFECTS_LIST[0];
-    const gun = window.LW && window.LW.weapons ? window.LW.weapons.getWeaponSVG(weaponId || 'spark9') : '';
+    const gun = window.LW && window.LW.weapons
+      ? window.LW.weapons.getWeaponSVG(weaponId || 'spark9', {
+          finish: o.finish || 'FACTORY',
+          charm: o.charm !== undefined ? o.charm : null
+        })
+      : '';
     return (
       '<div style="position:relative;width:300px;max-width:90%;height:112px;border:1.5px solid ' + ef.barCol + ';overflow:hidden;border-radius:2px;box-shadow:0 12px 30px rgba(0,0,0,0.75);">' +
       '<div style="position:absolute;inset:0;opacity:0.9;">' + card.art + '</div>' +

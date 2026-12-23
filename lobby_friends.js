@@ -1,9 +1,11 @@
-/* lobby_friends.js - Laser Arena AR v3.9.1 (Accepted Friends Filter Fix, Live Online Status, Request Inbox + Red Dot, UID Preview Modal & Smooth Direct PeerJS Invites) */
+/* lobby_friends.js - Laser Arena AR v3.9.3 (5-Second Auto-Cancel Squad Invite Popup w/ Live Countdown, Portrait-Safe #app-shell Mount, Accepted Friends Filter, Request Inbox + Red Dot, UID Preview & PeerJS Invites) */
 (function () {
   let drawerEl = null;
   let presenceMap = {};
   let pendingCache = [];
   let listenerBound = false;
+  let inviteAutoTimer = null;
+  let inviteTickTimer = null;
 
   function sfxUI(k) {
     if (window.LW && window.LW.sfx) {
@@ -26,11 +28,12 @@
   function showToast(msg, color) {
     const old = document.getElementById('lw-mini-toast');
     if (old) old.remove();
+    const host = document.getElementById('app-shell') || document.body;
     const el = document.createElement('div');
     el.id = 'lw-mini-toast';
-    el.style.cssText = 'position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:99999;background:rgba(4,16,40,0.96);border:1.5px solid ' + (color || '#38bdf8') + ';color:#fff;padding:7px 14px;border-radius:8px;font-size:11.5px;font-weight:900;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:none;white-space:nowrap;';
+    el.style.cssText = 'position:absolute;top:62px;left:50%;transform:translateX(-50%);z-index:99999;background:rgba(4,16,40,0.96);border:1.5px solid ' + (color || '#38bdf8') + ';color:#fff;padding:7px 14px;border-radius:8px;font-size:11.5px;font-weight:900;box-shadow:0 6px 20px rgba(0,0,0,0.55);pointer-events:none;white-space:nowrap;';
     el.textContent = msg;
-    document.body.appendChild(el);
+    host.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.remove(); }, 2800);
   }
 
@@ -66,6 +69,8 @@
       '.lw-req-icon-btn{position:relative;display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:6px;background:rgba(15,30,62,0.95);border:1px solid rgba(56,189,248,0.45);color:#e0f2fe;font-size:10px;font-weight:900;cursor:pointer}',
       '.lw-req-count-pill{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;padding:0 4px;border-radius:99px;background:#ef4444;color:#fff;font-size:9px;font-weight:900}',
       '.lw-team-code-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;background:rgba(15,23,42,0.88);border:1px solid rgba(250,204,21,0.75);color:#fef08a;font-size:10px;font-weight:900;cursor:pointer;letter-spacing:0.6px}',
+      '.lw-inv-bar-bg{width:100%;height:3px;background:rgba(148,163,184,0.22);border-radius:99px;overflow:hidden;margin-bottom:8px}',
+      '.lw-inv-bar-fill{width:100%;height:100%;background:#facc15;transform-origin:left center;transition:width 5s linear}',
       '.lw-screen.squad-2 #lw-home-play,.lw-screen.squad-3 #lw-home-play{min-width:146px!important;padding:10px 20px!important;font-size:15px!important}',
       '.lw-screen.squad-4 #lw-home-play{min-width:126px!important;padding:9px 14px!important;font-size:14px!important}',
       '.lw-screen.squad-2 .lw-side-actions,.lw-screen.squad-3 .lw-side-actions,.lw-screen.squad-4 .lw-side-actions{transform:scale(0.88);transform-origin:top left}',
@@ -76,7 +81,6 @@
     document.head.appendChild(s);
   }
 
-  // Fixed: core_state.js saves accepted friends as 'ONLINE' / 'OFFLINE' / 'IN_GAME' (not 'accepted')!
   function getCleanFriends() {
     const st = window.LW && window.LW.state;
     const raw = (st && Array.isArray(st.friends)) ? st.friends : [];
@@ -135,7 +139,7 @@
     const pid = 'LWAR-UID-' + cleanUIDForPeer(toUid);
     if (!senderPeer || !pid || pid === 'LWAR-UID-') { if (onDone) onDone(false); return; }
     let done = false;
-    const tm = setTimeout(function () { if (!done) { done = true; if (onDone) onDone(false); } }, 2500);
+    const tm = setTimeout(function () { if (!done) { done = true; if (onDone) onDone(false); } }, 2800);
     try {
       const c = senderPeer.connect(pid, { reliable: true });
       c.on('open', function () {
@@ -213,27 +217,71 @@
     }
   }
 
+  function clearInviteTimers() {
+    clearTimeout(inviteAutoTimer); inviteAutoTimer = null;
+    clearInterval(inviteTickTimer); inviteTickTimer = null;
+  }
+
+  // Strictly 5-second auto-cancel Squad Invite popup!
   function showIncomingInvite(inv, onAccept) {
     if (!inv || !inv.roomCode) return;
+    injectCSS();
+    clearInviteTimers();
     const old = document.getElementById('lw-inc-invite'); if (old) old.remove();
     sfxUI('tab');
+
     const lbl = (!inv.mode || inv.mode === 'PARTY') ? 'LOBBY PARTY' : (inv.mode === 'ONLINE_AR' ? 'CLASH 3D' : inv.mode);
-    const pop = document.createElement('div'); pop.id = 'lw-inc-invite'; pop.className = 'lw-inv-pop';
+    const host = document.getElementById('app-shell') || document.body;
+    let secLeft = 5;
+
+    const pop = document.createElement('div');
+    pop.id = 'lw-inc-invite';
+    pop.className = 'lw-inv-pop';
+    pop.style.position = 'absolute';
     pop.innerHTML =
-      '<div style="font-size:10px;font-weight:900;color:#facc15;">📲 SQUAD INVITE</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '<span style="font-size:10px;font-weight:900;color:#facc15;">📲 SQUAD INVITE</span>' +
+      '<span id="lwinv-sec" style="font-size:10px;font-weight:900;color:#7dd3fc;">5s</span></div>' +
       '<div class="font-hud" style="font-size:15px;font-weight:900;color:#fff;margin:3px 0;">' + esc(inv.fromName || 'FRIEND') + ' ने बुलाया!</div>' +
-      '<div style="font-size:11px;color:#cbd5e1;font-weight:700;margin-bottom:10px;">' + esc(lbl) + ' • कोड: <b style="color:#38bdf8;">' + esc(inv.roomCode) + '</b></div>' +
+      '<div style="font-size:11px;color:#cbd5e1;font-weight:700;margin-bottom:6px;">' + esc(lbl) + ' • कोड: <b style="color:#38bdf8;">' + esc(inv.roomCode) + '</b></div>' +
+      '<div class="lw-inv-bar-bg"><div class="lw-inv-bar-fill" id="lwinv-bar"></div></div>' +
       '<div style="display:flex;gap:8px;"><button class="lw-btn-danger" id="lwinv-rej" style="flex:1;padding:6px;font-size:11px;">REJECT</button><button class="lw-btn-green" id="lwinv-acc" style="flex:1.2;padding:6px;font-size:11px;">ACCEPT</button></div>';
-    document.body.appendChild(pop);
+    host.appendChild(pop);
+
+    requestAnimationFrame(function () {
+      const bar = document.getElementById('lwinv-bar');
+      if (bar) bar.style.width = '0%';
+    });
+
+    function dismissExpiredOrRejected() {
+      clearInviteTimers();
+      if (inv.source === 'supabase' && window.LW.backend && window.LW.backend.respondRoomInvite) {
+        window.LW.backend.respondRoomInvite(inv.id, false);
+      }
+      if (pop.parentNode) pop.remove();
+    }
+
+    inviteTickTimer = setInterval(function () {
+      secLeft--;
+      const secEl = document.getElementById('lwinv-sec');
+      if (secEl && secLeft > 0) secEl.textContent = secLeft + 's';
+    }, 1000);
+
+    inviteAutoTimer = setTimeout(function () {
+      dismissExpiredOrRejected();
+    }, 5000);
+
     pop.querySelector('#lwinv-rej').onclick = function () {
       sfxUI('close');
-      if (inv.source === 'supabase' && window.LW.backend) window.LW.backend.respondRoomInvite(inv.id, false);
-      pop.remove();
+      dismissExpiredOrRejected();
     };
     pop.querySelector('#lwinv-acc').onclick = function () {
+      clearInviteTimers();
       sfxUI('continue');
-      if (inv.source === 'supabase' && window.LW.backend) window.LW.backend.respondRoomInvite(inv.id, true);
-      pop.remove();
+      if (inv.source === 'supabase' && window.LW.backend && window.LW.backend.respondRoomInvite) {
+        window.LW.backend.respondRoomInvite(inv.id, true);
+      }
+      if (pop.parentNode) pop.remove();
       if (onAccept) onAccept(inv);
     };
   }

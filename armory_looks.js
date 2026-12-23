@@ -1,4 +1,4 @@
-/* armory_looks.js - Laser Arena AR v3.9.0 (Non-Overlapping Armory Grid, Single Active Gun, Gun-Shaped Finish Cards, Animated Tracer Bolts, 8 Stylish Charms + 3D Charm Inspect & Zero MutationObserver Lag) */
+/* armory_looks.js - Laser Arena AR v3.9.3 (Real 3D Skin-Matched Thumbnails in Armory Strip via getThumbnail, Clean Card Sizing, Single Active Gun, Animated Tracer Bolts & 3D Charm Inspect) */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -11,6 +11,7 @@
   let activeArmoryViewer = null;
   let activeSmithViewer = null;
   let activeLooksViewer = null;
+  let armoryThumbTimer = null;
 
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
   function sfxUI(k) {
@@ -23,6 +24,8 @@
   function coinBadge(sz) { return '<span class="lw-c-coin ' + (sz || '') + '">C</span>'; }
 
   function cleanupArmoryViewer() {
+    clearTimeout(armoryThumbTimer);
+    armoryThumbTimer = null;
     if (activeArmoryViewer) {
       try { activeArmoryViewer.destroy(); } catch (e) {}
       activeArmoryViewer = null;
@@ -41,6 +44,21 @@
       try { activeLooksViewer.destroy(); } catch (e) {}
       activeLooksViewer = null;
     }
+  }
+
+  function hydrateArmoryThumbnails(container) {
+    if (!container || !window.LW || !window.LW.w3d || typeof window.LW.w3d.getThumbnail !== 'function') return;
+    const boxes = container.querySelectorAll('[data-ar-thumb]');
+    boxes.forEach(function (box) {
+      const gId = box.getAttribute('data-ar-thumb');
+      const fin = box.getAttribute('data-ar-fin') || 'FACTORY';
+      window.LW.w3d.getThumbnail(gId, fin).then(function (dataUrl) {
+        if (!dataUrl || !document.body.contains(box)) return;
+        box.innerHTML =
+          '<img src="' + dataUrl + '" alt="' + esc(gId) + '" ' +
+          'style="max-width:96%;max-height:94%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px rgba(0,0,0,0.55));" />';
+      });
+    });
   }
 
   function segBarHTML(label, valText, ratio01) {
@@ -67,10 +85,10 @@
       '.lwa-bottom { flex-shrink:0; display:flex; flex-direction:column; gap:4px; min-width:0; overflow:hidden; }',
       '.lwa-right { display:flex; flex-direction:column; justify-content:space-between; gap:5px; min-height:0; min-width:0; overflow-y:auto; background:rgba(8,22,48,0.90); padding:9px 11px; border:1px solid rgba(148,163,184,0.22); clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); }',
       '.lwa-cats { display:flex; gap:6px; flex-shrink:0; flex-wrap:nowrap; }',
-      '.lwa-strip { display:flex; gap:7px; padding-bottom:2px; align-items:stretch; width:100%; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; }',
-      '.lwa-card { flex:0 0 106px; height:74px; background:rgba(13,31,62,0.92); border:1.5px solid rgba(148,163,184,0.28); padding:4px 6px; cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; gap:2px; box-sizing:border-box; clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%); }',
+      '.lwa-strip { display:flex; gap:6px; padding-bottom:2px; align-items:stretch; width:100%; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; }',
+      '.lwa-card { flex:0 0 98px; height:76px; background:rgba(13,31,62,0.92); border:1.5px solid rgba(148,163,184,0.28); padding:4px 5px; cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; gap:2px; box-sizing:border-box; clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%); }',
       '.lwa-card.sel { border-color:#00e676; background:linear-gradient(180deg,rgba(6,78,59,0.55),rgba(10,28,54,0.95)); box-shadow:0 0 10px rgba(0,230,118,0.26); }',
-      '.lwa-store-card { flex:0 0 106px; height:74px; background:rgba(14,165,233,0.12); border:1.5px dashed #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:4px; cursor:pointer; box-sizing:border-box; clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%); }',
+      '.lwa-store-card { flex:0 0 94px; height:76px; background:rgba(14,165,233,0.12); border:1.5px dashed #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:4px; cursor:pointer; box-sizing:border-box; clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%); }',
       '.lwl-overlay { position:absolute; inset:0; z-index:40; display:flex; flex-direction:column; padding:10px 16px 12px; overflow:hidden; background:linear-gradient(145deg,#041028 0%,#0b2852 55%,#041226 100%); }',
       '.lwl-stats-tbl { background:rgba(8,22,48,0.88); border:1px solid rgba(56,189,248,0.25); padding:9px 11px; display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:800; }',
       '.lwl-st-row { display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.06); padding-bottom:2px; }',
@@ -118,7 +136,7 @@
   }
 
   // =========================================================
-  // 1. ARMORY TAB (Non-Overlapping Left-Contained Strip + Single Active Gun)
+  // 1. ARMORY TAB (Real 3D Skin-Matched Thumbnails + Single Active Gun)
   // =========================================================
   function renderArmoryInto(container, preserveStripScroll) {
     injectCSS();
@@ -149,7 +167,7 @@
     const moreStoreCard =
       '<div class="lwa-store-card" id="lwa-more-card">' +
       '<div style="font-size:16px;">🛒</div>' +
-      '<div class="font-hud" style="font-size:9px;font-weight:900;color:#38bdf8;text-align:center;line-height:1.15;">+ MORE IN STORE</div>' +
+      '<div class="font-hud" style="font-size:8.5px;font-weight:900;color:#38bdf8;text-align:center;line-height:1.15;">+ MORE IN STORE</div>' +
       '</div>';
 
     let leftStageHTML = '';
@@ -198,9 +216,9 @@
           const eq = st.equippedFieldKit === g.id;
           return (
             '<div class="lwa-card ' + (sel ? 'sel' : '') + '" data-aid="' + g.id + '">' +
-            '<div style="display:flex;justify-content:space-between;font-size:9px;font-weight:900;"><span style="color:#00e676;">' + (eq ? '✓' : '') + '</span><span style="color:#38bdf8;">' + esc(g.rarity) + '</span></div>' +
+            '<div style="display:flex;justify-content:space-between;font-size:8.5px;font-weight:900;"><span style="color:#00e676;">' + (eq ? '✓' : '') + '</span><span style="color:#38bdf8;">' + esc(g.rarity) + '</span></div>' +
             '<div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;"><div style="width:30px;">' + W.getGadgetSVG(g.id) + '</div></div>' +
-            '<div style="font-size:9.5px;font-weight:900;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(g.name) + '</div></div>'
+            '<div style="font-size:9px;font-weight:900;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(g.name) + '</div></div>'
           );
         }).join('') + moreStoreCard;
       }
@@ -245,15 +263,16 @@
       stripHTML = ownedGunsInCat.map(function (g) {
         const sel = g.id === w.id;
         const eq = activeEqId === g.id;
+        const finId = window.LW.getGunFinish(g.id);
         const grc = W.RARITY_COLORS[g.rarity] || '#38bdf8';
         return (
           '<div class="lwa-card ' + (sel ? 'sel' : '') + '" data-aid="' + g.id + '">' +
-          '<div style="display:flex;justify-content:space-between;font-size:8.5px;font-weight:900;line-height:1;">' +
+          '<div style="display:flex;justify-content:space-between;font-size:8px;font-weight:900;line-height:1;">' +
           '<span style="color:#00e676;">' + (eq ? '✓' : '') + '</span>' +
           '<span style="color:' + grc + ';">' + esc(g.rarity) + '</span></div>' +
-          '<div class="lw-store-thumb-box" data-ar-thumb="' + g.id + '" style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;">' +
-          W.getWeaponSkinPreviewSVG(g.id, window.LW.getGunFinish(g.id)) + '</div>' +
-          '<div style="font-size:9.5px;font-weight:900;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(g.name) + '</div></div>'
+          '<div class="lw-store-thumb-box" data-ar-thumb="' + esc(g.id) + '" data-ar-fin="' + esc(finId) + '" style="height:auto;flex:1;min-height:0;padding:1px 2px;display:flex;align-items:center;justify-content:center;overflow:hidden;">' +
+          W.getWeaponSkinPreviewSVG(g.id, finId) + '</div>' +
+          '<div style="font-size:9px;font-weight:900;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(g.name) + '</div></div>'
         );
       }).join('') + moreStoreCard;
     }
@@ -289,6 +308,15 @@
         charm: window.LW.getGunCharm(selectedArmoryId),
         fillPadding: 1.14
       });
+    }
+
+    // Hydrate bottom weapon strip cards with real 3D rendered PNGs (matched to each gun's applied skin!)
+    if (armoryCat !== 'FIELD KIT' && ownedGunsInCat.length > 0) {
+      armoryThumbTimer = setTimeout(function () {
+        if (document.body.contains(container)) {
+          hydrateArmoryThumbnails(container);
+        }
+      }, 120);
     }
 
     container.querySelectorAll('[data-acat]').forEach(function (btn) {
@@ -680,7 +708,7 @@
   }
 
   // =========================================================
-  // 5. LOOKS (100% 3D, Gun-Matched Finish Cards, Animated Bolts, 8 Stylish Charms & Clean Tab Switch)
+  // 5. LOOKS (100% 3D, Gun-Matched Finish Cards, Animated Bolts, 8 Stylish Charms)
   // =========================================================
   function openLooks(onClose) {
     injectCSS();
@@ -915,7 +943,6 @@
         });
       }
 
-      // Clean up unpurchased/unapplied previews when switching tabs!
       rightPanel.querySelectorAll('[data-ltab]').forEach(function (btn) {
         btn.onclick = function () {
           const nextTab = this.getAttribute('data-ltab');

@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.9.1 (SWARM-40 Explicit Forward Flip Fix, Gun-Only Camera Bounds, 8 True 3D Charms, 5 Procedural Triplanar PBR Skins, Fast Shared Shader Cache & 3D Charm Preview) */
+/* weapon3d.js - Laser Arena AR v3.9.3 (Verified Tip-Bore Overrides for SPARK-9/MAGNO-8/VOLTEX, Under-Body Surface-Locked Charms for All 7 Guns, SWARM-40 Forward Lock, Bolder Breaker 3D Bolt & WebGL1-Safe Triplanar Shader) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -23,26 +23,32 @@
     PROP: 'DRONE_PROP'
   };
 
-  // Screenshot-verified orientation correction:
-  // On bullpup P90 (swarm40.glb), tall top optic rail fools the end-height heuristic
-  // so muzzle landed on -Z (pointing RIGHT in Store/LOOKS & BACKWARD in Clash 3D).
-  // Flipping by PI right after the heuristic locks muzzle onto +Z (same as all other guns).
+  // Verified orientation lock: keeps bullpup P90 (swarm40.glb) muzzle on +Z
   const FORCE_FLIP_IDS = {
     swarm40: true
   };
 
-  // Fallback normalized charm anchors if weapons_v2.js anchor unavailable
-  const DEFAULT_CHARM_ANCHORS = {
-    spark9:  { x: -0.18, y: 0.14, z: 0.13 },
-    magno8:  { x: -0.14, y: 0.08, z: 0.11 },
-    blitz5:  { x: -0.02, y: 0.12, z: 0.11 },
-    kronos:  { x: -0.06, y: 0.09, z: 0.10 },
-    voltex:  { x: -0.05, y: 0.13, z: 0.12 },
-    breaker: { x: -0.06, y: 0.06, z: 0.09 },
-    swarm40: { x:  0.02, y: 0.12, z: 0.12 }
+  // Tight tip-slice & bore Y-band ONLY for the 3 reported guns in LOOKS -> TRACERS
+  // (Prevents recoil rod / ramrod / magazine / tall sights from pulling muzzleAnchor off-bore)
+  const MUZZLE_BORE_OVERRIDES = {
+    spark9: { tipDepth: 0.045, minYFrac: 0.74, maxYFrac: 0.90, fallbackYFrac: 0.82 },
+    magno8: { tipDepth: 0.040, minYFrac: 0.78, maxYFrac: 0.94, fallbackYFrac: 0.85 },
+    voltex: { tipDepth: 0.035, minYFrac: 0.58, maxYFrac: 0.84, fallbackYFrac: 0.70 }
   };
 
-  // 5 Crisp v3.9.0 PBR Finish Definitions (replaces old muddy pink/yellow/green gradients)
+  // Under-body mount stations (zFrac: 0 = rear butt/grip -> 1 = front muzzle tip)
+  // Ring sits centered at x=0 and slightly embedded inside exact underside mesh surface!
+  const CHARM_UNDER_MOUNTS = {
+    spark9:  { zFrac: 0.72, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.56 },
+    magno8:  { zFrac: 0.62, xHalfFrac: 0.42, embed: 0.012, fallbackYFrac: 0.62 },
+    blitz5:  { zFrac: 0.78, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.54 },
+    kronos:  { zFrac: 0.70, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.54 },
+    voltex:  { zFrac: 0.82, xHalfFrac: 0.38, embed: 0.014, fallbackYFrac: 0.48 },
+    breaker: { zFrac: 0.82, xHalfFrac: 0.42, embed: 0.012, fallbackYFrac: 0.56 },
+    swarm40: { zFrac: 0.76, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.22 }
+  };
+
+  // 5 Crisp PBR Finish Definitions
   const PBR_SKIN_SPECS = {
     CARBON_WEAVE: {
       metalness: 0.78,
@@ -326,7 +332,7 @@
     return { primary: mapped || ('models/' + id + '.glb'), fallback: null };
   }
 
-  /* ---- Cached Procedural 256px PBR CanvasTextures (Sharp, Zero Blur, Mobile-Fast!) ---- */
+  /* ---- Cached Procedural 256px PBR CanvasTextures ---- */
   function getSkinPatternTexture(finishId) {
     const THREE = window.THREE;
     if (!THREE) return null;
@@ -549,7 +555,7 @@
         m.roughness = Math.min(m.roughness || 0.5, spec.roughness);
         m.envMapIntensity = 1.05;
 
-        m.customProgramCacheKey = function () { return 'lw_pbr_v39_' + fId; };
+        m.customProgramCacheKey = function () { return 'lw_pbr_v393_' + fId; };
         m.onBeforeCompile = function (shader) {
           shader.uniforms.uLwToWrap = { value: meshToWrap };
           shader.uniforms.uLwMin = { value: minVec };
@@ -583,7 +589,7 @@
               'varying vec3 vLwGunPos;\nvarying vec3 vLwGunNorm;\n' +
               'vec3 lwSampleTriplanar(sampler2D tx, vec3 p, vec3 n, float sc) {\n' +
               '  vec3 w = abs(n);\n' +
-              '  w = pow(w, vec3(3.0));\n' +
+              '  w = w * w * w;\n' +
               '  w /= max(w.x + w.y + w.z, 0.0001);\n' +
               '  return texture2D(tx, p.zy * sc).rgb * w.x + texture2D(tx, p.xz * sc).rgb * w.y + texture2D(tx, p.xy * sc).rgb * w.z;\n' +
               '}'
@@ -670,6 +676,41 @@
     return box;
   }
 
+  // Finds exact underside mesh vertex Y near centerline (x=0, z=mountZ) so charm ring sits hooked inside gun body
+  function findUnderBodySurfaceY(inner, normBox, normSize, mountCfg) {
+    const THREE = window.THREE;
+    const vTmp = new THREE.Vector3();
+    const targetZ = normBox.min.z + normSize.z * mountCfg.zFrac;
+    const halfX = Math.max(0.02, normSize.x * (mountCfg.xHalfFrac || 0.42));
+    const slices = [normSize.z * 0.045, normSize.z * 0.085, normSize.z * 0.13];
+
+    for (let s = 0; s < slices.length; s++) {
+      const halfZ = slices[s];
+      let minY = Infinity;
+      let count = 0;
+
+      inner.traverse(function (node) {
+        if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
+        if (hasIgnoreFlag(node)) return;
+        const pos = node.geometry.attributes.position;
+        const step = Math.max(1, Math.floor(pos.count / 2400));
+        for (let i = 0; i < pos.count; i += step) {
+          vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+          if (Math.abs(vTmp.z - targetZ) <= halfZ && Math.abs(vTmp.x) <= halfX) {
+            if (vTmp.y < minY) minY = vTmp.y;
+            count++;
+          }
+        }
+      });
+
+      if (count > 0 && Number.isFinite(minY)) {
+        return { y: minY, z: targetZ };
+      }
+    }
+
+    return { y: normBox.min.y + normSize.y * mountCfg.fallbackYFrac, z: targetZ };
+  }
+
   function analyzeAndStandardizeWeapon(rawScene, targetLength, weaponId) {
     const THREE = window.THREE;
     const idLow = String(weaponId || '').toLowerCase().trim();
@@ -747,7 +788,7 @@
       gFlip.updateMatrixWorld(true);
     }
 
-    // Apply explicit verified forward flip for SWARM-40 (fixes muzzleAnchor + Clash 3D + LOOKS laser together!)
+    // Verified explicit forward flip for SWARM-40 (untouched — already straight!)
     if (FORCE_FLIP_IDS[idLow]) {
       gFlip.rotation.y += Math.PI;
       gFlip.updateMatrixWorld(true);
@@ -775,15 +816,21 @@
     normBox = computeStrictMeshBounds(normWrap);
 
     const normSize = normBox.getSize(new THREE.Vector3());
-    const tipZThresh = normBox.max.z - normSize.z * 0.08;
-    const boreMinY = normBox.min.y + normSize.y * 0.36;
-    const boreMaxY = normBox.max.y - normSize.y * 0.22;
+    const boreSpec = MUZZLE_BORE_OVERRIDES[idLow] || null;
+    const tipDepth = boreSpec ? boreSpec.tipDepth : 0.08;
+    const minYFrac = boreSpec ? boreSpec.minYFrac : 0.36;
+    const maxYFrac = boreSpec ? boreSpec.maxYFrac : 0.78;
+    const fallbackYFrac = boreSpec ? boreSpec.fallbackYFrac : 0.56;
+
+    const tipZThresh = normBox.max.z - normSize.z * tipDepth;
+    const boreMinY = normBox.min.y + normSize.y * minYFrac;
+    const boreMaxY = normBox.min.y + normSize.y * maxYFrac;
 
     let tipSumX = 0, tipSumY = 0, tipCnt = 0;
     inner.traverse(function (node) {
       if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
       const pos = node.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(pos.count / 900));
+      const step = Math.max(1, Math.floor(pos.count / (boreSpec ? 2600 : 900)));
       for (let i = 0; i < pos.count; i += step) {
         vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
         if (vTmp.z >= tipZThresh && vTmp.y >= boreMinY && vTmp.y <= boreMaxY) {
@@ -792,8 +839,28 @@
       }
     });
 
-    const muzzleX = tipCnt > 0 ? (tipSumX / tipCnt) : 0;
-    const muzzleY = tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.min.y + normSize.y * 0.56);
+    // Safe wider fallback ONLY if strict override band found 0 vertices
+    let muzzleX = tipCnt > 0 ? (tipSumX / tipCnt) : 0;
+    let muzzleY = tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.min.y + normSize.y * fallbackYFrac);
+    if (boreSpec && tipCnt === 0) {
+      const wideMinZ = normBox.max.z - normSize.z * 0.08;
+      let wSX = 0, wSY = 0, wCnt = 0;
+      inner.traverse(function (node) {
+        if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) return;
+        const pos = node.geometry.attributes.position;
+        const step = Math.max(1, Math.floor(pos.count / 1600));
+        for (let i = 0; i < pos.count; i += step) {
+          vTmp.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+          if (vTmp.z >= wideMinZ && vTmp.y >= boreMinY && vTmp.y <= boreMaxY) {
+            wSX += vTmp.x; wSY += vTmp.y; wCnt++;
+          }
+        }
+      });
+      if (wCnt > 0) {
+        muzzleX = wSX / wCnt;
+        muzzleY = wSY / wCnt;
+      }
+    }
     const muzzleZ = normBox.max.z;
 
     const muzzleAnchor = new THREE.Object3D();
@@ -801,14 +868,12 @@
     muzzleAnchor.userData._lwIgnoreBounds = true;
     normWrap.add(muzzleAnchor);
 
-    const wDef = (window.LW && window.LW.weapons && window.LW.weapons.findWeapon)
-      ? window.LW.weapons.findWeapon(idLow)
-      : null;
-    const ca = (wDef && wDef.charmAnchor) || DEFAULT_CHARM_ANCHORS[idLow] || { x: -0.06, y: 0.12, z: 0.10 };
-
-    const charmX = normBox.max.x * Math.max(0.75, Math.min(1.02, 0.86 + (ca.z || 0.10))) + 0.018;
-    const charmY = normCenter.y + normSize.y * (ca.y || 0.12);
-    const charmZ = normCenter.z + normSize.z * (ca.x || -0.06);
+    // Under-body surface-locked charm anchor (centered at x=0, ring slightly tucked inside bottom edge)
+    const mountCfg = CHARM_UNDER_MOUNTS[idLow] || { zFrac: 0.72, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.50 };
+    const surfaceHit = findUnderBodySurfaceY(inner, normBox, normSize, mountCfg);
+    const charmX = 0;
+    const charmY = surfaceHit.y + (mountCfg.embed || 0.014);
+    const charmZ = surfaceHit.z;
 
     return {
       normWrap: normWrap,
@@ -868,13 +933,13 @@
     ring.userData._lwOwnGeo = true;
     pivot.add(ring);
 
-    const drop = new THREE.Mesh(new THREE.CylinderGeometry(0.005 * k, 0.005 * k, 0.048 * k, 6), metalChain);
+    const drop = new THREE.Mesh(new THREE.CylinderGeometry(0.005 * k, 0.005 * k, 0.052 * k, 6), metalChain);
     drop.userData._lwOwnGeo = true;
-    drop.position.y = -0.028 * k;
+    drop.position.y = -0.032 * k;
     pivot.add(drop);
 
     const holder = new THREE.Group();
-    holder.position.y = -0.095 * k;
+    holder.position.y = -0.102 * k;
     pivot.add(holder);
 
     function markOwn(mesh) {
@@ -1148,7 +1213,7 @@
           const dt = Math.min(0.05, (ts - lastT) / 1000 || 0.016);
           lastT = ts;
           if (activeRig && activeRig.charmPivot) {
-            activeRig.charmPivot.rotation.z = Math.sin(ts * 0.004) * 0.14;
+            activeRig.charmPivot.rotation.z = Math.sin(ts * 0.004) * 0.10;
             if (activeRig.charmPivot.userData && activeRig.charmPivot.userData.holder) {
               activeRig.charmPivot.userData.holder.rotation.y = Math.sin(ts * 0.0018) * 0.42;
             }
@@ -1217,6 +1282,9 @@
         const THREE = window.THREE;
         const col = colorHexStr ? parseInt(String(colorHexStr).replace('#', ''), 16) : 0x38bdf8;
         const colAlt = altColorHexStr ? parseInt(String(altColorHexStr).replace('#', ''), 16) : col;
+        const isShotgun = String(curWeaponId || '').toLowerCase() === 'breaker';
+        const boltR = isShotgun ? 0.025 : 0.017;
+        const flashR = isShotgun ? 0.068 : 0.050;
         pivot.position.z -= 0.06;
 
         const muzzlePos = new THREE.Vector3();
@@ -1224,7 +1292,7 @@
         const fwdDir = new THREE.Vector3(0, 0, 1).applyQuaternion(pivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
 
         const flash = new THREE.Mesh(
-          new THREE.SphereGeometry(0.048, 8, 8),
+          new THREE.SphereGeometry(flashR, 8, 8),
           new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 })
         );
         flash.position.copy(muzzlePos);
@@ -1234,7 +1302,7 @@
         [0, 1].forEach(function (idx) {
           const boltCol = idx === 0 ? col : colAlt;
           const bLen = idx === 0 ? 0.56 : 0.42;
-          const boltGeo = new THREE.CylinderGeometry(0.015, 0.015, bLen, 8);
+          const boltGeo = new THREE.CylinderGeometry(boltR, boltR, bLen, 8);
           boltGeo.rotateX(Math.PI / 2);
           const bolt = new THREE.Mesh(
             boltGeo,

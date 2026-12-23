@@ -1,4 +1,4 @@
-/* arena3d_core.js - Laser Arena AR Clash 3D v3.9.0 (7-Gun Rig Profiles, 2-Bone Left-Hand IK, Hand-Snapped Gun, SWARM-40 Forward Lock, 4 Reference Poses) */
+/* arena3d_core.js - Laser Arena AR Clash 3D v3.9.3 (ROOT FIX: normBoneKey Bone Binding for RightArm/LeftArm/Shoulders/Legs, Real 2-Bone Left-Hand IK, Zero T-Pose From Frame 1, Smooth Shoulder+Elbow Sprint w/ Calm Left Hand, All 7-Gun Grip Profiles & Zero 404 Optional Anim Loads) */
 (function () {
   const ARENA_W = 44, ARENA_D = 34, PLAYER_RADIUS = 0.62;
   const DEFAULT_CAM = { dist: 2.25, height: 1.62, shoulder: 0.58, pitchBias: 0.04 };
@@ -17,15 +17,15 @@
     ]
   };
 
-  // प्रति-गन अलग रिग प्रोफ़ाइल (-Z = आगे, +Y = ऊपर, +X = दायाँ)
+  // Verified per-gun rig profiles inside gunMount (-Z = forward, +Y = up, +X = right)
   const DEFAULT_RIG_PROFILES = {
-    spark9:   { cls: 'pistol', len: 0.28, yawFlip: 0,       gripShift: [0.00, 0.032, -0.075], foregrip: [0.00, -0.045, -0.02], idleRot: [-1.14, 0.08, 0.0],  sprintRot: [0.68, 0.22, 0.0],  aimRot: [0.00, 0.00, 0.0] },
-    magno8:   { cls: 'pistol', len: 0.34, yawFlip: 0,       gripShift: [0.00, 0.036, -0.105], foregrip: [0.00, -0.048, -0.02], idleRot: [-1.12, 0.08, 0.0],  sprintRot: [0.64, 0.20, 0.0],  aimRot: [0.00, 0.00, 0.0] },
-    blitz5:   { cls: 'rifle',  len: 0.56, yawFlip: 0,       gripShift: [0.00, 0.040, -0.055], foregrip: [0.00, -0.022, -0.22], idleRot: [-0.48, 0.52, -0.06], sprintRot: [-0.22, 0.60, -0.04], aimRot: [0.00, 0.02, 0.0] },
-    kronos:   { cls: 'rifle',  len: 0.64, yawFlip: 0,       gripShift: [0.00, 0.045, -0.045], foregrip: [0.00, -0.020, -0.24], idleRot: [-0.46, 0.50, -0.06], sprintRot: [-0.20, 0.58, -0.04], aimRot: [0.00, 0.02, 0.0] },
-    voltex:   { cls: 'rifle',  len: 0.50, yawFlip: 0,       gripShift: [0.00, 0.042, -0.040], foregrip: [0.00, -0.052, -0.17], idleRot: [-0.46, 0.54, -0.06], sprintRot: [-0.20, 0.62, -0.04], aimRot: [0.00, 0.02, 0.0] },
-    breaker:  { cls: 'rifle',  len: 0.68, yawFlip: 0,       gripShift: [0.00, 0.036, -0.085], foregrip: [0.00, -0.026, -0.27], idleRot: [-0.44, 0.48, -0.05], sprintRot: [-0.18, 0.56, -0.03], aimRot: [0.00, 0.02, 0.0] },
-    swarm40:  { cls: 'rifle',  len: 0.48, yawFlip: Math.PI, gripShift: [0.00, 0.035, -0.045], foregrip: [0.00, -0.036, -0.16], idleRot: [-0.45, 0.52, -0.06], sprintRot: [-0.20, 0.60, -0.04], aimRot: [0.00, 0.02, 0.0] }
+    spark9:   { cls: 'pistol', len: 0.28, yawFlip: 0,       gripShift: [0.00, 0.055, -0.075], foregrip: [-0.012, -0.032,  0.010], idleRot: [-1.32, 0.06,  0.00], sprintRot: [ 0.56, 0.16,  0.00], aimRot: [0.00, 0.00, 0.00] },
+    magno8:   { cls: 'pistol', len: 0.34, yawFlip: 0,       gripShift: [0.00, 0.055, -0.110], foregrip: [-0.012, -0.032,  0.012], idleRot: [-1.30, 0.06,  0.00], sprintRot: [ 0.52, 0.14,  0.00], aimRot: [0.00, 0.00, 0.00] },
+    blitz5:   { cls: 'rifle',  len: 0.56, yawFlip: 0,       gripShift: [0.00, 0.042, -0.055], foregrip: [ 0.000, -0.024, -0.220], idleRot: [-0.36, 0.62, -0.08], sprintRot: [-0.10, 0.66, -0.05], aimRot: [0.00, 0.02, 0.00] },
+    kronos:   { cls: 'rifle',  len: 0.64, yawFlip: 0,       gripShift: [0.00, 0.045, -0.045], foregrip: [ 0.000, -0.022, -0.240], idleRot: [-0.35, 0.60, -0.08], sprintRot: [-0.08, 0.64, -0.05], aimRot: [0.00, 0.02, 0.00] },
+    voltex:   { cls: 'rifle',  len: 0.50, yawFlip: 0,       gripShift: [0.00, 0.050, -0.045], foregrip: [ 0.000, -0.048, -0.160], idleRot: [-0.36, 0.64, -0.08], sprintRot: [-0.10, 0.68, -0.05], aimRot: [0.00, 0.02, 0.00] },
+    breaker:  { cls: 'rifle',  len: 0.68, yawFlip: 0,       gripShift: [0.00, 0.040, -0.075], foregrip: [ 0.000, -0.026, -0.280], idleRot: [-0.34, 0.58, -0.07], sprintRot: [-0.08, 0.62, -0.04], aimRot: [0.00, 0.02, 0.00] },
+    swarm40:  { cls: 'rifle',  len: 0.48, yawFlip: Math.PI, gripShift: [0.00, 0.042, -0.015], foregrip: [ 0.000, -0.032, -0.130], idleRot: [-0.35, 0.62, -0.08], sprintRot: [-0.10, 0.66, -0.05], aimRot: [0.00, 0.02, 0.00] }
   };
 
   function getWeaponRigProfile(wId) {
@@ -45,8 +45,6 @@
     };
   }
 
-  const OPTIONAL_ANIM_PATHS = { idle: 'models/anim_idle.glb', walk: 'models/anim_run.glb', sprint: 'models/anim_sprint.glb' };
-  const optionalClipCache = {}, optionalClipPromises = {};
   const BONE_ALIAS_RULES = [
     ['hips', /^(hips|pelvis|root|hip)$/i], ['spine', /^(spine|spine01|torso)$/i], ['spine1', /^(spine1|spine02|abdomen)$/i],
     ['spine2', /^(spine2|spine03|chest|upperchest)$/i], ['neck', /^(neck|neck01)$/i], ['head', /^(head|headtop)$/i],
@@ -58,6 +56,7 @@
     ['leftfoot', /^(leftfoot|lfoot|footl)$/i], ['rightupleg', /^(rightupleg|rightthigh|rthigh|thighr|uplegr|rupleg)$/i],
     ['rightleg', /^(rightleg|rightcalf|rightshin|rcalf|calfr|legr|rleg)$/i], ['rightfoot', /^(rightfoot|rfoot|footr)$/i]
   ];
+
   const OBSTACLES = [
     { x: 0, z: 0, w: 5.8, d: 1.4, h: 1.8, kind: 'container_slate', code: 'LA-00' },
     { x: -8.6, z: -1.4, w: 3.6, d: 2.6, h: 2.45, kind: 'container_rust', code: 'B-07' },
@@ -69,6 +68,8 @@
   ];
 
   let _v1, _v2, _v3, _v4, _v5, _v6, _q1, _q2, _q3;
+  let _rigLoggedOnce = false;
+
   function scratch() {
     if (_v1 || !window.THREE) return;
     const T = window.THREE;
@@ -76,10 +77,12 @@
     _v4 = new T.Vector3(); _v5 = new T.Vector3(); _v6 = new T.Vector3();
     _q1 = new T.Quaternion(); _q2 = new T.Quaternion(); _q3 = new T.Quaternion();
   }
+
   function getPaletteForUnit(team, idx) {
     const list = DRESS_PALETTES[team === 'BRAVO' ? 'BRAVO' : 'ALPHA'];
     return list[Math.max(0, idx) % list.length];
   }
+
   function normBoneKey(raw) {
     const c = String(raw || '').replace(/^.*\|/, '').replace(/^.*:/, '').replace(/valvebiped[_]?/gi, '')
       .replace(/mixamorig\d*[:_]?/gi, '').replace(/bip0*\d+[_]?/gi, '').replace(/j_bip_/gi, '')
@@ -87,6 +90,7 @@
     for (let i = 0; i < BONE_ALIAS_RULES.length; i++) if (BONE_ALIAS_RULES[i][1].test(c)) return BONE_ALIAS_RULES[i][0];
     return c;
   }
+
   function stripRootMotionFromClip(clip, allowY) {
     const T = window.THREE; if (!clip || !T || !Array.isArray(clip.tracks)) return clip;
     const tracks = [];
@@ -104,18 +108,10 @@
     }
     return new T.AnimationClip(clip.name || 'locked', clip.duration, tracks);
   }
-  function loadOptionalAnimClip(kind) {
-    const p = OPTIONAL_ANIM_PATHS[kind]; if (!p) return Promise.resolve(null);
-    if (optionalClipCache[kind] !== undefined) return Promise.resolve(optionalClipCache[kind]);
-    if (optionalClipPromises[kind]) return optionalClipPromises[kind];
-    if (!window.LW || !window.LW.w3d || !window.LW.w3d.loadGLB) return Promise.resolve(null);
-    optionalClipPromises[kind] = window.LW.w3d.loadGLB(p).then(function (g) {
-      const c = (g && Array.isArray(g.animations) && g.animations[0]) || null;
-      optionalClipCache[kind] = c; delete optionalClipPromises[kind]; return c;
-    }).catch(function () { optionalClipCache[kind] = null; delete optionalClipPromises[kind]; return null; });
-    return optionalClipPromises[kind];
-  }
-  function preloadAnims() { loadOptionalAnimClip('idle'); loadOptionalAnimClip('walk'); loadOptionalAnimClip('sprint'); }
+
+  // No-op kept for API compatibility (models/ has no optional anim_*.glb files, avoiding 404 console spam)
+  function preloadAnims() {}
+
   function retargetClipToRig(raw, boneMap, lockPos) {
     const T = window.THREE; if (!raw || !T || !boneMap) return null;
     const tracks = []; let m = 0;
@@ -192,53 +188,140 @@
     return { body: grp, lLeg: lLeg, rLeg: rLeg };
   }
 
-  // ===== RIG FINDER & 2-BONE IK =====
-  function findRigNodes(clonedRoot, bodyGrp) {
+  // ===== BONE MAP & FIXED RIG FINDER (Matches mixamorig:RightArm / LeftArm / Shoulders / Legs!) =====
+  function buildBoneMap(root) {
+    const map = {};
+    root.traverse(function (n) {
+      if (n.isBone || n.type === 'Bone' || /mixamorig|bip01|valve|arm|leg|spine|hips|head|shoulder|clavicle/i.test(n.name || '')) {
+        const k = normBoneKey(n.name);
+        if (k && (!map[k] || (n.isBone && !map[k].isBone))) {
+          map[k] = n;
+        }
+      }
+    });
+    return map;
+  }
+
+  function findRigNodes(clonedRoot, bodyGrp, existingBoneMap) {
     scratch();
+    const bm = existingBoneMap || buildBoneMap(clonedRoot);
     const cands = [];
-    clonedRoot.traverse(function (o) { if (o !== clonedRoot && (o.isBone || (o.type === 'Object3D' && o.name) || (o.type === 'Group' && o.name))) cands.push(o); });
-    function cl(s) { return String(s || '').toLowerCase().replace(/mixamorig\d*[:_]?/g, '').replace(/bip0\d[_ ]?/g, '').replace(/def[-_]/g, '').replace(/j_bip_/g, ''); }
-    function isS(n, sd) { return sd === 'R' ? /(right|_r\b|\.r\b|\br_|^r(?=[a-z]*(arm|hand|leg|thigh|calf|shin|knee|foot|wrist|elbow|clav|shoulder))|r_upper|r_lower|r_fore)/.test(n) : /(left|_l\b|\.l\b|\bl_|^l(?=[a-z]*(arm|hand|leg|thigh|calf|shin|knee|foot|wrist|elbow|clav|shoulder))|l_upper|l_lower|l_fore)/.test(n); }
-    function pk(fn) { let b = null; for (let i = 0; i < cands.length; i++) { const o = cands[i]; if (fn(cl(o.name))) { if (o.isBone) return o; if (!b) b = o; } } return b; }
+    clonedRoot.traverse(function (o) {
+      if (o !== clonedRoot && (o.isBone || (o.type === 'Object3D' && o.name) || (o.type === 'Group' && o.name))) {
+        cands.push(o);
+      }
+    });
+    function cl(s) {
+      return String(s || '').toLowerCase()
+        .replace(/mixamorig\d*[:_]?/g, '')
+        .replace(/bip0\d[_ ]?/g, '')
+        .replace(/def[-_]/g, '')
+        .replace(/j_bip_/g, '');
+    }
+    function isS(n, sd) {
+      return sd === 'R'
+        ? /(right|_r\b|\.r\b|\br_|^r(?=[a-z]*(arm|hand|leg|thigh|calf|shin|knee|foot|wrist|elbow|clav|shoulder))|r_upper|r_lower|r_fore)/.test(n)
+        : /(left|_l\b|\.l\b|\bl_|^l(?=[a-z]*(arm|hand|leg|thigh|calf|shin|knee|foot|wrist|elbow|clav|shoulder))|l_upper|l_lower|l_fore)/.test(n);
+    }
+    function pk(fn) {
+      let b = null;
+      for (let i = 0; i < cands.length; i++) {
+        const o = cands[i];
+        if (fn(cl(o.name))) {
+          if (o.isBone) return o;
+          if (!b) b = o;
+        }
+      }
+      return b;
+    }
+
     const rig = {
-      rUpperArm: pk(function (n) { return isS(n, 'R') && /(upper.?arm|upperarm|up.?arm|^arm\b|\barm[_.]?r$|r_arm|bicep|humerus)/.test(n) && !/(fore|lower|hand|wrist|twist)/.test(n); }),
-      rForeArm:  pk(function (n) { return isS(n, 'R') && /(fore.?arm|lower.?arm|elbow)/.test(n) && !/(hand|wrist|twist)/.test(n); }),
-      rHand:     pk(function (n) { return isS(n, 'R') && /(hand|wrist)/.test(n) && !/(finger|thumb|index|middle|ring|pinky|palm|end)/.test(n); }),
-      lUpperArm: pk(function (n) { return isS(n, 'L') && /(upper.?arm|upperarm|up.?arm|^arm\b|\barm[_.]?l$|l_arm|bicep|humerus)/.test(n) && !/(fore|lower|hand|wrist|twist)/.test(n); }),
-      lForeArm:  pk(function (n) { return isS(n, 'L') && /(fore.?arm|lower.?arm|elbow)/.test(n) && !/(hand|wrist|twist)/.test(n); }),
-      lHand:     pk(function (n) { return isS(n, 'L') && /(hand|wrist)/.test(n) && !/(finger|thumb|index|middle|ring|pinky|palm|end)/.test(n); }),
-      rThigh:    pk(function (n) { return isS(n, 'R') && /(up.?leg|upper.?leg|thigh|hip)/.test(n) && !/(calf|shin|lower|knee|foot|twist)/.test(n); }),
-      rCalf:     pk(function (n) { return isS(n, 'R') && /(lower.?leg|calf|shin|knee|\bleg\b)/.test(n) && !/(up|upper|thigh|foot|toe|twist)/.test(n); }),
-      rFoot:     pk(function (n) { return isS(n, 'R') && /(foot|ankle)/.test(n) && !/(toe|end)/.test(n); }),
-      lThigh:    pk(function (n) { return isS(n, 'L') && /(up.?leg|upper.?leg|thigh|hip)/.test(n) && !/(calf|shin|lower|knee|foot|twist)/.test(n); }),
-      lCalf:     pk(function (n) { return isS(n, 'L') && /(lower.?leg|calf|shin|knee|\bleg\b)/.test(n) && !/(up|upper|thigh|foot|toe|twist)/.test(n); }),
-      lFoot:     pk(function (n) { return isS(n, 'L') && /(foot|ankle)/.test(n) && !/(toe|end)/.test(n); }),
-      spine:     pk(function (n) { return /(spine[12]?|chest|upper.?body|torso)/.test(n) && !/(neck|head|end)/.test(n); }),
-      head:      pk(function (n) { return /\bhead\b/.test(n) && !/(end|top)/.test(n); }),
+      rShoulder: bm.rightshoulder || pk(function (n) { return isS(n, 'R') && /(shoulder|clavicle)/.test(n) && !/(arm|hand|end)/.test(n); }),
+      lShoulder: bm.leftshoulder  || pk(function (n) { return isS(n, 'L') && /(shoulder|clavicle)/.test(n) && !/(arm|hand|end)/.test(n); }),
+      rUpperArm: bm.rightarm      || pk(function (n) { return isS(n, 'R') && /(upper.?arm|upperarm|up.?arm|right.?arm|\barm\b|\barm[_.]?r$|r_arm|bicep|humerus)/.test(n) && !/(fore|lower|hand|wrist|twist|shoulder|clav)/.test(n); }),
+      rForeArm:  bm.rightforearm  || pk(function (n) { return isS(n, 'R') && /(fore.?arm|lower.?arm|elbow)/.test(n) && !/(hand|wrist|twist|end)/.test(n); }),
+      rHand:     bm.righthand     || pk(function (n) { return isS(n, 'R') && /(hand|wrist)/.test(n) && !/(finger|thumb|index|middle|ring|pinky|palm|end)/.test(n); }),
+      lUpperArm: bm.leftarm       || pk(function (n) { return isS(n, 'L') && /(upper.?arm|upperarm|up.?arm|left.?arm|\barm\b|\barm[_.]?l$|l_arm|bicep|humerus)/.test(n) && !/(fore|lower|hand|wrist|twist|shoulder|clav)/.test(n); }),
+      lForeArm:  bm.leftforearm   || pk(function (n) { return isS(n, 'L') && /(fore.?arm|lower.?arm|elbow)/.test(n) && !/(hand|wrist|twist|end)/.test(n); }),
+      lHand:     bm.lefthand      || pk(function (n) { return isS(n, 'L') && /(hand|wrist)/.test(n) && !/(finger|thumb|index|middle|ring|pinky|palm|end)/.test(n); }),
+      rThigh:    bm.rightupleg    || pk(function (n) { return isS(n, 'R') && /(up.?leg|upper.?leg|thigh)/.test(n) && !/(calf|shin|lower|knee|foot|twist|end)/.test(n); }),
+      rCalf:     bm.rightleg      || pk(function (n) { return isS(n, 'R') && /(lower.?leg|calf|shin|knee|right.?leg|\bleg\b)/.test(n) && !/(up|upper|thigh|foot|toe|twist|end)/.test(n); }),
+      rFoot:     bm.rightfoot     || pk(function (n) { return isS(n, 'R') && /(foot|ankle)/.test(n) && !/(toe|end)/.test(n); }),
+      lThigh:    bm.leftupleg     || pk(function (n) { return isS(n, 'L') && /(up.?leg|upper.?leg|thigh)/.test(n) && !/(calf|shin|lower|knee|foot|twist|end)/.test(n); }),
+      lCalf:     bm.leftleg       || pk(function (n) { return isS(n, 'L') && /(lower.?leg|calf|shin|knee|left.?leg|\bleg\b)/.test(n) && !/(up|upper|thigh|foot|toe|twist|end)/.test(n); }),
+      lFoot:     bm.leftfoot      || pk(function (n) { return isS(n, 'L') && /(foot|ankle)/.test(n) && !/(toe|end)/.test(n); }),
+      spine:     bm.spine2 || bm.spine1 || bm.spine || pk(function (n) { return /(spine[12]?|chest|upper.?body|torso)/.test(n) && !/(neck|head|end)/.test(n); }),
+      head:      bm.head || pk(function (n) { return /\bhead\b/.test(n) && !/(end|top)/.test(n); }),
       restQuats: {}
     };
-    function child(nd) { if (!nd || !nd.children) return null; for (let i = 0; i < nd.children.length; i++) if (nd.children[i].isBone) return nd.children[i]; return nd.children[0] || null; }
-    if (rig.rUpperArm && !rig.rForeArm) rig.rForeArm = child(rig.rUpperArm);
-    if (rig.rForeArm && !rig.rHand) rig.rHand = child(rig.rForeArm);
-    if (rig.lUpperArm && !rig.lForeArm) rig.lForeArm = child(rig.lUpperArm);
-    if (rig.lForeArm && !rig.lHand) rig.lHand = child(rig.lForeArm);
-    if (rig.rThigh && !rig.rCalf) rig.rCalf = child(rig.rThigh);
-    if (rig.rCalf && !rig.rFoot) rig.rFoot = child(rig.rCalf);
-    if (rig.lThigh && !rig.lCalf) rig.lCalf = child(rig.lThigh);
-    if (rig.lCalf && !rig.lFoot) rig.lFoot = child(rig.lCalf);
+
+    function bestChild(nd) {
+      if (!nd || !nd.children) return null;
+      for (let i = 0; i < nd.children.length; i++) {
+        const ch = nd.children[i];
+        if (ch.isBone && !/(end|top|twist|finger|thumb|toe)/i.test(ch.name || '')) return ch;
+      }
+      for (let i = 0; i < nd.children.length; i++) {
+        if (nd.children[i].isBone) return nd.children[i];
+      }
+      return nd.children[0] || null;
+    }
+
+    if (rig.rUpperArm && !rig.rForeArm) rig.rForeArm = bestChild(rig.rUpperArm);
+    if (rig.rForeArm && !rig.rHand) rig.rHand = bestChild(rig.rForeArm);
+    if (rig.lUpperArm && !rig.lForeArm) rig.lForeArm = bestChild(rig.lUpperArm);
+    if (rig.lForeArm && !rig.lHand) rig.lHand = bestChild(rig.lForeArm);
+    if (rig.rThigh && !rig.rCalf) rig.rCalf = bestChild(rig.rThigh);
+    if (rig.rCalf && !rig.rFoot) rig.rFoot = bestChild(rig.rCalf);
+    if (rig.lThigh && !rig.lCalf) rig.lCalf = bestChild(rig.lThigh);
+    if (rig.lCalf && !rig.lFoot) rig.lFoot = bestChild(rig.lCalf);
+
     bodyGrp.updateMatrixWorld(true);
+    // Guarantee right side = +X, left side = -X (soldier faces -Z after wrap.rotation.y = Math.PI)
     if (rig.rUpperArm && rig.lUpperArm) {
       rig.rUpperArm.getWorldPosition(_v1); rig.lUpperArm.getWorldPosition(_v2);
       bodyGrp.worldToLocal(_v1); bodyGrp.worldToLocal(_v2);
-      if (_v1.x < _v2.x) { let t = rig.rUpperArm; rig.rUpperArm = rig.lUpperArm; rig.lUpperArm = t; t = rig.rForeArm; rig.rForeArm = rig.lForeArm; rig.lForeArm = t; t = rig.rHand; rig.rHand = rig.lHand; rig.lHand = t; }
+      if (_v1.x < _v2.x) {
+        let t = rig.rShoulder; rig.rShoulder = rig.lShoulder; rig.lShoulder = t;
+        t = rig.rUpperArm; rig.rUpperArm = rig.lUpperArm; rig.lUpperArm = t;
+        t = rig.rForeArm; rig.rForeArm = rig.lForeArm; rig.lForeArm = t;
+        t = rig.rHand; rig.rHand = rig.lHand; rig.lHand = t;
+      }
     }
     if (rig.rThigh && rig.lThigh) {
       rig.rThigh.getWorldPosition(_v1); rig.lThigh.getWorldPosition(_v2);
       bodyGrp.worldToLocal(_v1); bodyGrp.worldToLocal(_v2);
-      if (_v1.x < _v2.x) { let t = rig.rThigh; rig.rThigh = rig.lThigh; rig.lThigh = t; t = rig.rCalf; rig.rCalf = rig.lCalf; rig.lCalf = t; t = rig.rFoot; rig.rFoot = rig.lFoot; rig.lFoot = t; }
+      if (_v1.x < _v2.x) {
+        let t = rig.rThigh; rig.rThigh = rig.lThigh; rig.lThigh = t;
+        t = rig.rCalf; rig.rCalf = rig.lCalf; rig.lCalf = t;
+        t = rig.rFoot; rig.rFoot = rig.lFoot; rig.lFoot = t;
+      }
     }
-    ['rUpperArm', 'rForeArm', 'rHand', 'lUpperArm', 'lForeArm', 'lHand', 'rThigh', 'rCalf', 'lThigh', 'lCalf', 'spine', 'head'].forEach(function (k) { if (rig[k]) rig.restQuats[k] = rig[k].quaternion.clone(); });
-    rig.hasArms = !!(rig.rUpperArm && rig.rForeArm); rig.hasLegs = !!(rig.rThigh && rig.rCalf && rig.lThigh && rig.lCalf);
+
+    ['rShoulder', 'lShoulder', 'rUpperArm', 'rForeArm', 'rHand', 'lUpperArm', 'lForeArm', 'lHand', 'rThigh', 'rCalf', 'rFoot', 'lThigh', 'lCalf', 'lFoot', 'spine', 'head'].forEach(function (k) {
+      if (rig[k]) rig.restQuats[k] = rig[k].quaternion.clone();
+    });
+    rig.hasArms = !!(rig.rUpperArm && rig.rForeArm);
+    rig.hasLegs = !!(rig.rThigh && rig.rCalf && rig.lThigh && rig.lCalf);
+
+    if (!_rigLoggedOnce) {
+      _rigLoggedOnce = true;
+      try {
+        console.info('[Clash3D Rig v3.9.3]', {
+          rShoulder: rig.rShoulder && rig.rShoulder.name,
+          rUpperArm: rig.rUpperArm && rig.rUpperArm.name,
+          rForeArm: rig.rForeArm && rig.rForeArm.name,
+          rHand: rig.rHand && rig.rHand.name,
+          lUpperArm: rig.lUpperArm && rig.lUpperArm.name,
+          lForeArm: rig.lForeArm && rig.lForeArm.name,
+          lHand: rig.lHand && rig.lHand.name,
+          rThigh: rig.rThigh && rig.rThigh.name,
+          rCalf: rig.rCalf && rig.rCalf.name,
+          lThigh: rig.lThigh && rig.lThigh.name,
+          lCalf: rig.lCalf && rig.lCalf.name
+        });
+      } catch (e) {}
+    }
     return rig;
   }
 
@@ -253,10 +336,12 @@
     bone.parent.getWorldQuaternion(_q3).invert();
     bone.quaternion.copy(_q3).multiply(_q2); bone.updateWorldMatrix(true, true);
   }
+
   function aimBoneLocal(bone, childBone, rootQ, dx, dy, dz) {
     _v5.set(dx, dy, dz).normalize().applyQuaternion(rootQ);
     aimBoneWorldDir(bone, childBone, _v5);
   }
+
   function solveTwoBoneArmIK(upperBone, foreBone, handBone, targetWorldPos, rootQ, poleLocal) {
     if (!upperBone || !foreBone || !handBone || !upperBone.parent) return;
     scratch();
@@ -267,10 +352,10 @@
     _v4.subVectors(targetWorldPos, _v1);
     const rawD = _v4.length(); if (rawD < 1e-4) return;
     const d = Math.max(0.08, Math.min((l1 + l2) * 0.985, rawD));
-    _v4.divideScalar(rawD); // dir to target
+    _v4.divideScalar(rawD);
     const cosA = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
     const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-    const px = poleLocal ? poleLocal[0] : -0.42, py = poleLocal ? poleLocal[1] : -0.88, pz = poleLocal ? poleLocal[2] : 0.22;
+    const px = poleLocal ? poleLocal[0] : -0.50, py = poleLocal ? poleLocal[1] : -0.82, pz = poleLocal ? poleLocal[2] : 0.20;
     _v6.set(px, py, pz).applyQuaternion(rootQ);
     _v6.addScaledVector(_v4, -_v6.dot(_v4));
     if (_v6.lengthSq() < 1e-5) _v6.set(0, -1, 0).applyQuaternion(rootQ);
@@ -284,22 +369,29 @@
     _v5.subVectors(targetWorldPos, _v2);
     aimBoneWorldDir(foreBone, handBone, _v5);
   }
+
   function applyAimPitchToUpperBody(rig, soldierRoot, bodyGrp, aimPitch) {
     if (!rig || !rig.spine || !rig.spine.parent) return;
     scratch(); const c = Math.max(-0.56, Math.min(0.56, aimPitch || 0)); if (Math.abs(c) < 0.012) return;
     try {
       soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
       _v1.set(1, 0, 0).applyQuaternion(_q1).normalize();
-      _q2.setFromAxisAngle(_v1, c * 0.55); rig.spine.getWorldQuaternion(_q3); _q3.premultiply(_q2);
+      _q2.setFromAxisAngle(_v1, c * 0.50); rig.spine.getWorldQuaternion(_q3); _q3.premultiply(_q2);
       rig.spine.parent.getWorldQuaternion(_q1).invert(); rig.spine.quaternion.copy(_q1).multiply(_q3); rig.spine.updateWorldMatrix(true, true);
       if (rig.head && rig.head.parent) {
-        _q2.setFromAxisAngle(_v1, c * 0.35); rig.head.getWorldQuaternion(_q3); _q3.premultiply(_q2);
+        _q2.setFromAxisAngle(_v1, c * 0.36); rig.head.getWorldQuaternion(_q3); _q3.premultiply(_q2);
         rig.head.parent.getWorldQuaternion(_q1).invert(); rig.head.quaternion.copy(_q1).multiply(_q3); rig.head.updateWorldMatrix(true, true);
       }
     } catch (e) {}
   }
 
-  // ===== GUN SNAP + LEFT-HAND IK LOCK =====
+  function resetRest(rig) {
+    Object.keys(rig.restQuats).forEach(function (k) {
+      if (rig[k]) rig[k].quaternion.copy(rig.restQuats[k]);
+    });
+  }
+
+  // ===== GUN SNAP TO RIGHT PALM + 2-BONE LEFT-HAND IK =====
   function syncUnitGunAndLeftHand(modelObj, mode, weaponId, aimPitch, walkPhase) {
     if (!modelObj || !modelObj.rig || !modelObj.gunMount || !modelObj.bodyGrp) return;
     const rig = modelObj.rig, bodyGrp = modelObj.bodyGrp, gm = modelObj.gunMount;
@@ -310,7 +402,7 @@
     bodyGrp.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
     const rootQ = _q1.clone();
 
-    // 1. गन को सीधे दाएँ हाथ की हथेली (rHand + palm offset) पर स्नैप करें
+    // 1. Snap gun grip straight into right hand palm
     rig.rHand.getWorldPosition(_v1);
     if (rig.rForeArm) {
       rig.rForeArm.getWorldPosition(_v2); _v3.subVectors(_v1, _v2);
@@ -320,68 +412,71 @@
     gm.position.copy(_v1);
     gm.rotation.order = 'YXZ';
     const rot = mode === 'sprint' ? prof.sprintRot : (mode === 'idle' ? prof.idleRot : prof.aimRot);
-    const pitchAdd = (mode === 'aim') ? (aimPitch || 0) : (mode === 'sprint' && isPistol ? Math.sin(walkPhase || 0) * 0.05 : 0);
+    const pitchAdd = (mode === 'aim') ? (aimPitch || 0) : (mode === 'sprint' && isPistol ? Math.sin(walkPhase || 0) * 0.03 : 0);
     gm.rotation.set(rot[0] + pitchAdd, rot[1], rot[2]);
     if (modelObj.weaponRig && modelObj.weaponRig.group) {
       modelObj.weaponRig.group.position.set(prof.gripShift[0], prof.gripShift[1], prof.gripShift[2]);
     }
     bodyGrp.updateMatrixWorld(true);
 
-    // 2. बायाँ हाथ: Pistol Idle/Sprint में मुक्त, बाकी सब में 2-Bone IK से ठीक ग्रिप/हैंडगार्ड पर लॉक!
+    // 2. Left hand IK:
+    //    - Pistol Idle/Sprint: relaxed / calm near waist (NO IK grab!)
+    //    - Pistol Aim/Joystick-Walk: 2-Bone IK cups right beneath pistol grip!
+    //    - ALL Rifles/SMGs/Shotgun: ALWAYS 2-Bone IK locked onto foregrip!
     if (rig.lUpperArm && rig.lForeArm && rig.lHand) {
       if (isPistol && mode === 'aim') {
-        _v4.set(prof.foregrip[0] - 0.015, prof.foregrip[1], prof.foregrip[2]);
+        _v4.set(prof.foregrip[0], prof.foregrip[1], prof.foregrip[2]);
         gm.localToWorld(_v4);
-        solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _v4, rootQ, [-0.55, -0.78, 0.25]);
+        solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _v4, rootQ, [-0.58, -0.78, 0.22]);
       } else if (!isPistol) {
         _v4.set(prof.foregrip[0], prof.foregrip[1], prof.foregrip[2]);
         gm.localToWorld(_v4);
-        solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _v4, rootQ, [-0.46, -0.88, 0.16]);
+        solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _v4, rootQ, [-0.52, -0.82, 0.18]);
       }
     }
     bodyGrp.updateMatrixWorld(true);
   }
+
   function nudgeLeftHandTowardPistol(rig) {
     if (!rig || !rig.lUpperArm || !rig.lForeArm || !rig.lHand || !rig.rHand) return;
     scratch(); rig.rHand.getWorldPosition(_v4); _v4.y -= 0.045;
     _q1.identity();
-    solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _v4, _q1, [-0.55, -0.78, 0.25]);
+    solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _v4, _q1, [-0.58, -0.78, 0.22]);
   }
-  function resetRest(rig) {
-    Object.keys(rig.restQuats).forEach(function (k) { if (rig[k]) rig[k].quaternion.copy(rig.restQuats[k]); });
-  }
+
   function poseLegs(rig, rootQ, walkPhase, moving, crouching, sprint) {
     if (!rig.hasLegs) return;
-    const sw = moving ? Math.sin(walkPhase || 0) : 0, amp = sprint ? 0.68 : 0.44;
+    const sw = moving ? Math.sin(walkPhase || 0) : 0, amp = sprint ? 0.66 : 0.42;
     if (crouching) {
       aimBoneLocal(rig.lThigh, rig.lCalf, rootQ, -0.08, -0.56, -0.82); if (rig.lFoot) aimBoneLocal(rig.lCalf, rig.lFoot, rootQ, 0, -0.82, 0.56);
-      aimBoneLocal(rig.rThigh, rig.rCalf, rootQ, 0.08, -0.76, -0.64); if (rig.rFoot) aimBoneLocal(rig.rCalf, rig.rFoot, rootQ, 0, -0.55, 0.84);
+      aimBoneLocal(rig.rThigh, rig.rCalf, rootQ,  0.08, -0.76, -0.64); if (rig.rFoot) aimBoneLocal(rig.rCalf, rig.rFoot, rootQ, 0, -0.55, 0.84);
     } else if (moving) {
-      aimBoneLocal(rig.lThigh, rig.lCalf, rootQ, -0.06, -0.88, -amp * sw); if (rig.lFoot) aimBoneLocal(rig.lCalf, rig.lFoot, rootQ, 0, -0.92, Math.max(0.05, -sw) * (sprint ? 0.82 : 0.60));
-      aimBoneLocal(rig.rThigh, rig.rCalf, rootQ, 0.06, -0.88, amp * sw); if (rig.rFoot) aimBoneLocal(rig.rCalf, rig.rFoot, rootQ, 0, -0.92, Math.max(0.05, sw) * (sprint ? 0.82 : 0.60));
+      aimBoneLocal(rig.lThigh, rig.lCalf, rootQ, -0.06, -0.88, -amp * sw); if (rig.lFoot) aimBoneLocal(rig.lCalf, rig.lFoot, rootQ, 0, -0.92, Math.max(0.06, -sw) * (sprint ? 0.82 : 0.58));
+      aimBoneLocal(rig.rThigh, rig.rCalf, rootQ,  0.06, -0.88,  amp * sw); if (rig.rFoot) aimBoneLocal(rig.rCalf, rig.rFoot, rootQ, 0, -0.92, Math.max(0.06,  sw) * (sprint ? 0.82 : 0.58));
     } else {
-      aimBoneLocal(rig.lThigh, rig.lCalf, rootQ, -0.08, -0.98, -0.06); if (rig.lFoot) aimBoneLocal(rig.lCalf, rig.lFoot, rootQ, 0, -0.98, 0.10);
-      aimBoneLocal(rig.rThigh, rig.rCalf, rootQ, 0.08, -0.98, 0.06); if (rig.rFoot) aimBoneLocal(rig.rCalf, rig.rFoot, rootQ, 0, -0.98, 0.10);
+      aimBoneLocal(rig.lThigh, rig.lCalf, rootQ, -0.07, -0.98, -0.05); if (rig.lFoot) aimBoneLocal(rig.lCalf, rig.lFoot, rootQ, 0, -0.98, 0.08);
+      aimBoneLocal(rig.rThigh, rig.rCalf, rootQ,  0.07, -0.98,  0.05); if (rig.rFoot) aimBoneLocal(rig.rCalf, rig.rFoot, rootQ, 0, -0.98, 0.08);
     }
   }
 
-  // ===== 4 REFERENCE POSES (IMAGES 1, 2, 3, 4) =====
+  // ===== 4 REFERENCE POSES (ZERO T-POSE, NATURAL SHOULDER+ELBOW, CALM LEFT ARM IN PISTOL SPRINT) =====
   function applyLowReadyArmsToRig(rig, soldierRoot, bodyGrp, breathTime, isPistol) {
     if (!rig) return; scratch(); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
-    const rootQ = _q1.clone(), br = Math.sin((breathTime || 0) * 0.0028) * 0.015;
+    const rootQ = _q1.clone(), br = Math.sin((breathTime || 0) * 0.0028) * 0.012;
     if (isPistol) {
-      // Image 2: Pistol / Revolver शांत — दायाँ हाथ जांघ के बगल सीधा नीचे, बायाँ हाथ साइड में रिलैक्स
-      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, 0.14, -0.96 + br, -0.16);
-      if (rig.rForeArm && rig.rHand) aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, 0.04, -0.92, -0.34);
-      if (rig.lUpperArm && rig.lForeArm) aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, -0.16, -0.97 + br, -0.06);
-      if (rig.lForeArm && rig.lHand) aimBoneLocal(rig.lForeArm, rig.lHand, rootQ, 0.04, -0.94, -0.22);
+      // Ref: Pistol Standing Calm — both arms hang naturally beside hips, barrel points down
+      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.14, -0.96 + br, -0.18);
+      if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ,  0.06, -0.92,      -0.34);
+      if (rig.lUpperArm && rig.lForeArm) aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, -0.18, -0.97 + br, -0.06);
+      if (rig.lForeArm  && rig.lHand)    aimBoneLocal(rig.lForeArm,  rig.lHand,    rootQ, -0.08, -0.96,      -0.18);
     } else {
-      // Image 4: Rifle / SMG / Shotgun शांत — कमर के आगे तिरछा Low-Ready
-      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, 0.16, -0.82 + br, -0.52);
-      if (rig.rForeArm && rig.rHand) aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, -0.28, -0.20, -0.94);
+      // Ref: Rifle/SMG/Shotgun Standing Calm — diagonal Low-Ready across lower waist
+      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.18, -0.86 + br, -0.46);
+      if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ, -0.36, -0.22,      -0.90);
     }
     soldierRoot.updateMatrixWorld(true);
   }
+
   function applyLowReadyPose(rig, soldierRoot, bodyGrp, crouching, breathTime, isPistol, modelObj) {
     if (!rig) return; scratch(); resetRest(rig); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
     const rootQ = _q1.clone();
@@ -390,35 +485,52 @@
     soldierRoot.updateMatrixWorld(true);
     if (modelObj) syncUnitGunAndLeftHand(modelObj, 'idle', modelObj.weaponId, 0, 0);
   }
+
   function applySprintPose(rig, soldierRoot, bodyGrp, walkPhase, moving, crouching, isPistol, modelObj) {
-    if (!rig) return; scratch(); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
-    const rootQ = _q1.clone(), sw = moving ? Math.sin(walkPhase || 0) : 0;
+    if (!rig) return; scratch(); resetRest(rig); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
+    const rootQ = _q1.clone();
     if (isPistol) {
-      // Image 1: Pistol Sprint — दायाँ हाथ ऊपर छाती/कंधे के पास, बायाँ मुक्त झूले
-      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, 0.18, -0.56, -0.80);
-      if (rig.rForeArm && rig.rHand) aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, -0.14, 0.72, -0.66);
-      if (rig.lUpperArm && rig.lForeArm) aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, -0.24, -0.76, -0.20 - sw * 0.65);
-      if (rig.lForeArm && rig.lHand) aimBoneLocal(rig.lForeArm, rig.lHand, rootQ, 0.18, -0.08 + Math.max(0, sw) * 0.35, -0.82);
+      // Smooth Pistol Sprint: FULL right shoulder+upperArm+forearm raised together (NO broken elbow!)
+      // Left arm stays CALM & steady at waist height (NO wild swinging!)
+      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.16,  0.05, -0.98);
+      if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ, -0.22,  0.62, -0.75);
+      if (rig.lUpperArm && rig.lForeArm) aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, -0.18, -0.96, -0.08);
+      if (rig.lForeArm  && rig.lHand)    aimBoneLocal(rig.lForeArm,  rig.lHand,    rootQ, -0.08, -0.94, -0.28);
     } else {
-      // Image 3: Rifle Sprint — दोनों हाथ छाती पर गन को दबाकर पकड़ें
-      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, 0.20, -0.66, -0.72);
-      if (rig.rForeArm && rig.rHand) aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, -0.34, 0.24, -0.90);
+      // Smooth Rifle/SMG/Shotgun Sprint: upper arm lifted naturally + chest-tight carry (2-Bone IK locks left hand)
+      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.26, -0.40, -0.88);
+      if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ, -0.46,  0.18, -0.86);
     }
-    if (modelObj && modelObj.useProceduralPose !== false && !modelObj.walkAction) poseLegs(rig, rootQ, walkPhase, moving, crouching, true);
+    poseLegs(rig, rootQ, walkPhase, moving, crouching, true);
     soldierRoot.updateMatrixWorld(true);
     if (modelObj) syncUnitGunAndLeftHand(modelObj, 'sprint', modelObj.weaponId, 0, walkPhase);
   }
+
   function applyWorldSpaceCombatPose(rig, soldierRoot, bodyGrp, walkPhase, moving, crouching, recoilKick, breathTime, isPistol, aimPitch, modelObj) {
     if (!rig) return; scratch(); resetRest(rig); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
-    const rootQ = _q1.clone(), br = Math.sin((breathTime || 0) * 0.003) * 0.018, rc = recoilKick || 0;
-    if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ, isPistol ? 0.14 : 0.18, -0.44 + br + rc * 0.22, -0.88);
-    if (rig.rForeArm && rig.rHand) aimBoneLocal(rig.rForeArm, rig.rHand, rootQ, isPistol ? -0.16 : -0.22, 0.08 + rc * 0.30, -0.96);
+    const rootQ = _q1.clone(), br = Math.sin((breathTime || 0) * 0.003) * 0.014, rc = recoilKick || 0;
+
+    // Legs first, then upper-body pitch BEFORE arms so shoulders, gun & 2-Bone left-hand IK stay fused!
     poseLegs(rig, rootQ, walkPhase, moving, crouching, false);
     if (aimPitch) applyAimPitchToUpperBody(rig, soldierRoot, bodyGrp, aimPitch);
+    soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
+    const armQ = _q1.clone();
+
+    if (isPistol) {
+      // Solid two-handed pistol firing stance (triggered by joystick drag OR fire/ADS!)
+      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, armQ,  0.10, -0.14 + br + rc * 0.16, -0.98);
+      if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    armQ, -0.20,  0.10 + rc * 0.24,      -0.97);
+    } else {
+      // Solid shouldered rifle/SMG/shotgun firing stance (triggered by joystick drag OR fire/ADS!)
+      if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, armQ,  0.22, -0.22 + br + rc * 0.16, -0.95);
+      if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    armQ, -0.34,  0.12 + rc * 0.22,      -0.93);
+    }
+
     soldierRoot.updateMatrixWorld(true);
     if (modelObj) syncUnitGunAndLeftHand(modelObj, 'aim', modelObj.weaponId, aimPitch, walkPhase);
     else if (isPistol) nudgeLeftHandTowardPistol(rig);
   }
+
   function applyProceduralUnitEmote(kind, elapsedSec, rig, soldierRoot, bodyGrp) {
     if (!rig) return; scratch(); resetRest(rig); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
     const rootQ = _q1.clone(), s = Math.sin(elapsedSec * 7.5), b = Math.abs(Math.sin(elapsedSec * 5.2));
@@ -439,40 +551,7 @@
     soldierRoot.updateMatrixWorld(true);
   }
 
-  // ===== CLIPS & EMOTE =====
-  function isRealMotionClip(c) {
-    if (!c || c.duration < 0.25 || !c.tracks || c.tracks.length < 2) return false;
-    if (/t[-_ ]?pose|bind|rest|a[-_ ]?pose/.test(String(c.name || '').toLowerCase())) return false;
-    for (let i = 0; i < c.tracks.length; i++) {
-      const tr = c.tracks[i], v = tr && tr.values, st = tr.getValueSize ? tr.getValueSize() : 4;
-      if (!v || v.length < st * 2) continue;
-      for (let j = st; j < v.length; j += st) for (let k = 0; k < st; k++) if (Math.abs(v[j + k] - v[k]) > 0.008) return true;
-    }
-    return false;
-  }
-  function clipHasLegSwing(c) {
-    if (!c || !c.tracks) return false;
-    for (let i = 0; i < c.tracks.length; i++) {
-      const tr = c.tracks[i]; if (!/(thigh|upleg|leg|calf|shin|knee)/.test(String(tr.name || '').toLowerCase())) continue;
-      const v = tr.values, st = tr.getValueSize ? tr.getValueSize() : 4;
-      for (let j = st; j < v.length; j += st) for (let k = 0; k < st; k++) if (Math.abs(v[j + k] - v[k]) > 0.16) return true;
-    }
-    return false;
-  }
-  function pickIdleAndWalkClips(anims) {
-    if (!Array.isArray(anims) || !anims.length) return { idle: null, walk: null };
-    const v = anims.filter(isRealMotionClip); if (!v.length) return { idle: null, walk: null };
-    let walk = v.find(function (c) { return /walk|run|jog|sprint|move|strafe/i.test(c.name || ''); }) || null;
-    let idle = v.find(function (c) { return c !== walk && /idle|aim|stand|breath|rifle|ready|combat/i.test(c.name || ''); }) || null;
-    if (!walk && idle && clipHasLegSwing(idle)) { walk = idle; idle = null; }
-    else if (!idle && !walk) { if (clipHasLegSwing(v[0])) walk = v[0]; else idle = v[0]; }
-    return { idle: idle, walk: walk };
-  }
-  function buildBoneMap(root) {
-    const map = {};
-    root.traverse(function (n) { if (n.isBone || n.type === 'Bone' || /mixamorig|bip01|valve|arm|leg|spine|hips|head/i.test(n.name || '')) { const k = normBoneKey(n.name); if (k && !map[k]) map[k] = n; } });
-    return map;
-  }
+  // ===== EMOTE PLAYBACK =====
   function playUnitEmote(unit, emoteId, isActiveFn) {
     if (!unit || !unit.model || !unit.model.clonedRoot || !window.THREE) return;
     const T = window.THREE, s = String(emoteId || '').toUpperCase();
@@ -490,7 +569,7 @@
     if (window.LW && window.LW.char3d && window.LW.char3d.loadEmoteClip) {
       window.LW.char3d.loadEmoteClip(emoteId).then(function (raw) {
         if ((isActiveFn && !isActiveFn()) || !unit.model || !unit.model.clonedRoot) return;
-        const clip = raw ? retargetClipToRig(raw, buildBoneMap(unit.model.clonedRoot), true) : null;
+        const clip = raw ? retargetClipToRig(raw, unit.model.boneMap || buildBoneMap(unit.model.clonedRoot), true) : null;
         if (clip) {
           if (!unit.model.mixer) unit.model.mixer = new T.AnimationMixer(unit.model.clonedRoot);
           const act = unit.model.mixer.clipAction(clip); act.reset(); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = false; act.fadeIn(0.14).play();
@@ -501,7 +580,7 @@
     } else { const now = performance.now(); unit.model.procEmote = { kind: kind, startMs: now }; unit.model.emoteUntil = now + 2200; unit.model._emTimer = setTimeout(done, 2200); }
   }
 
-  // ===== WEAPON ATTACH (SWARM-40 AUTO-FLIP + DOUBLE-FLIP PROOF!) =====
+  // ===== WEAPON ATTACH (Double-Flip Proof: always locks muzzle onto -Z) =====
   function attachWeaponRigToUnit(unit, weaponId, isMe, isActiveFn) {
     if (!unit || !window.LW || !window.LW.w3d) return Promise.resolve();
     const wId = String(weaponId || 'spark9').toLowerCase(), prof = getWeaponRigProfile(wId);
@@ -512,7 +591,6 @@
     const ticket = (unit._wTicket = (unit._wTicket || 0) + 1);
     return window.LW.w3d.buildWeaponRig(wId, { finish: finish, parts: {}, charm: null, targetLength: prof.len }).then(function (rig) {
       if ((isActiveFn && !isActiveFn()) || !rig || ticket !== unit._wTicket || !unit.model) { if (rig) rig.dispose(); return; }
-      // डबल-फ्लिप प्रूफ़ मज़ल चेक: अगर बैरल +Z की तरफ है तो 180° पलटकर हमेशा आगे (-Z) लॉक करें
       rig.group.rotation.set(0, 0, 0); rig.group.updateMatrixWorld(true);
       if (rig.muzzleAnchor || rig.muzzle) {
         const mz = rig.muzzleAnchor || rig.muzzle;
@@ -554,21 +632,13 @@
         const box = new T.Box3().setFromObject(cloned), sz = box.getSize(new T.Vector3()), ct = box.getCenter(new T.Vector3());
         cloned.position.set(-ct.x, -box.min.y, -ct.z); wrap.scale.setScalar(1.88 / (Math.max(sz.x, sz.y, sz.z) || 1)); wrap.rotation.y = Math.PI;
         fb.body.visible = false; bodyGrp.add(wrap); mObj.hasModelLoaded = true; mObj.clonedRoot = cloned;
-        const rig = findRigNodes(cloned, bodyGrp); mObj.rig = rig; mObj.boneMap = buildBoneMap(cloned);
-        const mixer = new T.AnimationMixer(cloned); mObj.mixer = mixer;
-        const clips = pickIdleAndWalkClips(gltf.animations);
-        if (clips.walk) { mObj.walkAction = mixer.clipAction(stripRootMotionFromClip(clips.walk, true)); mObj.walkAction.setLoop(T.LoopRepeat, Infinity); mObj.walkAction.play(); mObj.walkAction.setEffectiveWeight(0); }
+        const bMap = buildBoneMap(cloned);
+        mObj.boneMap = bMap;
+        const rig = findRigNodes(cloned, bodyGrp, bMap);
+        mObj.rig = rig;
+        mObj.mixer = new T.AnimationMixer(cloned);
+        // Apply clean standing Low-Ready pose immediately from Frame 1 (ZERO T-Pose!)
         applyLowReadyPose(rig, root, bodyGrp, false, 0, getWeaponRigProfile(mObj.weaponId).cls === 'pistol', mObj);
-        ['idle', 'walk', 'sprint'].forEach(function (k) {
-          loadOptionalAnimClip(k).then(function (raw) {
-            if (!raw || (isActiveFn && !isActiveFn()) || !mObj.clonedRoot || !mObj.mixer) return;
-            const ret = retargetClipToRig(raw, mObj.boneMap, false); if (!ret) return;
-            const act = mObj.mixer.clipAction(ret); act.setLoop(T.LoopRepeat, Infinity); act.play();
-            if (k === 'idle') { if (mObj.idleAction) mObj.idleAction.stop(); mObj.idleAction = act; act.setEffectiveWeight(mObj.curAnimState === 'idle' ? 1 : 0); mObj.useProceduralPose = false; }
-            else if (k === 'walk') { if (mObj.walkAction) mObj.walkAction.stop(); mObj.walkAction = act; act.setEffectiveWeight(mObj.curAnimState === 'walk' ? 1 : 0); }
-            else { if (mObj.sprintAction) mObj.sprintAction.stop(); mObj.sprintAction = act; act.setEffectiveWeight(mObj.curAnimState === 'sprint' ? 1 : 0); }
-          }).catch(function () {});
-        });
       }).catch(function () {});
       if (Array.isArray(loadPromises)) loadPromises.push(p);
     }
@@ -620,6 +690,7 @@
     });
     return { scene: scene, camera: camera, renderer: renderer, floorMesh: floor, coverMeshes: cover, createdTextures: txL };
   }
+
   function resolveCollisions(x, z, r) {
     const rad = r || PLAYER_RADIUS; let nx = Math.max(-ARENA_W / 2 + rad, Math.min(ARENA_W / 2 - rad, x)), nz = Math.max(-ARENA_D / 2 + rad, Math.min(ARENA_D / 2 - rad, z));
     for (let i = 0; i < OBSTACLES.length; i++) {
