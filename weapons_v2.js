@@ -1,4 +1,4 @@
-/* weapons_v2.js - Laser Arena AR v3.9.1 (7 Active Guns, Exact Screenshot-Calibrated getFPSMuzzleScreenPct Restored, Per-Gun Charm Anchors, 5 PBR Finishes, 8 Stylish Charms, Realistic Grenades, Animated Tracer Bolts & Fast Lazy Loader) */
+/* weapons_v2.js - Laser Arena AR v3.9.2 (Fixed TDZ ReferenceError on Startup, 7 Active Guns, Exact getFPSMuzzleScreenPct, Per-Gun Charm Anchors, 5 PBR Finishes, 8 Stylish Charms, Realistic Grenades & Animated Tracer Bolts) */
 (function () {
   let svgSeq = 0;
 
@@ -255,25 +255,6 @@
     };
     img.src = src;
   }
-
-  function preloadWeaponFPS(weaponId) {
-    const w = findWeapon(weaponId);
-    const key = w && w.fpsKey ? w.fpsKey : 'rifle_fps';
-    preloadAsset(key, false, true);
-  }
-
-  preloadAsset('spark9_side', true, false);
-  preloadAsset('rifle_fps', false, true);
-  const initialEquipped = (window.LW && window.LW.getEquippedWeapon && window.LW.getEquippedWeapon()) ||
-    (window.LW && window.LW.state && window.LW.state.equippedWeapon) || 'spark9';
-  preloadWeaponFPS(initialEquipped);
-
-  const lazyKeys = ['spark9_fps', 'magno8_fps', 'blitz5_fps', 'kronos_fps', 'voltex_fps', 'breaker_fps', 'swarm40_fps'];
-  lazyKeys.forEach(function (k, idx) {
-    setTimeout(function () {
-      scheduleIdle(function () { preloadAsset(k, false, true); });
-    }, 350 + idx * 240);
-  });
 
   function getFinishFilterCSS(finishId) {
     const id = String(finishId || 'FACTORY').toUpperCase();
@@ -576,6 +557,12 @@
     return WEAPONS_MAP[key] || WEAPONS_DATA[0];
   }
 
+  function preloadWeaponFPS(weaponId) {
+    const w = findWeapon(weaponId);
+    const key = w && w.fpsKey ? w.fpsKey : 'rifle_fps';
+    preloadAsset(key, false, true);
+  }
+
   function findFinish(id) {
     const key = String(id || 'FACTORY').toUpperCase().trim();
     return FINISHES_MAP[key] || FINISHES_DATA[0];
@@ -609,7 +596,6 @@
     };
   }
 
-  // Exact screenshot-measured barrel tip coordinates consumed by combat_v2.js!
   function getFPSMuzzleScreenPct(weaponId, isSuppressed) {
     const w = findWeapon(weaponId);
     const p = w.fpsMuzzleScreenPct || { xPct: 58.0, yPct: 51.0, supShiftX: -1.4, supShiftY: -1.2 };
@@ -1403,4 +1389,18 @@
     getCharmSVG: getCharmSVG,
     getCharmMiniSVG: getCharmMiniSVG
   };
+
+  // Run preloads STRICTLY AFTER WEAPONS_DATA, WEAPONS_MAP & window.LW.weapons are fully initialized!
+  preloadAsset('spark9_side', true, false);
+  preloadAsset('rifle_fps', false, true);
+  const initialEquipped = (window.LW && window.LW.getEquippedWeapon && window.LW.getEquippedWeapon()) ||
+    (window.LW && window.LW.state && window.LW.state.equippedWeapon) || 'spark9';
+  preloadWeaponFPS(initialEquipped);
+
+  const lazyKeys = ['spark9_fps', 'magno8_fps', 'blitz5_fps', 'kronos_fps', 'voltex_fps', 'breaker_fps', 'swarm40_fps'];
+  lazyKeys.forEach(function (k, idx) {
+    setTimeout(function () {
+      scheduleIdle(function () { preloadAsset(k, false, true); });
+    }, 350 + idx * 240);
+  });
 })();
