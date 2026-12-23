@@ -1,4 +1,4 @@
-/* ranks_v2.js - 5-Tier Rank Ladder, 15 Tag Cards (Shared w/ Pass & Store) & 8 Live Tag Effects w/ Equipped Gun */
+/* ranks_v2.js - Laser Arena AR v3.7 (Scroll Preserve Fix, 8-Gun spark9 Default, 15 Tag Cards & 8 Live Tag Effects) */
 (function () {
   let activeTab = 'RANK LADDER';
   let previewCard = 'STANDARD';
@@ -37,7 +37,7 @@
   function getEquippedGunHTML() {
     const st = getState();
     if (window.LW && window.LW.weapons) {
-      return window.LW.weapons.getWeaponSVG(st.equippedWeapon);
+      return window.LW.weapons.getWeaponSVG((st && st.equippedWeapon) || 'spark9');
     }
     return '';
   }
@@ -79,7 +79,7 @@
       id: 'EMERALD_PULSE', name: 'EMERALD PULSE', rarity: 'MYTHIC', price: 600,
       art: '<svg viewBox="0 0 320 140" width="100%" height="100%" preserveAspectRatio="none"><rect width="320" height="140" fill="#022c22"/><polyline points="0,72 86,72 114,28 140,108 166,42 192,88 214,72 320,72" fill="none" stroke="#00e676" stroke-width="4" stroke-linejoin="round"/></svg>'
     },
-    // Light Pass Exclusive Cards (Auto-unlock here when claimed in Light Pass!)
+    // Light Pass Exclusive Cards (वेरिफ़ाइड IDs सुरक्षित)
     {
       id: 'LOW_TIDE', name: 'LOW TIDE', rarity: 'RARE', price: 0, passLabel: 'LIGHT PASS T05 FREE',
       art: '<svg viewBox="0 0 320 140" width="100%" height="100%" preserveAspectRatio="none"><rect width="320" height="140" fill="#1e3a8a"/><rect y="48" width="320" height="44" fill="#fb923c"/><circle cx="242" cy="48" r="20" fill="#fef08a"/><path d="M0,96 Q90,82 180,96 T320,90 L320,140 L0,140 Z" fill="#0f172a"/><path d="M0,114 Q120,98 320,118 L320,140 L0,140 Z" fill="#d97706"/></svg>'
@@ -364,7 +364,7 @@
     );
   }
 
-  function render() {
+  function render(preserveScroll) {
     injectCSS();
     const shell = document.getElementById('app-shell') || document.body;
     let root = document.getElementById('lw-ranks-v2');
@@ -373,6 +373,12 @@
       root.id = 'lw-ranks-v2';
       shell.appendChild(root);
     }
+
+    // क्लिक पर scrollTop=0 / scrollLeft=0 जंप रोकने के लिए मौजूदा स्क्रॉल सेव करें
+    const prevVS = preserveScroll ? document.getElementById('lwr2-vs') : null;
+    const prevHS = preserveScroll ? document.getElementById('lwr2-hs') : null;
+    const savedScrollY = prevVS ? prevVS.scrollTop : 0;
+    const savedScrollX = prevHS ? prevHS.scrollLeft : 0;
 
     const st = getState();
     const tabs = [
@@ -398,7 +404,6 @@
       }).join('') + '</div>' +
       '<div style="flex:1;display:flex;flex-direction:column;min-height:0;position:relative;z-index:2;">' + buildBodyHTML() + '</div>';
 
-    // Bind events cleanly
     document.getElementById('lwr2-back').onclick = close;
     document.getElementById('lwr2-coin-pill').onclick = function () {
       sfxUI('tab');
@@ -412,7 +417,7 @@
         activeTab = this.getAttribute('data-rtab');
         previewCard = st.equippedCard;
         previewEffect = st.equippedEffect;
-        render();
+        render(false);
       };
     }
 
@@ -421,7 +426,7 @@
       cardEls[i].onclick = function () {
         sfxUI('tip');
         previewCard = this.getAttribute('data-card');
-        render();
+        render(true);
       };
     }
 
@@ -430,7 +435,7 @@
       fxEls[i].onclick = function () {
         sfxUI('tip');
         previewEffect = this.getAttribute('data-fx');
-        render();
+        render(true);
       };
     }
 
@@ -444,7 +449,7 @@
             sfxUI('claim');
             st.equippedCard = item.id;
             window.LW.save();
-            render();
+            render(true);
           } else if (item.passLabel) {
             sfxUI('locked');
             window.LW.ui.showAlert('Unlock this frame from ' + item.passLabel + '!', 'LIGHT PASS');
@@ -453,7 +458,7 @@
             st.unlockedCards.push(item.id);
             st.equippedCard = item.id;
             window.LW.save();
-            render();
+            render(true);
           } else {
             sfxUI('locked');
             window.LW.ui.showAlert(t('not_enough_c') + ' (' + item.price + ' C)');
@@ -465,13 +470,13 @@
             sfxUI('claim');
             st.equippedEffect = item.id;
             window.LW.save();
-            render();
+            render(true);
           } else if (window.LW.spendCoins(item.price)) {
             sfxUI('buy');
             st.unlockedEffects.push(item.id);
             st.equippedEffect = item.id;
             window.LW.save();
-            render();
+            render(true);
           } else {
             sfxUI('locked');
             window.LW.ui.showAlert(t('not_enough_c') + ' (' + item.price + ' C)');
@@ -480,8 +485,15 @@
       };
     }
 
-    attachElastic(document.getElementById('lwr2-hs'), 'x');
-    attachElastic(document.getElementById('lwr2-vs'), 'y');
+    const hsEl = document.getElementById('lwr2-hs');
+    const vsEl = document.getElementById('lwr2-vs');
+    if (preserveScroll) {
+      if (vsEl && savedScrollY > 0) vsEl.scrollTop = savedScrollY;
+      if (hsEl && savedScrollX > 0) hsEl.scrollLeft = savedScrollX;
+    }
+
+    attachElastic(hsEl, 'x');
+    attachElastic(vsEl, 'y');
   }
 
   function open(cb) {
@@ -490,7 +502,7 @@
     const st = getState();
     previewCard = st.equippedCard;
     previewEffect = st.equippedEffect;
-    render();
+    render(false);
   }
 
   function close() {
@@ -508,7 +520,7 @@
   function getTagBannerHTML(playerName, cardId, effectId, weaponId) {
     const card = TAG_CARDS_LIST.find(function (c) { return c.id === cardId; }) || TAG_CARDS_LIST[0];
     const ef = TAG_EFFECTS_LIST.find(function (e) { return e.id === effectId; }) || TAG_EFFECTS_LIST[0];
-    const gun = window.LW && window.LW.weapons ? window.LW.weapons.getWeaponSVG(weaponId || 'viper') : '';
+    const gun = window.LW && window.LW.weapons ? window.LW.weapons.getWeaponSVG(weaponId || 'spark9') : '';
     return (
       '<div style="position:relative;width:300px;max-width:90%;height:112px;border:1.5px solid ' + ef.barCol + ';overflow:hidden;border-radius:2px;box-shadow:0 12px 30px rgba(0,0,0,0.75);">' +
       '<div style="position:absolute;inset:0;opacity:0.9;">' + card.art + '</div>' +

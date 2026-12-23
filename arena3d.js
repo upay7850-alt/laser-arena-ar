@@ -1,4 +1,4 @@
-/* arena3d.js - Laser Arena AR Clash 3D v3.6 (Requires arena3d_core.js: Battleground Reticle, Full-Pitch Aim, Auto-Sprint, 2-Color Damage, 4-Color Chat & Bo5) */
+/* arena3d.js - Laser Arena AR Clash 3D v3.7 (Realistic Floor Laser Dot/Ring, Parallax Crosshair, Emote Wheel, 2-Sided Scoreboard & 8-Gun IDs) */
 (function () {
   const WIN_ROUNDS = 3; // Best of 5
   const ROUND_SECONDS = 90;
@@ -28,17 +28,16 @@
   let clockInt = null;
   let fireInterval = null;
   let roundResetTimer = null;
+  let reloadTimer = null;
   let lastTs = 0;
   let lastSyncTs = 0;
   let netBound = false;
   let muteDrawerOpen = false;
-  let chatDrawerOpen = false;
+  let emoteWheelOpen = false;
 
   let tracerBolts = [];
   let impactSparks = [];
   let damagePopups = [];
-  let chatMessages = [];
-  let unreadChat = 0;
   let units = {};
   let myId = 'me';
   let myTeam = 'ALPHA';
@@ -52,7 +51,7 @@
   let matchDamage = 0;
   let matchCoins = 0;
 
-  let activeWeaponId = 'viper';
+  let activeWeaponId = 'spark9';
   let wStats = null;
   let curAmmo = 17;
   let maxAmmo = 17;
@@ -82,15 +81,26 @@
   let fireStartX = 0;
   let fireStartY = 0;
 
+  // 3D Live Barrel Laser Sight (dot + surface ring + beam line)
+  let laserDot = null;
+  let laserRing = null;
+  let laserLine = null;
+  let laserRaycaster = null;
   let _v1 = null;
   let _v2 = null;
+  let _v3 = null;
+  let _upN = null;
 
   function core() { return window.LW && window.LW.arenaCore; }
   function isActiveFn() { return active; }
-  function ensureV() {
+  function ensureScratch() {
     if (!_v1 && window.THREE) {
-      _v1 = new window.THREE.Vector3();
-      _v2 = new window.THREE.Vector3();
+      const THREE = window.THREE;
+      _v1 = new THREE.Vector3();
+      _v2 = new THREE.Vector3();
+      _v3 = new THREE.Vector3();
+      _upN = new THREE.Vector3(0, 0, 1);
+      laserRaycaster = new THREE.Raycaster();
     }
   }
 
@@ -132,7 +142,6 @@
       sprint:    { x: 12,   y: 44, scale: 1 },
       crouch:    { x: 79,   y: 87, scale: 1 },
       switchBtn: { x: 79,   y: 72, scale: 1 },
-      chat:      { x: 19,   y: 12, scale: 1 },
       joy:       { x: 11,   y: 62, scale: 1 }
     };
     try {
@@ -146,11 +155,74 @@
     } catch (e) { return def; }
   }
 
-  function getChatColorForUnit(unitId) {
-    const colors = core().CHAT_SLOT_COLORS;
-    const ids = Object.keys(units).sort();
-    const idx = ids.indexOf(unitId);
-    return idx >= 0 ? colors[idx % colors.length] : colors[0];
+  function initLaserSightObjects() {
+    if (!scene || !window.THREE) return;
+    const THREE = window.THREE;
+
+    const dotGeo = new THREE.SphereGeometry(0.052, 8, 8);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.96, depthTest: true });
+    laserDot = new THREE.Mesh(dotGeo, dotMat);
+    laserDot.visible = false;
+    scene.add(laserDot);
+
+    const ringGeo = new THREE.RingGeometry(0.085, 0.14, 18);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+    laserRing = new THREE.Mesh(ringGeo, ringMat);
+    laserRing.visible = false;
+    scene.add(laserRing);
+
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.42 });
+    laserLine = new THREE.Line(lineGeo, lineMat);
+    laserLine.frustumCulled = false;
+    laserLine.visible = false;
+    scene.add(laserLine);
+  }
+
+  function disposeLaserSightObjects() {
+    [laserDot, laserRing, laserLine].forEach(function (obj) {
+      if (!obj) return;
+      if (scene) scene.remove(obj);
+      if (obj.geometry) { try { obj.geometry.dispose(); } catch (e) {} }
+      if (obj.material) { try { obj.material.dispose(); } catch (e) {} }
+    });
+    laserDot = null; laserRing = null; laserLine = null;
+  }
+
+  function buildScorePayload(resultText) {
+    const leftTeam = [];
+    const rightTeam = [];
+    Object.values(units).forEach(function (u) {
+      const entry = {
+        name: u.name,
+        kills: u.isMe ? matchKills : (u.kills || 0),
+        damage: u.isMe ? matchDamage : (u.dmgDealt || 0),
+        weapon: u.weapon || 'spark9',
+        finish: u.finish || 'FACTORY',
+        cardId: u.cardId || 'STANDARD',
+        effectId: u.effectId || 'NONE',
+        isMe: !!u.isMe
+      };
+      if (u.team === 'BRAVO') rightTeam.push(entry);
+      else leftTeam.push(entry);
+    });
+    return {
+      title: 'CLASH 3D (BO5) • ROUND ' + roundNum,
+      mode: 'TEAM',
+      resultText: resultText || 'LIVE SCORE',
+      leftLabel: 'TEAM ALPHA',
+      rightLabel: 'TEAM BRAVO',
+      scoreLeft: alphaWins,
+      scoreRight: bravoWins,
+      leftTeam: leftTeam,
+      rightTeam: rightTeam
+    };
+  }
+
+  function openLiveScoreboard() {
+    if (!window.LW.standings || typeof window.LW.standings.showMatchScoreboard !== 'function') return;
+    sfxUI('tip');
+    window.LW.standings.showMatchScoreboard(buildScorePayload('LIVE SCOREBOARD'), { isEnd: false });
   }
 
   async function spawnAllUnits() {
@@ -163,14 +235,24 @@
     const alphaList = [];
     const bravoList = [];
 
-    const meProfile = { id: myId, name: st.name || 'YOU', team: myTeam, weapon: activeWeaponId, isMe: true, isBot: false };
+    const meProfile = {
+      id: myId, name: st.name || 'YOU', team: myTeam, weapon: activeWeaponId,
+      finish: window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY',
+      cardId: st.equippedCard || 'STANDARD', effectId: st.equippedEffect || 'NONE',
+      isMe: true, isBot: false
+    };
     if (myTeam === 'ALPHA') alphaList.push(meProfile);
     else bravoList.push(meProfile);
 
     peers.forEach(function (pid) {
       const info = window.LW.net.peersInfo[pid] || {};
       const tm = info.team === 'BRAVO' ? 'BRAVO' : 'ALPHA';
-      const entry = { id: pid, name: info.name || 'PLAYER', team: tm, weapon: info.weapon || 'rattler', isMe: false, isBot: false };
+      const entry = {
+        id: pid, name: info.name || 'PLAYER', team: tm,
+        weapon: info.weapon || 'kronos', finish: info.finish || 'FACTORY',
+        cardId: info.card || 'STANDARD', effectId: info.effect || 'NONE',
+        isMe: false, isBot: false
+      };
       if (tm === 'ALPHA' && alphaList.length < 2) alphaList.push(entry);
       else if (bravoList.length < 2) bravoList.push(entry);
     });
@@ -178,11 +260,11 @@
     if (useAiBots) {
       let botIdx = 1;
       while (alphaList.length < 2) {
-        alphaList.push({ id: 'bot_a' + (botIdx++), name: 'ALLY_BOT', team: 'ALPHA', weapon: 'rattler', isMe: false, isBot: true });
+        alphaList.push({ id: 'bot_a' + (botIdx++), name: 'ALLY_BOT', team: 'ALPHA', weapon: 'kronos', finish: 'FACTORY', cardId: 'FIELD_DAY', effectId: 'NONE', isMe: false, isBot: true });
       }
       while (bravoList.length < 2) {
-        const bn = bravoList.length === 0 ? 'VIPER_BOT' : 'SHADOW_BOT';
-        bravoList.push({ id: 'bot_b' + (botIdx++), name: bn, team: 'BRAVO', weapon: botIdx % 2 === 0 ? 'rattler' : 'gepard', isMe: false, isBot: true });
+        const bn = bravoList.length === 0 ? 'SPARK_BOT' : 'SHADOW_BOT';
+        bravoList.push({ id: 'bot_b' + (botIdx++), name: bn, team: 'BRAVO', weapon: botIdx % 2 === 0 ? 'kronos' : 'blitz5', finish: 'FACTORY', cardId: 'STATIC', effectId: 'SHOCKWAVE', isMe: false, isBot: true });
       }
     }
 
@@ -199,9 +281,10 @@
       scene.add(model.root);
 
       const unitObj = {
-        id: cfg.id, name: cfg.name, team: cfg.team, weapon: cfg.weapon,
+        id: cfg.id, name: cfg.name, team: cfg.team, weapon: cfg.weapon, finish: cfg.finish,
+        cardId: cfg.cardId, effectId: cfg.effectId,
         isMe: cfg.isMe, isBot: cfg.isBot,
-        isPistol: cfg.weapon === 'viper' || cfg.weapon === 'onyx',
+        isPistol: cfg.weapon === 'spark9' || cfg.weapon === 'magno8',
         slot: slot, x: sp.x, z: sp.z, yaw: sp.yaw, pitch: 0.04,
         targetX: sp.x, targetZ: sp.z, targetYaw: sp.yaw, targetPitch: 0.04,
         hp: 200, maxHp: 200, dmgDealt: 0, kills: 0,
@@ -228,8 +311,8 @@
 
   function resetRound() {
     const C = core();
-    clearTimeout(roundResetTimer);
-    roundResetTimer = null;
+    clearTimeout(roundResetTimer); roundResetTimer = null;
+    clearTimeout(reloadTimer); reloadTimer = null;
     roundEnding = false;
     roundTime = ROUND_SECONDS;
     isReloading = false;
@@ -458,13 +541,13 @@
 
     let maxWallDist = 999;
     let endPoint = rc.ray.origin.clone().addScaledVector(rc.ray.direction, 80);
-    if (wallHits.length > 0 && wallHits[0].distance > 0.45) {
+    if (wallHits.length > 0 && wallHits[0].distance > 0.35) {
       maxWallDist = wallHits[0].distance;
       endPoint = wallHits[0].point.clone();
     }
 
     let hitEnemy = null;
-    if (enemyHits.length > 0 && enemyHits[0].distance < maxWallDist && enemyHits[0].distance > 0.5) {
+    if (enemyHits.length > 0 && enemyHits[0].distance < maxWallDist && enemyHits[0].distance > 0.45) {
       hitEnemy = enemyHits[0];
       endPoint = hitEnemy.point.clone();
     }
@@ -476,10 +559,10 @@
     const muzzlePos = getGunMuzzleWorldPos(me);
     const muzzleDir = new THREE.Vector3().subVectors(endPoint, muzzlePos);
     const muzzleDist = muzzleDir.length();
-    if (muzzleDist > 0.25) {
-      const mRc = new THREE.Raycaster(muzzlePos, muzzleDir.normalize(), 0.08, muzzleDist - 0.12);
+    if (muzzleDist > 0.22) {
+      const mRc = new THREE.Raycaster(muzzlePos, muzzleDir.normalize(), 0.06, muzzleDist - 0.08);
       const mWall = mRc.intersectObjects(coverMeshes, false);
-      if (mWall.length > 0 && mWall[0].distance < muzzleDist - 0.2) {
+      if (mWall.length > 0 && mWall[0].distance < muzzleDist - 0.14) {
         endPoint = mWall[0].point.clone();
         hitEnemy = null;
       }
@@ -554,8 +637,10 @@
     if (rBtn) rBtn.classList.add('spinning');
     if (window.LW.sfx) window.LW.sfx.playReload(activeWeaponId, 'start');
     updateHUD();
-    setTimeout(function () {
-      if (!active) return;
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(function () {
+      reloadTimer = null;
+      if (!active || !isReloading) return;
       curAmmo = maxAmmo; isReloading = false;
       const rb = document.getElementById('lwa3-reload');
       if (rb) rb.classList.remove('spinning');
@@ -568,13 +653,17 @@
     const st = window.LW.state;
     const nextId = activeWeaponId === st.equippedPrimary ? st.equippedSecondary : st.equippedPrimary;
     if (!nextId) return;
+    clearTimeout(reloadTimer); reloadTimer = null;
     stopHoldingFire(); isReloading = false;
+    const rb = document.getElementById('lwa3-reload');
+    if (rb) rb.classList.remove('spinning');
     activeWeaponId = nextId;
     wStats = window.LW.weapons.getWeaponStats(activeWeaponId);
     curAmmo = wStats.mag; maxAmmo = wStats.mag;
     if (window.LW.sfx) window.LW.sfx.playSwitchGun();
     if (units[myId]) {
       units[myId].weapon = activeWeaponId;
+      units[myId].finish = window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY';
       core().attachWeaponRigToUnit(units[myId], activeWeaponId, true, isActiveFn);
     }
     if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_weapon', id: myId, weapon: activeWeaponId });
@@ -668,14 +757,14 @@
           const tPos = new THREE.Vector3(nearest.x + (Math.random() - 0.5) * 0.8, 1.2 + (Math.random() - 0.5) * 0.4, nearest.z + (Math.random() - 0.5) * 0.8);
           spawnTracerBolt(mPos, tPos, bot.team === 'BRAVO' ? 0xfb7185 : 0x38bdf8);
           if (Math.random() < 0.50) applyDamage(nearest.id, 14, bot, false);
-          if (window.LW.sfx && bestDist < 22) window.LW.sfx.playShot(bot.weapon || 'rattler', false);
+          if (window.LW.sfx && bestDist < 22) window.LW.sfx.playShot(bot.weapon || 'kronos', false);
         }
       }
     });
   }
 
   function updateUnitVisuals(dt, ts) {
-    ensureV();
+    ensureScratch();
     const THREE = window.THREE;
     const C = core();
 
@@ -713,6 +802,7 @@
         u.model.hitbox.position.y = u.crouch ? 0.7 : 0.98;
 
         const unitPitch = u.isMe ? pitch : (u.pitch || 0.04);
+        const playingEmote = !!(u.model.emoteUntil && performance.now() < u.model.emoteUntil);
 
         if (!u.model.hasModelLoaded) {
           if (u.moving) {
@@ -723,7 +813,9 @@
           }
         }
 
-        if (u.model.mixer) {
+        if (u.model.mixer && playingEmote) {
+          u.model.mixer.update(dt);
+        } else if (u.model.mixer) {
           if (u.model.walkAction && u.model.idleAction) {
             const want = u.moving ? 'walk' : 'idle';
             if (want !== u.model.curAnimState) {
@@ -855,7 +947,9 @@
     }
   }
 
-  function updateCrosshairVisual(dt) {
+  // डायनामिक पैरालैक्स क्रॉसहेयर + फर्श/दीवार पर असली बैरल से जुड़ा 3D लेज़र डॉट/रिंग
+  function updateCrosshairAndLaserSight(dt) {
+    ensureScratch();
     const ch = document.getElementById('lwa3-ch');
     if (!ch) return;
     reticleSpread = Math.max(0, reticleSpread - dt * 28);
@@ -864,16 +958,86 @@
     const adsShrink = isADS ? -4 : 0;
     ch.style.setProperty('--ch-gap', Math.max(3, Math.round(6 + reticleSpread + moveSpread + adsShrink)) + 'px');
 
-    if (camera && window.THREE && me && me.alive) {
-      const THREE = window.THREE;
-      const rc = new THREE.Raycaster();
-      rc.setFromCamera(new THREE.Vector2(RETICLE_NDC_X, RETICLE_NDC_Y), camera);
-      const enemyBoxes = [];
-      Object.values(units).forEach(function (u) { if (u.alive && u.team !== myTeam) enemyBoxes.push(u.model.hitbox); });
-      const eHits = rc.intersectObjects(enemyBoxes, false);
-      const wHits = rc.intersectObjects(coverMeshes, false);
-      const maxW = wHits.length > 0 ? wHits[0].distance : 999;
-      ch.classList.toggle('locked', eHits.length > 0 && eHits[0].distance < maxW && eHits[0].distance > 0.5);
+    if (!camera || !window.THREE || !me || !me.alive) {
+      if (laserDot) laserDot.visible = false;
+      if (laserRing) laserRing.visible = false;
+      if (laserLine) laserLine.visible = false;
+      return;
+    }
+
+    laserRaycaster.setFromCamera(new window.THREE.Vector2(RETICLE_NDC_X, RETICLE_NDC_Y), camera);
+    const enemyBoxes = [];
+    Object.values(units).forEach(function (u) { if (u.alive && u.team !== myTeam) enemyBoxes.push(u.model.hitbox); });
+    const eHits = laserRaycaster.intersectObjects(enemyBoxes, false);
+    const wHits = laserRaycaster.intersectObjects(coverMeshes, false);
+
+    let maxW = wHits.length > 0 ? wHits[0].distance : 999;
+    let locked = (eHits.length > 0 && eHits[0].distance < maxW && eHits[0].distance > 0.45);
+    ch.classList.toggle('locked', locked);
+
+    let targetHit = locked ? eHits[0] : (wHits.length > 0 ? wHits[0] : null);
+    let endPt = targetHit ? targetHit.point.clone() : laserRaycaster.ray.origin.clone().addScaledVector(laserRaycaster.ray.direction, 40);
+
+    // असली बैरल मज़ल से चेक करें ताकि फर्श/कवर के पास पैरालैक्स सटीक दिखे
+    const mPos = getGunMuzzleWorldPos(me);
+    const mDir = _v3.subVectors(endPt, mPos);
+    const mDist = mDir.length();
+    if (mDist > 0.18) {
+      laserRaycaster.set(mPos, mDir.normalize());
+      laserRaycaster.near = 0.06;
+      laserRaycaster.far = mDist - 0.06;
+      const mCover = laserRaycaster.intersectObjects(coverMeshes, false);
+      if (mCover.length > 0) {
+        targetHit = mCover[0];
+        endPt = mCover[0].point.clone();
+        locked = false;
+        ch.classList.remove('locked');
+      }
+      laserRaycaster.near = 0;
+      laserRaycaster.far = Infinity;
+    }
+
+    // पैरालैक्स क्रॉसहेयर को असली इम्पैक्ट पॉइंट की दिशा में स्मूथली शिफ्ट करें
+    const proj = endPt.clone().project(camera);
+    if (proj.z < 1.0 && rootEl) {
+      const px = Math.max(20, Math.min(80, (proj.x * 0.5 + 0.5) * 100));
+      const py = Math.max(15, Math.min(85, (-proj.y * 0.5 + 0.5) * 100));
+      const blend = (targetHit && targetHit.distance < 8) ? 0.85 : 0.45;
+      const tx = RETICLE_LEFT_PCT + (px - RETICLE_LEFT_PCT) * blend;
+      const ty = RETICLE_TOP_PCT + (py - RETICLE_TOP_PCT) * blend;
+      ch.style.left = tx.toFixed(2) + '%';
+      ch.style.top = ty.toFixed(2) + '%';
+    } else {
+      ch.style.left = RETICLE_LEFT_PCT + '%';
+      ch.style.top = RETICLE_TOP_PCT + '%';
+    }
+
+    // 3D लेज़र डॉट, सतह-अलाइन्ड रिंग और बैरल बीम अपडेट करें
+    const hideBeam = !!(window.LW.state && window.LW.state.hideFlashes);
+    if (laserDot && laserRing && laserLine && targetHit && !hideBeam) {
+      const dotCol = locked ? 0xef4444 : (pitch < -0.18 ? 0xfacc15 : 0x22d3ee);
+      laserDot.material.color.setHex(dotCol);
+      laserRing.material.color.setHex(dotCol);
+      laserLine.material.color.setHex(dotCol);
+
+      // सतह नॉर्मल से हल्का ऊपर उठाएँ ताकि Z-fighting न हो
+      const nrm = targetHit.face ? targetHit.face.normal.clone().transformDirection(targetHit.object.matrixWorld).normalize() : _v2.set(0, 1, 0);
+      laserDot.position.copy(endPt).addScaledVector(nrm, 0.028);
+      laserDot.visible = true;
+
+      laserRing.position.copy(endPt).addScaledVector(nrm, 0.022);
+      laserRing.quaternion.setFromUnitVectors(_upN, nrm);
+      laserRing.visible = true;
+
+      const posAttr = laserLine.geometry.attributes.position;
+      posAttr.setXYZ(0, mPos.x, mPos.y, mPos.z);
+      posAttr.setXYZ(1, laserDot.position.x, laserDot.position.y, laserDot.position.z);
+      posAttr.needsUpdate = true;
+      laserLine.visible = true;
+    } else {
+      if (laserDot) laserDot.visible = false;
+      if (laserRing) laserRing.visible = false;
+      if (laserLine) laserLine.visible = false;
     }
   }
 
@@ -921,7 +1085,7 @@
       updateBots(dt);
       updateUnitVisuals(dt, ts);
       updateTPPCamera(dt);
-      updateCrosshairVisual(dt);
+      updateCrosshairAndLaserSight(dt);
       updateFX(dt);
       renderer.render(scene, camera);
     }
@@ -967,8 +1131,7 @@
     fire: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M12 2L14.5 9.5H20L15.5 13.5L17.5 21L12 16.5L6.5 21L8.5 13.5L4 9.5H9.5L12 2Z" opacity="0.25"/><path d="M8 20v-7l2-5V3h4v5l2 5v7H8zm2-9h4v7h-4v-7z"/></svg>',
     sprint: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4.5" r="2"/><path d="M10 9l3-1 3 3-3 3 3 6"/><path d="M10 9l-3 3"/><path d="M11 14l-4 5"/><path d="M4 10h3M3 14h3"/></svg>',
     crouch: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5.5" r="2"/><path d="M9 10h6l2 4-4 2v4"/><path d="M9 10l-2 5 4 2"/></svg>',
-    switchGun: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H8"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h12"/></svg>',
-    chat: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>'
+    switchGun: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H8"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h12"/></svg>'
   };
 
   function injectCSS() {
@@ -976,14 +1139,14 @@
     const s = document.createElement('style');
     s.id = 'lw-arena3d-css';
     s.textContent = [
-      '#lw-arena3d-root { position:absolute; inset:0; z-index:28; overflow:hidden; background:#0d1522; touch-action:none; }',
+      '#lw-arena3d-root { position:absolute; inset:0; z-index:28; overflow:hidden; background:#9bc4ec; touch-action:none; }',
       '#lwa3-hud, #lwa3-hud button { touch-action:none; }',
-      '.lwa3-ch { --ch-gap:6px; position:absolute; top:' + RETICLE_TOP_PCT + '%; left:' + RETICLE_LEFT_PCT + '%; transform:translate(-50%,-50%); width:0; height:0; z-index:15; pointer-events:none; }',
+      '.lwa3-ch { --ch-gap:6px; position:absolute; top:' + RETICLE_TOP_PCT + '%; left:' + RETICLE_LEFT_PCT + '%; transform:translate(-50%,-50%); width:0; height:0; z-index:15; pointer-events:none; transition:left 0.03s linear, top 0.03s linear; }',
       '.lwa3-ch-dot { position:absolute; left:-1.5px; top:-1.5px; width:3px; height:3px; border-radius:50%; background:#ffffff; box-shadow:0 0 4px #000; }',
-      '.lwa3-ch-t { position:absolute; left:-1px; bottom:var(--ch-gap); width:2px; height:6px; background:#ffffff; box-shadow:0 0 3px #000; transition:all 0.06s; }',
-      '.lwa3-ch-b { position:absolute; left:-1px; top:var(--ch-gap); width:2px; height:6px; background:#ffffff; box-shadow:0 0 3px #000; transition:all 0.06s; }',
-      '.lwa3-ch-l { position:absolute; top:-1px; right:var(--ch-gap); width:6px; height:2px; background:#ffffff; box-shadow:0 0 3px #000; transition:all 0.06s; }',
-      '.lwa3-ch-r { position:absolute; top:-1px; left:var(--ch-gap); width:6px; height:2px; background:#ffffff; box-shadow:0 0 3px #000; transition:all 0.06s; }',
+      '.lwa3-ch-t { position:absolute; left:-1px; bottom:var(--ch-gap); width:2px; height:6px; background:#ffffff; box-shadow:0 0 3px #000; }',
+      '.lwa3-ch-b { position:absolute; left:-1px; top:var(--ch-gap); width:2px; height:6px; background:#ffffff; box-shadow:0 0 3px #000; }',
+      '.lwa3-ch-l { position:absolute; top:-1px; right:var(--ch-gap); width:6px; height:2px; background:#ffffff; box-shadow:0 0 3px #000; }',
+      '.lwa3-ch-r { position:absolute; top:-1px; left:var(--ch-gap); width:6px; height:2px; background:#ffffff; box-shadow:0 0 3px #000; }',
       '.lwa3-ch.locked .lwa3-ch-dot, .lwa3-ch.locked span { background:#ef4444; }',
       '.lwa3-ch.hit span { background:#facc15; }',
       '.lwa3-hitmark { position:absolute; top:' + RETICLE_TOP_PCT + '%; left:' + RETICLE_LEFT_PCT + '%; transform:translate(-50%,-50%) scale(0.7); width:22px; height:22px; opacity:0; pointer-events:none; z-index:16; transition:opacity 0.07s, transform 0.07s; }',
@@ -1001,59 +1164,29 @@
       '.lwa3-dmg-num { position:absolute; z-index:22; pointer-events:none; font-family:Orbitron,sans-serif; font-weight:900; text-shadow:0 2px 6px rgba(0,0,0,0.9); transform:translate(-50%,-50%); white-space:nowrap; }',
       '.lwa3-dmg-num.body { font-size:15px; color:#f8fafc; }',
       '.lwa3-dmg-num.head { font-size:19px; color:#facc15; text-shadow:0 0 8px rgba(239,68,68,0.95), 0 2px 6px #000; }',
-      '.lwa3-chat-pill { pointer-events:auto; display:flex; align-items:center; gap:7px; max-width:230px; background:rgba(10,16,28,0.78); backdrop-filter:blur(4px); border:1px solid rgba(148,163,184,0.38); border-radius:6px; padding:5px 9px; cursor:pointer; color:#f8fafc; font-size:11px; font-weight:800; }',
-      '.lwa3-chat-drawer { pointer-events:auto; position:absolute; top:56px; left:64px; width:268px; max-width:64%; background:rgba(10,16,28,0.94); border:1.5px solid #38bdf8; border-radius:8px; padding:8px; display:none; flex-direction:column; gap:6px; z-index:35; box-shadow:0 12px 32px rgba(0,0,0,0.7); }',
-      '.lwa3-chat-drawer.open { display:flex; }',
-      '.lwa3-chat-log { max-height:118px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; font-size:11.5px; font-weight:700; padding:4px; background:rgba(4,9,18,0.72); border-radius:4px; }',
-      '.lwa3-chat-quick { display:flex; gap:4px; flex-wrap:wrap; }',
-      '.lwa3-chat-chip { background:rgba(30,58,95,0.8); border:1px solid rgba(56,189,248,0.35); color:#e2e8f0; font-size:10px; font-weight:800; padding:2px 7px; border-radius:4px; cursor:pointer; }'
+      '.lwa3-emote-ring { pointer-events:auto; position:absolute; right:74px; top:54px; width:124px; height:124px; border-radius:50%; background:radial-gradient(circle,rgba(12,24,48,0.94),rgba(20,34,62,0.88)); border:2px solid rgba(250,204,21,0.68); box-shadow:0 10px 26px rgba(0,0,0,0.68); display:none; align-items:center; justify-content:center; z-index:34; }',
+      '.lwa3-emote-ring.open { display:flex; }',
+      '.lwa3-em-slot { position:absolute; width:40px; height:40px; border-radius:50%; border:1.5px solid #38bdf8; background:rgba(8,20,42,0.95); font-size:18px; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }',
+      '.lwa3-em-slot.locked { opacity:0.4; border-color:#64748b; }',
+      '.lwa3-em-slot.s0 { top:5px; left:50%; transform:translateX(-50%); }',
+      '.lwa3-em-slot.s1 { right:5px; top:50%; transform:translateY(-50%); }',
+      '.lwa3-em-slot.s2 { bottom:5px; left:50%; transform:translateX(-50%); }',
+      '.lwa3-em-slot.s3 { left:5px; top:50%; transform:translateY(-50%); }'
     ].join('\n');
     document.head.appendChild(s);
   }
 
-  function renderChatUI() {
-    const preview = document.getElementById('lwa3-chat-latest');
-    const logEl = document.getElementById('lwa3-chat-log');
-    const badge = document.getElementById('lwa3-chat-badge');
-
-    if (preview) {
-      if (chatMessages.length === 0) preview.innerHTML = '<span style="color:#94a3b8;">Tap to chat...</span>';
-      else {
-        const last = chatMessages[chatMessages.length - 1];
-        preview.innerHTML = '<span style="color:' + esc(last.color) + ';font-weight:900;">' + esc(last.name) + ':</span> <span style="color:#fff;">' + esc(last.text) + '</span>';
-      }
+  function buildEmoteRingHTML() {
+    const emotes = (window.LW.vault && typeof window.LW.vault.getEquippedEmotes === 'function')
+      ? window.LW.vault.getEquippedEmotes()
+      : [{ id: 'EMOTE_1', icon: '👋', unlocked: true }, { id: 'EMOTE_2', icon: '🔥', unlocked: false }, { id: 'EMOTE_3', icon: '🏆', unlocked: false }];
+    const slots = [];
+    for (let i = 0; i < 4; i++) {
+      const em = emotes[i];
+      if (!em) slots.push('<div class="lwa3-em-slot s' + i + ' locked" style="font-size:11px;">+</div>');
+      else slots.push('<button type="button" class="lwa3-em-slot s' + i + (em.unlocked ? '' : ' locked') + '" data-a3em="' + esc(em.id) + '" data-a3em-u="' + (em.unlocked ? '1' : '0') + '">' + (em.icon || '🕺') + '</button>');
     }
-    if (badge) {
-      badge.style.display = (!chatDrawerOpen && unreadChat > 0) ? 'inline-flex' : 'none';
-      badge.textContent = String(unreadChat);
-    }
-    if (logEl) {
-      if (chatMessages.length === 0) logEl.innerHTML = '<div style="color:#94a3b8;text-align:center;padding:8px;">No messages yet. Say hi!</div>';
-      else {
-        logEl.innerHTML = chatMessages.map(function (m) {
-          return '<div style="line-height:1.25;word-break:break-word;"><span style="color:' + esc(m.color) + ';font-weight:900;">' + esc(m.name) + ': </span><span style="color:#fff;">' + esc(m.text) + '</span></div>';
-        }).join('');
-        logEl.scrollTop = logEl.scrollHeight;
-      }
-    }
-  }
-
-  function pushChatMessage(senderId, senderName, text) {
-    const clean = String(text || '').trim().slice(0, 70);
-    if (!clean) return;
-    chatMessages.push({ id: senderId, name: senderName || 'PLAYER', color: getChatColorForUnit(senderId), text: clean });
-    if (chatMessages.length > 30) chatMessages.shift();
-    if (!chatDrawerOpen && senderId !== myId) unreadChat++;
-    renderChatUI();
-  }
-
-  function sendMyChat(text) {
-    const clean = String(text || '').trim().slice(0, 70);
-    if (!clean) return;
-    const myName = (window.LW.state && window.LW.state.name) || 'YOU';
-    pushChatMessage(myId, myName, clean);
-    if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_chat', id: myId, name: myName, text: clean });
-    sfxUI('tip');
+    return '<div id="lwa3-emote-ring" class="lwa3-emote-ring">' + slots.join('') + '<button type="button" id="lwa3-em-x" class="lw-btn-danger" style="width:26px;height:26px;border-radius:50%;padding:0;font-size:10px;">✕</button></div>';
   }
 
   function buildHUD() {
@@ -1076,28 +1209,24 @@
       '<div id="lwa3-hp-num" style="font-size:13px;font-weight:900;text-shadow:0 2px 6px #000;">200</div>' +
       '<div class="lw-v-hp-track" style="height:100px;"><div class="lw-v-hp-fill" id="lwa3-hp-fill"></div></div></div>' +
       '<div style="position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:rgba(10,16,28,0.86);border:1px solid rgba(148,163,184,0.35);padding:4px 12px;z-index:20;">' +
+      '<button type="button" id="lwa3-score-tap" title="Scoreboard" style="pointer-events:auto;display:flex;align-items:center;gap:6px;background:none;border:none;color:#fff;cursor:pointer;padding:0 4px;">' +
       '<span class="font-hud" id="lwa3-score-a" style="color:#38bdf8;font-size:15px;">0</span>' +
       '<span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span>' +
       '<span class="font-hud" id="lwa3-round" style="font-size:11px;color:#facc15;">R1</span>' +
       '<span id="lwa3-timer" class="font-hud" style="font-size:11px;margin:0 4px;">01:30</span>' +
       '<span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span>' +
       '<span class="font-hud" id="lwa3-score-b" style="color:#f43f5e;font-size:15px;">0</span>' +
-      '<button id="lwa3-mic" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;margin-left:6px;border-color:' + (micAlreadyOn ? '#00e676' : 'rgba(148,163,184,0.34)') + ';">' + (micAlreadyOn ? '🎙️' : '🔇') + '</button>' +
+      '</button>' +
+      '<button id="lwa3-mic" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;margin-left:4px;border-color:' + (micAlreadyOn ? '#00e676' : 'rgba(148,163,184,0.34)') + ';">' + (micAlreadyOn ? '🎙️' : '🔇') + '</button>' +
       '<button id="lwa3-players" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;">👥</button>' +
       '<button id="lwa3-cam-preset" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;" title="Camera View">📷</button>' +
       '</div>' +
-      '<div style="position:absolute;top:12px;right:16px;text-align:right;z-index:20;text-shadow:0 2px 6px #000;">' +
-      '<div id="lwa3-wname" class="font-hud" style="font-size:11px;color:#38bdf8;">VIPER</div>' +
-      '<div class="font-hud" style="font-size:17px;"><span id="lwa3-ammo-cur">17</span><span style="font-size:11px;opacity:0.75;">/<span id="lwa3-ammo-max">17</span></span></div></div>' +
-      '<div style="position:absolute;left:' + hl.chat.x + '%;top:' + hl.chat.y + '%;transform:translate(-50%,-50%) scale(' + hl.chat.scale + ');z-index:22;">' +
-      '<div id="lwa3-chat-pill" class="lwa3-chat-pill">' + SVG_ICONS.chat +
-      '<span id="lwa3-chat-latest" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:165px;">Tap to chat...</span>' +
-      '<span id="lwa3-chat-badge" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:0 5px;font-size:9px;font-weight:900;">0</span></div></div>' +
-      '<div id="lwa3-chat-drawer" class="lwa3-chat-drawer" data-no-fs="1">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;"><span class="font-hud" style="font-size:11px;color:#38bdf8;">SQUAD CHAT</span><button id="lwa3-chat-x" class="lw-btn-danger" style="padding:1px 7px;font-size:10px;">✕</button></div>' +
-      '<div id="lwa3-chat-log" class="lwa3-chat-log lw-scroll-y"></div>' +
-      '<div class="lwa3-chat-quick"><button class="lwa3-chat-chip" data-qchat="Rush!">Rush!</button><button class="lwa3-chat-chip" data-qchat="Cover me!">Cover me!</button><button class="lwa3-chat-chip" data-qchat="Nice shot!">Nice!</button><button class="lwa3-chat-chip" data-qchat="GG!">GG!</button></div>' +
-      '<div style="display:flex;gap:5px;"><input id="lwa3-chat-inp" class="lw-text-inp" data-no-fs="1" maxlength="70" placeholder="Type message..." style="padding:5px 8px;font-size:12px;" /><button id="lwa3-chat-send" class="lw-btn-green" data-no-fs="1" style="padding:5px 10px;font-size:11px;">SEND</button></div></div>' +
+      '<div style="position:absolute;top:12px;right:16px;display:flex;align-items:center;gap:8px;z-index:20;">' +
+      '<button type="button" id="lwa3-emote-btn" class="lwa3-icon-btn" style="width:36px;height:36px;font-size:17px;border-color:#facc15;" title="Emote">😊</button>' +
+      '<div style="text-align:right;text-shadow:0 2px 6px #000;">' +
+      '<div id="lwa3-wname" class="font-hud" style="font-size:11px;color:#38bdf8;">SPARK-9</div>' +
+      '<div class="font-hud" style="font-size:17px;"><span id="lwa3-ammo-cur">17</span><span style="font-size:11px;opacity:0.75;">/<span id="lwa3-ammo-max">17</span></span></div></div></div>' +
+      buildEmoteRingHTML() +
       '<div style="position:absolute;left:' + hl.joy.x + '%;top:' + hl.joy.y + '%;transform:translate(-50%,-50%) scale(' + hl.joy.scale + ');z-index:20;"><div id="lwa3-joy-zone"><div id="lwa3-joy-knob"></div></div></div>' +
       '<div style="position:absolute;left:' + hl.sprint.x + '%;top:' + hl.sprint.y + '%;transform:translate(-50%,-50%) scale(' + hl.sprint.scale + ');z-index:20;"><button id="lwa3-sprint" class="lwa3-icon-btn" title="Auto Sprint">' + SVG_ICONS.sprint + '</button></div>' +
       '<div style="position:absolute;left:' + hl.crouch.x + '%;top:' + hl.crouch.y + '%;transform:translate(-50%,-50%) scale(' + hl.crouch.scale + ');z-index:20;"><button id="lwa3-crouch" class="lwa3-icon-btn" title="Crouch">' + SVG_ICONS.crouch + '</button></div>' +
@@ -1108,7 +1237,6 @@
       '<div id="lwa3-mute-drawer" style="pointer-events:auto;position:absolute;top:52px;left:50%;transform:translateX(-50%);background:rgba(10,16,28,0.94);border:1px solid #38bdf8;padding:10px 14px;min-width:220px;display:none;z-index:30;"></div>';
 
     rootEl.appendChild(hud);
-    renderChatUI();
     bindControls();
   }
 
@@ -1184,6 +1312,43 @@
     fireBtn.addEventListener('pointerup', endFirePtr);
     fireBtn.addEventListener('pointercancel', endFirePtr);
 
+    document.getElementById('lwa3-score-tap').onclick = function (e) {
+      e.stopPropagation();
+      muteDrawerOpen = false;
+      renderMuteDrawer();
+      openLiveScoreboard();
+    };
+
+    const emRing = document.getElementById('lwa3-emote-ring');
+    document.getElementById('lwa3-emote-btn').onclick = function (e) {
+      e.stopPropagation();
+      sfxUI('tip');
+      emoteWheelOpen = !emoteWheelOpen;
+      if (emRing) emRing.classList.toggle('open', emoteWheelOpen);
+    };
+    const emX = document.getElementById('lwa3-em-x');
+    if (emX) emX.onclick = function (e) {
+      e.stopPropagation();
+      sfxUI('close');
+      emoteWheelOpen = false;
+      if (emRing) emRing.classList.remove('open');
+    };
+    if (emRing) {
+      emRing.querySelectorAll('[data-a3em]').forEach(function (btn) {
+        btn.onclick = function (e) {
+          e.stopPropagation();
+          const emId = this.getAttribute('data-a3em');
+          const unl = this.getAttribute('data-a3em-u') === '1';
+          if (!unl) { sfxUI('locked'); showBanner('VAULT से इमोट अनलॉक करें!', '#facc15', 1000); return; }
+          sfxUI('claim');
+          emoteWheelOpen = false;
+          emRing.classList.remove('open');
+          if (units[myId] && core().playUnitEmote) core().playUnitEmote(units[myId], emId, isActiveFn);
+          if (window.LW.net) window.LW.net.broadcast({ type: 'emote', id: myId, emoteId: emId });
+        };
+      });
+    }
+
     document.getElementById('lwa3-sprint').onclick = function (e) {
       e.stopPropagation();
       if (isCrouching) isCrouching = false;
@@ -1223,29 +1388,6 @@
     };
     document.getElementById('lwa3-players').onclick = function (e) { e.stopPropagation(); sfxUI('tip'); muteDrawerOpen = !muteDrawerOpen; renderMuteDrawer(); };
     document.getElementById('lwa3-pause').onclick = function (e) { e.stopPropagation(); openPause(); };
-
-    const chatDrawer = document.getElementById('lwa3-chat-drawer');
-    const chatInp = document.getElementById('lwa3-chat-inp');
-    document.getElementById('lwa3-chat-pill').onclick = function (e) {
-      e.stopPropagation(); sfxUI('tip');
-      chatDrawerOpen = !chatDrawerOpen;
-      if (chatDrawerOpen) unreadChat = 0;
-      chatDrawer.classList.toggle('open', chatDrawerOpen);
-      renderChatUI();
-    };
-    document.getElementById('lwa3-chat-x').onclick = function (e) { e.stopPropagation(); chatDrawerOpen = false; chatDrawer.classList.remove('open'); renderChatUI(); };
-    document.getElementById('lwa3-chat-send').onclick = function (e) {
-      e.stopPropagation();
-      if (chatInp && chatInp.value.trim()) { sendMyChat(chatInp.value); chatInp.value = ''; }
-    };
-    if (chatInp) {
-      chatInp.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); if (chatInp.value.trim()) { sendMyChat(chatInp.value); chatInp.value = ''; } }
-      });
-    }
-    chatDrawer.querySelectorAll('[data-qchat]').forEach(function (chip) {
-      chip.onclick = function (e) { e.stopPropagation(); sendMyChat(this.getAttribute('data-qchat')); };
-    });
   }
 
   function renderMuteDrawer() {
@@ -1315,7 +1457,7 @@
           units[pid].recoilKick = 0.24;
         }
         spawnTracerBolt(new window.THREE.Vector3(data.sx, data.sy, data.sz), new window.THREE.Vector3(data.ex, data.ey, data.ez), data.color || 0xfb7185);
-        if (window.LW.sfx) window.LW.sfx.playShot(data.weapon || 'rattler', false);
+        if (window.LW.sfx) window.LW.sfx.playShot(data.weapon || 'kronos', false);
       } else if (data.type === 'a3d_hit' && data.target === myId) {
         applyDamage(myId, data.dmg || 16, units[pid] || null, !!data.head);
       } else if (data.type === 'a3d_dead' && units[data.id]) {
@@ -1330,8 +1472,9 @@
       } else if (data.type === 'a3d_weapon' && units[data.id]) {
         units[data.id].weapon = data.weapon;
         core().attachWeaponRigToUnit(units[data.id], data.weapon, false, isActiveFn);
-      } else if (data.type === 'a3d_chat') {
-        pushChatMessage(data.id || pid, data.name || (units[pid] && units[pid].name) || 'PLAYER', data.text);
+      } else if (data.type === 'emote' && data.emoteId) {
+        const u = units[data.id || pid];
+        if (u && core().playUnitEmote) core().playUnitEmote(u, data.emoteId, isActiveFn);
       } else if (data.type === 'a3d_round_end' && !roundEnding) {
         alphaWins = Number(data.alphaWins) || alphaWins;
         bravoWins = Number(data.bravoWins) || bravoWins;
@@ -1347,11 +1490,7 @@
     const fCoins = matchCoins + (won ? 50 : 15);
     const prevBots = useAiBots;
     const prevHost = isHost;
-
-    const scoreboard = Object.values(units).map(function (u) {
-      return { name: u.name, team: u.team, isMe: u.isMe, dmg: u.isMe ? fDmg : (u.dmgDealt || 0), kills: u.isMe ? fKills : (u.kills || 0) };
-    });
-    scoreboard.sort(function (a, b) { return b.dmg - a.dmg || b.kills - a.kills; });
+    const endPayload = buildScorePayload(won ? 'VICTORY' : 'DEFEAT');
 
     stop();
 
@@ -1359,28 +1498,30 @@
     const res = window.LW.recordMatchResult({ won: won, kills: fKills });
     sfxUI(won ? 'wheel_win' : 'back');
 
-    const rowsHTML = scoreboard.map(function (r) {
-      const col = r.team === 'BRAVO' ? '#fb7185' : '#38bdf8';
-      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-bottom:1px solid rgba(255,255,255,0.08);font-size:12px;font-weight:800;"><span style="color:' + col + ';">' + esc(r.name) + (r.isMe ? ' (YOU)' : '') + '</span><span style="color:#facc15;">' + r.dmg + ' DMG • <span style="color:#fff;">' + r.kills + ' K</span></span></div>';
-    }).join('');
+    function openRewardSummary() {
+      const wrap = document.createElement('div');
+      wrap.className = 'lw-modal-overlay'; wrap.style.zIndex = '98500';
+      wrap.innerHTML =
+        '<div class="lw-modal-box" style="max-width:440px;text-align:center;">' +
+        '<div class="font-hud" style="font-size:28px;font-weight:900;color:' + (won ? '#00e676' : '#f87171') + ';margin-bottom:4px;">' + (won ? 'VICTORY!' : 'DEFEAT') + '</div>' +
+        '<div style="font-size:13px;color:#cbd5e1;font-weight:800;margin-bottom:12px;">CLASH 3D (BO5) • ' + alphaWins + ' - ' + bravoWins + '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px;">' +
+        '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">DAMAGE</div><div class="font-hud" style="font-size:17px;color:#fb7185;">' + fDmg + '</div></div>' +
+        '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:17px;">' + fKills + '</div></div>' +
+        '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:17px;color:#facc15;">+' + fCoins + '</div></div>' +
+        '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:17px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div>' +
+        '<div style="display:flex;gap:10px;"><button class="lw-btn-dark" id="lwa3-home" style="flex:1;">EXIT</button><button class="lw-btn-green" id="lwa3-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
+      document.body.appendChild(wrap);
 
-    const wrap = document.createElement('div');
-    wrap.className = 'lw-modal-overlay'; wrap.style.zIndex = '98500';
-    wrap.innerHTML =
-      '<div class="lw-modal-box" style="max-width:480px;text-align:center;">' +
-      '<div class="font-hud" style="font-size:28px;font-weight:900;color:' + (won ? '#00e676' : '#f87171') + ';margin-bottom:4px;">' + (won ? 'VICTORY!' : 'DEFEAT') + '</div>' +
-      '<div style="font-size:13px;color:#cbd5e1;font-weight:800;margin-bottom:10px;">CLASH 3D (BO5) • ' + alphaWins + ' - ' + bravoWins + '</div>' +
-      '<div style="background:rgba(4,13,31,0.75);border:1px solid rgba(148,163,184,0.2);margin-bottom:10px;max-height:118px;overflow-y:auto;">' + rowsHTML + '</div>' +
-      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px;">' +
-      '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">DAMAGE</div><div class="font-hud" style="font-size:17px;color:#fb7185;">' + fDmg + '</div></div>' +
-      '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:17px;">' + fKills + '</div></div>' +
-      '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:17px;color:#facc15;">+' + fCoins + '</div></div>' +
-      '<div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:17px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div>' +
-      '<div style="display:flex;gap:10px;"><button class="lw-btn-dark" id="lwa3-home" style="flex:1;">EXIT</button><button class="lw-btn-green" id="lwa3-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
-    document.body.appendChild(wrap);
+      document.getElementById('lwa3-home').onclick = function () { sfxUI('back'); wrap.remove(); if (window.LW.lobby) window.LW.lobby.open('HOME'); };
+      document.getElementById('lwa3-again').onclick = function () { sfxUI('play'); wrap.remove(); start({ isHost: prevHost, aiBots: prevBots }); };
+    }
 
-    document.getElementById('lwa3-home').onclick = function () { sfxUI('back'); wrap.remove(); if (window.LW.lobby) window.LW.lobby.open('HOME'); };
-    document.getElementById('lwa3-again').onclick = function () { sfxUI('play'); wrap.remove(); start({ isHost: prevHost, aiBots: prevBots }); };
+    if (window.LW.standings && typeof window.LW.standings.showMatchScoreboard === 'function') {
+      window.LW.standings.showMatchScoreboard(endPayload, { isEnd: true, buttonLabel: t('done') || 'CONTINUE', onContinue: openRewardSummary });
+    } else {
+      openRewardSummary();
+    }
   }
 
   function onResize() {
@@ -1392,11 +1533,19 @@
 
   function stop() {
     active = false; paused = false; roundEnding = false; isHoldingFire = false; isSprinting = false;
+    emoteWheelOpen = false;
     clearTimeout(roundResetTimer); roundResetTimer = null;
-    firePtrId = null; joyPointerId = null; lookPointerId = null; muteDrawerOpen = false; chatDrawerOpen = false;
+    clearTimeout(reloadTimer); reloadTimer = null;
+    firePtrId = null; joyPointerId = null; lookPointerId = null; muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     clearInterval(fireInterval); clearInterval(clockInt);
     window.removeEventListener('resize', onResize);
+
+    if (window.LW.standings && typeof window.LW.standings.closeMatchScoreboard === 'function') {
+      window.LW.standings.closeMatchScoreboard();
+    }
+
+    disposeLaserSightObjects();
 
     const C = core();
     if (C) {
@@ -1434,7 +1583,7 @@
     rootEl = document.createElement('div');
     rootEl.id = 'lw-arena3d-root';
     rootEl.innerHTML =
-      '<div id="lwa3-loading" style="position:absolute;inset:0;z-index:50;background:rgba(13,21,34,0.96);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#38bdf8;font-family:Orbitron,sans-serif;font-weight:900;">' +
+      '<div id="lwa3-loading" style="position:absolute;inset:0;z-index:50;background:rgba(13,28,54,0.92);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#38bdf8;font-family:Orbitron,sans-serif;font-weight:900;">' +
       '<div class="lw-3d-spinner"></div><div>LOADING 3D ARENA...</div><div style="font-size:12px;color:#94a3b8;">CLASH 3D • BEST OF 5</div></div>';
     shell.appendChild(rootEl);
 
@@ -1452,20 +1601,20 @@
     useAiBots = !!o.aiBots;
     myTeam = (window.LW.lobby && window.LW.lobby.getRoomInfo().team) || 'ALPHA';
     myId = (window.LW.net && window.LW.net.peer && window.LW.net.peer.id) || (window.LW.state && window.LW.state.id) || 'me';
-    activeWeaponId = window.LW.state.equippedWeapon || 'viper';
+    activeWeaponId = window.LW.state.equippedWeapon || 'spark9';
     wStats = window.LW.weapons.getWeaponStats(activeWeaponId);
     maxAmmo = wStats.mag; curAmmo = wStats.mag;
     isReloading = false; isADS = false; isCrouching = false; isSprinting = false;
 
     alphaWins = 0; bravoWins = 0; roundNum = 1; roundTime = ROUND_SECONDS;
     matchKills = 0; matchDamage = 0; matchCoins = 0; roundEnding = false;
-    chatMessages = []; unreadChat = 0;
 
     arenaCtx = core().buildArenaScene(rootEl);
     scene = arenaCtx.scene;
     camera = arenaCtx.camera;
     renderer = arenaCtx.renderer;
     coverMeshes = arenaCtx.coverMeshes;
+    initLaserSightObjects();
 
     await spawnAllUnits();
     if (!active) return;

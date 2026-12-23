@@ -1,4 +1,4 @@
-/* settings.js - Laser Arena AR Pro Settings + Full 8-Control HUD Customizer (SVG Icons) + Clash 3D Camera Customizer */
+/* settings.js - Laser Arena AR v3.7 (7-Control HUD Customizer, KODIAK Removed, 8-Gun Sketchfab CC-BY Credits & Clash 3D Camera) */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -10,14 +10,13 @@
     sprint:    { x: 12,   y: 44, scale: 1 },
     crouch:    { x: 79,   y: 87, scale: 1 },
     switchBtn: { x: 79,   y: 72, scale: 1 },
-    chat:      { x: 19,   y: 12, scale: 1 },
     joy:       { x: 11,   y: 62, scale: 1 }
   };
 
-  const HUD_KEYS = ['aim', 'reload', 'fire', 'sprint', 'crouch', 'switchBtn', 'chat', 'joy'];
+  const HUD_KEYS = ['aim', 'reload', 'fire', 'sprint', 'crouch', 'switchBtn', 'joy'];
   const HUD_LABELS = {
     aim: 'AIM', reload: 'RELOAD', fire: 'FIRE', sprint: 'SPRINT',
-    crouch: 'CROUCH', switchBtn: 'SWITCH', chat: 'CHAT', joy: 'JOYSTICK'
+    crouch: 'CROUCH', switchBtn: 'SWITCH', joy: 'JOYSTICK'
   };
 
   const DEFAULT_ARENA_CAM = {
@@ -27,16 +26,16 @@
     pitchBias: 0.04
   };
 
+  // असली Sketchfab ऑथर व टाइटल सुरक्षित (KODIAK क्रेडिट पूरी तरह हटाया गया)
   const MODEL_CREDITS = [
-    { item: 'VIPER (Pistol)', title: 'Pistol', author: 'h1ggs', lic: 'CC Attribution' },
-    { item: 'ONYX (Revolver)', title: 'Revolver Navy Colt S. 1851', author: 'Johan Pindeville', lic: 'CC Attribution' },
-    { item: 'GEPARD (SMG)', title: 'MP5', author: 'STALKER', lic: 'CC Attribution' },
-    { item: 'RATTLER (AR)', title: 'M4A1-Carbine', author: 'The Unknown...', lic: 'CC Attribution' },
-    { item: 'HORNET (SMG)', title: 'KRISS VECTOR', author: 'carolineblueeyes', lic: 'CC Attribution' },
-    { item: 'SQUALL (Shotgun)', title: 'Fabarm SDASS Pro Forces', author: 'Javier Clemente García', lic: 'CC Attribution' },
-    { item: 'LOCUST (SMG)', title: 'SMG_90', author: 'TORI106', lic: 'CC Attribution' },
-    { item: 'KODIAK (Heavy AR)', title: 'AK47 HiGen3D', author: 'turpalalimukaev', lic: 'CC Attribution' },
-    { item: 'CARACAL (Light Pass AR)', title: 'Scar - Fortnite Gun', author: 'Skyrush', lic: 'CC Attribution' },
+    { item: 'SPARK-9 (Pistol)', title: 'Pistol', author: 'h1ggs', lic: 'CC Attribution' },
+    { item: 'MAGNO-8 (Revolver)', title: 'Revolver Navy Colt S. 1851', author: 'Johan Pindeville', lic: 'CC Attribution' },
+    { item: 'BLITZ-5 (SMG)', title: 'MP5', author: 'STALKER', lic: 'CC Attribution' },
+    { item: 'KRONOS (AR)', title: 'M4A1-Carbine', author: 'The Unknown...', lic: 'CC Attribution' },
+    { item: 'VOLTEX (SMG)', title: 'KRISS VECTOR', author: 'carolineblueeyes', lic: 'CC Attribution' },
+    { item: 'BREAKER (Shotgun)', title: 'Fabarm SDASS Pro Forces', author: 'Javier Clemente García', lic: 'CC Attribution' },
+    { item: 'SWARM-40 (SMG)', title: 'SMG_90', author: 'TORI106', lic: 'CC Attribution' },
+    { item: 'SOLARIS (Light Pass AR)', title: 'Scar - Fortnite Gun', author: 'Skyrush', lic: 'CC Attribution' },
     { item: 'DRONE (AR Solo)', title: 'UAV Drone Shop Props', author: 'KojfDiscord', lic: 'CC Attribution' },
     { item: 'ALPHA OPERATIVE (3D)', title: 'Stellar Operative Set Skin', author: 'Kenny Vertex', lic: 'CC Attribution' },
     { item: 'CYBER SHADOW (3D)', title: '2B Fanart 3D Model', author: 'spaceparmesan', lic: 'CC Attribution' }
@@ -290,7 +289,7 @@
   }
 
   // =========================================================
-  // 1. FULL 8-CONTROL HUD CUSTOMIZER (All Clash 3D + AR SVG Buttons)
+  // 1. FULL 7-CONTROL HUD CUSTOMIZER (Chat Removed)
   // =========================================================
   function openHudCustomizer() {
     closeModalById('lws-hud-editor');
@@ -328,7 +327,6 @@
       '<div class="lws-hud-drag" id="lwh-btn-sprint"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="14" cy="4.5" r="2"/><path d="M10 9l3-1 3 3-3 3 3 6"/><path d="M10 9l-3 3"/><path d="M11 14l-4 5"/><path d="M4 10h3M3 14h3"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-crouch"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="5.5" r="2"/><path d="M9 10h6l2 4-4 2v4"/><path d="M9 10l-2 5 4 2"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-switchBtn"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 3l4 4-4 4"/><path d="M20 7H8"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h12"/></svg></div></div>',
-      '<div class="lws-hud-drag" id="lwh-btn-chat"><div style="display:flex;align-items:center;gap:6px;background:rgba(10,16,28,0.85);border:1px solid rgba(148,163,184,0.5);border-radius:6px;padding:5px 10px;font-size:11px;font-weight:800;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>CHAT</span></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-aim"><div style="' + circleBtn + '"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-reload"><div style="' + iconRound + 'width:52px;height:52px;"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-fire"><div style="' + circleBtn + 'background:rgba(0,168,79,0.28);border-color:#00e676;"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 20v-7l2-5V3h4v5l2 5v7H8zm2-9h4v7h-4v-7z"/></svg></div></div>',
@@ -647,7 +645,7 @@
         '<div class="lws-sec-lbl">AUDIO</div>',
         '<div class="lws-card"><div><div class="lws-card-title">SOUND</div><div class="lws-card-sub">Game and menu sound.</div></div>' + toggleHtml('sound') + '</div>',
         '<div class="lws-sec-lbl">CONTROLS &amp; CAMERA</div>',
-        '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, AIM, RELOAD, SPRINT, CROUCH, SWITCH, CHAT &amp; JOYSTICK.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
+        '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, AIM, RELOAD, SPRINT, CROUCH, SWITCH &amp; JOYSTICK.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
         '<div class="lws-card"><div><div class="lws-card-title">CLASH 3D CAMERA (TPP)</div><div class="lws-card-sub">Adjust camera distance, height &amp; shoulder.</div></div><button class="lws-btn-green" onclick="window._lwsOpenCam()">ADJUST CAMERA</button></div>',
         '<div class="lws-card"><div><div class="lws-card-title">FLICK TO RELOAD</div><div class="lws-card-sub">Snap the phone down to reload.</div></div>' + toggleHtml('flickReload') + '</div>'
       ].join('');
@@ -693,7 +691,7 @@
     }).join('');
 
     root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.6 • LASER ARENA AR • SEASON 1</div></div>',
+      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.7 • LASER ARENA AR • SEASON 1</div></div>',
       '<div class="lws-main" id="lws-elastic-display">',
       '<div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div>',
       '<div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div>',

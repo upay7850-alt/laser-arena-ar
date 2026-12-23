@@ -1,6 +1,8 @@
-/* light_pass.js - 25-Tier Season 1 LIGHT PASS (Solid Opaque Moon BG + Crate Charge Opening + Previews) */
+/* light_pass.js - Laser Arena AR v3.7 (30-Tier Season 1 LIGHT PASS, 5 Vault Rewards, Real 3D Thumbnails/Previews & solaris/kronos) */
 (function () {
+  const MAX_TIERS = 30;
   const GOLD_PRICE = 1200;
+  const VAULT_TYPES = { SHIRT: 1, PANT: 1, DRESS: 1, MASK: 1, HAIR: 1, EMOTE: 1 };
   let onCloseCallback = null;
 
   function t(k) {
@@ -20,36 +22,50 @@
     return window.LW.state;
   }
 
+  function getCurrentTier() {
+    const st = getState();
+    const xp = (st && st.pass && Number(st.pass.xp)) || 0;
+    const fromXp = Math.min(MAX_TIERS, 1 + Math.floor(Math.max(0, xp) / 1000));
+    const fromCore = (window.LW && typeof window.LW.getPassTier === 'function') ? window.LW.getPassTier() : 1;
+    return Math.min(MAX_TIERS, Math.max(fromCore, fromXp));
+  }
+
   function coinBadge(sz) {
     return '<span class="lw-c-coin ' + (sz || '') + '">C</span>';
   }
 
+  // 30-टियर Season 1 Light Pass (सभी वेरिफ़ाइड IDs सुरक्षित + 5 Vault रिवॉर्ड)
   const PASS_TIERS = [
-    { tier: 1,  free: { name: 'OPEN DROP',   type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: 'SURVEY',       type: 'SKIN',   val: 'SURVEY',      icon: 'SKIN_SURVEY' } },
-    { tier: 2,  free: { name: '25 C',        type: 'COINS',  val: 25,            icon: 'COINS' },      gold: { name: '50 C',         type: 'COINS',  val: 50,            icon: 'COINS' } },
-    { tier: 3,  free: { name: '2X XP • 3G',  type: 'XP2X',   val: 3,             icon: 'XP2X' },       gold: { name: 'TRAILHEAD',    type: 'CARD',   val: 'TRAILHEAD',   icon: 'CARD_TRAIL' } },
-    { tier: 4,  free: { name: 'SUPPLY DROP', type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: '50 C',         type: 'COINS',  val: 50,            icon: 'COINS' } },
-    { tier: 5,  free: { name: 'LOW TIDE',    type: 'CARD',   val: 'LOW_TIDE',    icon: 'CARD_TIDE' },  gold: { name: 'COBALT LASER', type: 'TRACER', val: 'COBALT',      icon: 'LASER_BLUE' } },
-    { tier: 6,  free: { name: '25 C',        type: 'COINS',  val: 25,            icon: 'COINS' },      gold: { name: '50 C',         type: 'COINS',  val: 50,            icon: 'COINS' } },
-    { tier: 7,  free: { name: 'SUPPLY DROP', type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: 'SCOUT CAMO',   type: 'SKIN',   val: 'SCOUT_CAMO',  icon: 'SKIN_SCOUT' } },
-    { tier: 8,  free: { name: '2X XP • 3G',  type: 'XP2X',   val: 3,             icon: 'XP2X' },       gold: { name: 'SWITCHBACK',   type: 'CARD',   val: 'SWITCHBACK',  icon: 'CARD_SW' } },
-    { tier: 9,  free: { name: '25 C',        type: 'COINS',  val: 25,            icon: 'COINS' },      gold: { name: '50 C',         type: 'COINS',  val: 50,            icon: 'COINS' } },
-    { tier: 10, free: { name: 'EMERALD',     type: 'TRACER', val: 'EMERALD',     icon: 'LASER_GREEN' },gold: { name: 'GOLD DROP',    type: 'CRATE',  val: 'GOLD',        icon: 'CRATE_GOLD' } },
-    { tier: 11, free: { name: 'SUPPLY DROP', type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: 'RECON MATTE',  type: 'SKIN',   val: 'RECON_MATTE', icon: 'SKIN_RECON' } },
-    { tier: 12, free: { name: '30 C',        type: 'COINS',  val: 30,            icon: 'COINS' },      gold: { name: '60 C',         type: 'COINS',  val: 60,            icon: 'COINS' } },
-    { tier: 13, free: { name: '2X XP • 3G',  type: 'XP2X',   val: 3,             icon: 'XP2X' },       gold: { name: '2X XP • 5G',   type: 'XP2X',   val: 5,             icon: 'XP2X' } },
-    { tier: 14, free: { name: 'SUPPLY DROP', type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: 'CONTOUR',      type: 'CARD',   val: 'CONTOUR',     icon: 'CARD_CONT' } },
-    { tier: 15, free: { name: 'BOARDWALK',   type: 'CARD',   val: 'BOARDWALK',   icon: 'CARD_BW' },    gold: { name: 'CRIMSON',      type: 'TRACER', val: 'CRIMSON',     icon: 'LASER_RED' } },
-    { tier: 16, free: { name: '30 C',        type: 'COINS',  val: 30,            icon: 'COINS' },      gold: { name: '60 C',         type: 'COINS',  val: 60,            icon: 'COINS' } },
-    { tier: 17, free: { name: 'SUPPLY DROP', type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: 'GOLD DROP',    type: 'CRATE',  val: 'GOLD',        icon: 'CRATE_GOLD' } },
-    { tier: 18, free: { name: '35 C',        type: 'COINS',  val: 35,            icon: 'COINS' },      gold: { name: 'HORIZON',      type: 'CARD',   val: 'HORIZON',     icon: 'CARD_HOR' } },
-    { tier: 19, free: { name: '2X XP • 3G',  type: 'XP2X',   val: 3,             icon: 'XP2X' },       gold: { name: '75 C',         type: 'COINS',  val: 75,            icon: 'COINS' } },
-    { tier: 20, free: { name: 'SEAFOAM',     type: 'TRACER', val: 'SEAFOAM',     icon: 'LASER_CYAN' }, gold: { name: 'SUNSET LASER', type: 'TRACER', val: 'SUNSET',      icon: 'LASER_SUN' } },
-    { tier: 21, free: { name: 'SUPPLY DROP', type: 'CRATE',  val: 'SUPPLY',      icon: 'CRATE' },      gold: { name: '75 C',         type: 'COINS',  val: 75,            icon: 'COINS' } },
-    { tier: 22, free: { name: '40 C',        type: 'COINS',  val: 40,            icon: 'COINS' },      gold: { name: '2X XP • 5G',   type: 'XP2X',   val: 5,             icon: 'XP2X' } },
-    { tier: 23, free: { name: '2X XP • 3G',  type: 'XP2X',   val: 3,             icon: 'XP2X' },       gold: { name: '100 C',        type: 'COINS',  val: 100,           icon: 'COINS' } },
-    { tier: 24, free: { name: '40 C',        type: 'COINS',  val: 40,            icon: 'COINS' },      gold: { name: 'GLOWTIDE',     type: 'SKIN',   val: 'GLOWTIDE',    icon: 'SKIN_GLOW' } },
-    { tier: 25, free: { name: 'MEGA DROP',   type: 'CRATE',  val: 'MEGA',        icon: 'CRATE_GOLD' }, gold: { name: 'CARACAL',      type: 'WEAPON', val: 'caracal',     icon: 'GUN_CARACAL' } }
+    { tier: 1,  free: { name: 'OPEN DROP',      type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: 'SURVEY',         type: 'SKIN',   val: 'SURVEY',           icon: 'SKIN_SURVEY' } },
+    { tier: 2,  free: { name: '25 C',           type: 'COINS',  val: 25,                 icon: 'COINS' },       gold: { name: '50 C',           type: 'COINS',  val: 50,                 icon: 'COINS' } },
+    { tier: 3,  free: { name: '2X XP • 3G',     type: 'XP2X',   val: 3,                  icon: 'XP2X' },        gold: { name: 'TRAILHEAD',      type: 'CARD',   val: 'TRAILHEAD',        icon: 'CARD_TRAIL' } },
+    { tier: 4,  free: { name: 'PALM WAVE',      type: 'SHIRT',  val: 'SHIRT_LP_SUNRISE', icon: 'VAULT' },       gold: { name: '50 C',           type: 'COINS',  val: 50,                 icon: 'COINS' } },
+    { tier: 5,  free: { name: 'LOW TIDE',       type: 'CARD',   val: 'LOW_TIDE',         icon: 'CARD_TIDE' },   gold: { name: 'COBALT LASER',   type: 'TRACER', val: 'COBALT',           icon: 'LASER_BLUE' } },
+    { tier: 6,  free: { name: '25 C',           type: 'COINS',  val: 25,                 icon: 'COINS' },       gold: { name: '50 C',           type: 'COINS',  val: 50,                 icon: 'COINS' } },
+    { tier: 7,  free: { name: 'SUPPLY DROP',    type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: 'SCOUT CAMO',     type: 'SKIN',   val: 'SCOUT_CAMO',       icon: 'SKIN_SCOUT' } },
+    { tier: 8,  free: { name: '2X XP • 3G',     type: 'XP2X',   val: 3,                  icon: 'XP2X' },        gold: { name: 'SWITCHBACK',     type: 'CARD',   val: 'SWITCHBACK',       icon: 'CARD_SW' } },
+    { tier: 9,  free: { name: '25 C',           type: 'COINS',  val: 25,                 icon: 'COINS' },       gold: { name: '50 C',           type: 'COINS',  val: 50,                 icon: 'COINS' } },
+    { tier: 10, free: { name: 'EMERALD',        type: 'TRACER', val: 'EMERALD',          icon: 'LASER_GREEN' }, gold: { name: 'CANYON TREK',    type: 'PANT',   val: 'PANT_LP_DUNE',     icon: 'VAULT' } },
+    { tier: 11, free: { name: 'SUPPLY DROP',    type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: 'RECON MATTE',    type: 'SKIN',   val: 'RECON_MATTE',      icon: 'SKIN_RECON' } },
+    { tier: 12, free: { name: '30 C',           type: 'COINS',  val: 30,                 icon: 'COINS' },       gold: { name: '60 C',           type: 'COINS',  val: 60,                 icon: 'COINS' } },
+    { tier: 13, free: { name: '2X XP • 3G',     type: 'XP2X',   val: 3,                  icon: 'XP2X' },        gold: { name: '2X XP • 5G',     type: 'XP2X',   val: 5,                  icon: 'XP2X' } },
+    { tier: 14, free: { name: 'SUPPLY DROP',    type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: 'CONTOUR',        type: 'CARD',   val: 'CONTOUR',          icon: 'CARD_CONT' } },
+    { tier: 15, free: { name: 'BOARDWALK',      type: 'CARD',   val: 'BOARDWALK',        icon: 'CARD_BW' },     gold: { name: 'CRIMSON',        type: 'TRACER', val: 'CRIMSON',          icon: 'LASER_RED' } },
+    { tier: 16, free: { name: '30 C',           type: 'COINS',  val: 30,                 icon: 'COINS' },       gold: { name: 'REEF MASK',      type: 'MASK',   val: 'MASK_LP_PHANTOM',  icon: 'VAULT' } },
+    { tier: 17, free: { name: 'SUPPLY DROP',    type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: 'GOLD DROP',      type: 'CRATE',  val: 'GOLD',             icon: 'CRATE_GOLD' } },
+    { tier: 18, free: { name: '35 C',           type: 'COINS',  val: 35,                 icon: 'COINS' },       gold: { name: 'HORIZON',        type: 'CARD',   val: 'HORIZON',          icon: 'CARD_HOR' } },
+    { tier: 19, free: { name: '2X XP • 3G',     type: 'XP2X',   val: 3,                  icon: 'XP2X' },        gold: { name: '75 C',           type: 'COINS',  val: 75,                 icon: 'COINS' } },
+    { tier: 20, free: { name: 'SEAFOAM',        type: 'TRACER', val: 'SEAFOAM',          icon: 'LASER_CYAN' },  gold: { name: 'SUNSET VOYAGER', type: 'DRESS',  val: 'DRESS_LP_HORIZON', icon: 'VAULT' } },
+    { tier: 21, free: { name: 'SUPPLY DROP',    type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: '75 C',           type: 'COINS',  val: 75,                 icon: 'COINS' } },
+    { tier: 22, free: { name: '40 C',           type: 'COINS',  val: 40,                 icon: 'COINS' },       gold: { name: '2X XP • 5G',     type: 'XP2X',   val: 5,                  icon: 'XP2X' } },
+    { tier: 23, free: { name: '2X XP • 3G',     type: 'XP2X',   val: 3,                  icon: 'XP2X' },        gold: { name: '100 C',          type: 'COINS',  val: 100,                icon: 'COINS' } },
+    { tier: 24, free: { name: '40 C',           type: 'COINS',  val: 40,                 icon: 'COINS' },       gold: { name: 'GLOWTIDE',       type: 'SKIN',   val: 'GLOWTIDE',         icon: 'SKIN_GLOW' } },
+    { tier: 25, free: { name: 'MEGA DROP',      type: 'CRATE',  val: 'MEGA',             icon: 'CRATE_GOLD' },  gold: { name: 'SOLARIS',        type: 'WEAPON', val: 'solaris',          icon: 'GUN_SOLARIS' } },
+    { tier: 26, free: { name: '45 C',           type: 'COINS',  val: 45,                 icon: 'COINS' },       gold: { name: 'SUNSET LASER',   type: 'TRACER', val: 'SUNSET',           icon: 'LASER_SUN' } },
+    { tier: 27, free: { name: '2X XP • 4G',     type: 'XP2X',   val: 4,                  icon: 'XP2X' },        gold: { name: 'GOLD DROP',      type: 'CRATE',  val: 'GOLD',             icon: 'CRATE_GOLD' } },
+    { tier: 28, free: { name: 'SUPPLY DROP',    type: 'CRATE',  val: 'SUPPLY',           icon: 'CRATE' },       gold: { name: 'SOLAR CREST',    type: 'HAIR',   val: 'HAIR_LP_CREST',    icon: 'VAULT' } },
+    { tier: 29, free: { name: '50 C',           type: 'COINS',  val: 50,                 icon: 'COINS' },       gold: { name: '100 C',          type: 'COINS',  val: 100,                icon: 'COINS' } },
+    { tier: 30, free: { name: 'MEGA DROP',      type: 'CRATE',  val: 'MEGA',             icon: 'CRATE_GOLD' },  gold: { name: '150 C',          type: 'COINS',  val: 150,                icon: 'COINS' } }
   ];
 
   const ICONS = {
@@ -66,12 +82,18 @@
   };
 
   function getItemArt(item, big) {
-    const wStyle = big ? 'width:220px;max-width:90%;' : 'width:76px;';
+    const wStyle = big ? 'width:220px;max-width:90%;' : 'width:86px;height:48px;display:flex;align-items:center;justify-content:center;';
     if (item.type === 'SKIN' && window.LW && window.LW.weapons) {
-      return '<div style="' + wStyle + '">' + window.LW.weapons.getWeaponSVG('rattler', { finish: item.val, charm: null }) + '</div>';
+      const fb = window.LW.weapons.getWeaponSVG('kronos', { finish: item.val, charm: null });
+      return '<div class="lwp-3d-thumb" data-w3d-id="kronos" data-w3d-fin="' + esc(item.val) + '" style="' + wStyle + '">' + fb + '</div>';
     }
     if (item.type === 'WEAPON' && window.LW && window.LW.weapons) {
-      return '<div style="' + wStyle + '">' + window.LW.weapons.getWeaponSVG(item.val, { finish: 'GLOWTIDE', charm: null }) + '</div>';
+      const fb = window.LW.weapons.getWeaponSVG(item.val, { finish: 'GLOWTIDE', charm: null });
+      return '<div class="lwp-3d-thumb" data-w3d-id="' + esc(item.val) + '" data-w3d-fin="GLOWTIDE" style="' + wStyle + '">' + fb + '</div>';
+    }
+    if (VAULT_TYPES[item.type] && window.LW && window.LW.vault) {
+      const art = window.LW.vault.getItemArtHTML(item.type, item.val);
+      return '<div style="display:flex;align-items:center;justify-content:center;' + (big ? 'transform:scale(2.1);margin:28px 0;' : '') + '">' + art + '</div>';
     }
     if (item.type === 'CARD' && window.LW && window.LW.ranks) {
       const c = window.LW.ranks.TAG_CARDS_LIST.find(function (x) { return x.id === item.val; });
@@ -84,6 +106,33 @@
       return '<div style="transform:scale(2.1);transform-origin:center;margin:28px 0;">' + raw + '</div>';
     }
     return raw;
+  }
+
+  function hydrate3DThumbnails(scopeEl) {
+    if (!scopeEl || !window.LW || !window.LW.w3d || typeof window.LW.w3d.getThumbnail !== 'function') return;
+    const boxes = scopeEl.querySelectorAll('.lwp-3d-thumb[data-w3d-id]');
+    boxes.forEach(function (box) {
+      const wid = box.getAttribute('data-w3d-id');
+      const fin = box.getAttribute('data-w3d-fin') || 'FACTORY';
+      window.LW.w3d.getThumbnail(wid, fin).then(function (dataUrl) {
+        if (!dataUrl || !document.body.contains(box)) return;
+        box.innerHTML = '<img src="' + dataUrl + '" alt="' + esc(wid) + '" style="max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,0.55));" />';
+      });
+    });
+  }
+
+  function grantItemSafe(item) {
+    if (VAULT_TYPES[item.type] && window.LW && window.LW.vault) {
+      if (window.LW.vault.isUnlocked(item.type, item.val)) {
+        const st = getState();
+        st.coins = Number(st.coins || 0) + 100;
+        window.LW.save();
+        return { duplicate: true, bonusCoins: 100 };
+      }
+      window.LW.vault.unlockItem(item.type, item.val);
+      return { duplicate: false, bonusCoins: 0 };
+    }
+    return window.LW.grantReward(item);
   }
 
   function injectCSS() {
@@ -105,9 +154,11 @@
       '.lwp-card.free { background:linear-gradient(180deg, #10425e 0%, #0a243a 100%); }',
       '.lwp-card.gold { background:linear-gradient(180deg, #402a0c 0%, #241608 100%); border-color:rgba(250,204,21,0.34); }',
       '.lwp-card.ready { border:2px solid #00e676; box-shadow:0 0 12px rgba(0,230,118,0.35); }',
+      '.lwp-card.vault-tag::before { content:"VAULT"; position:absolute; top:4px; left:5px; font-size:8px; font-weight:900; color:#fff; background:#9333ea; padding:1px 4px; border-radius:2px; letter-spacing:0.4px; }',
       '.lwp-num { flex:0 0 116px; background:rgba(20,42,76,0.95); border-bottom:2px solid rgba(148,163,184,0.32); text-align:center; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:2px 0; color:#cbd5e1; }',
       '.lwp-num.active { background:#009e49; border-bottom-color:#00e676; color:#ffffff; }',
-      '.lwp-moon-bg { position:fixed; inset:0; z-index:96000; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(circle at 28% 42%, #2dd4bf 0%, #0e7490 16%, #0b2248 38%, #020817 72%); background-color:#020817; padding:20px; }'
+      '.lwp-moon-bg { position:fixed; inset:0; z-index:96000; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(circle at 28% 42%, #2dd4bf 0%, #0e7490 16%, #0b2248 38%, #020817 72%); background-color:#020817; padding:20px; }',
+      '.lwp-3d-stage { width:100%; max-width:390px; height:235px; position:relative; }'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -155,7 +206,7 @@
   function hasUnclaimed() {
     if (!window.LW || !window.LW.state) return false;
     const st = getState();
-    const tier = window.LW.getPassTier();
+    const tier = getCurrentTier();
     for (let i = 0; i < tier; i++) {
       const num = PASS_TIERS[i].tier;
       if (st.pass.claimedFree.indexOf(num) === -1) return true;
@@ -221,7 +272,7 @@
         return '<div style="width:14px;height:14px;transform:rotate(45deg);border:2px solid ' + (lit ? '#fff' : 'rgba(255,255,255,0.35)') + ';background:' + (lit ? curCol : 'transparent') + ';box-shadow:' + (lit ? '0 0 10px ' + curCol : 'none') + ';"></div>';
       }).join('');
 
-      const grantRes = opened ? window.LW.grantReward(reward) : null;
+      const grantRes = opened ? grantItemSafe(reward) : null;
       const dupMsg = grantRes && grantRes.duplicate ? '<div style="font-size:12px;color:#fde047;font-weight:800;margin-top:4px;">Already owned! +' + grantRes.bonusCoins + ' C bonus</div>' : '';
 
       const centerContent = opened
@@ -257,6 +308,8 @@
         '<div style="width:100%;display:flex;justify-content:flex-end;min-height:42px;">' +
         (opened ? '<button class="lw-btn-green" id="lw-cr-done" style="min-width:170px;">' + esc(t('done')) + '</button>' : '') +
         '</div>';
+
+      if (opened) hydrate3DThumbnails(wrap);
 
       if (!opened) {
         const tapEl = document.getElementById('lw-crate-tap');
@@ -300,23 +353,52 @@
     const old = document.getElementById('lw-pass-prev');
     if (old) old.remove();
 
+    const is3DGun = (item.type === 'WEAPON' || item.type === 'SKIN');
+    const isVaultItem = !!VAULT_TYPES[item.type];
+    let liveCtrl = null;
+
     const wrap = document.createElement('div');
     wrap.id = 'lw-pass-prev';
     wrap.className = 'lwp-moon-bg';
     wrap.innerHTML =
-      '<button class="lw-btn-dark" id="lwpp-x" style="position:absolute;top:16px;right:20px;padding:6px 14px;">✕</button>' +
-      '<div style="display:flex;align-items:center;gap:40px;max-width:760px;width:100%;justify-content:center;">' +
-      '<div style="flex:1;display:flex;align-items:center;justify-content:center;">' + getItemArt(item, true) + '</div>' +
-      '<div style="flex:1;display:flex;flex-direction:column;gap:12px;">' +
+      '<button class="lw-btn-dark" id="lwpp-x" style="position:absolute;top:16px;right:20px;padding:6px 14px;z-index:5;">✕</button>' +
+      '<div style="display:flex;align-items:center;gap:32px;max-width:780px;width:100%;justify-content:center;">' +
+      '<div style="flex:1.15;display:flex;align-items:center;justify-content:center;">' +
+      ((is3DGun || isVaultItem)
+        ? '<div id="lwpp-3d-box" class="lwp-3d-stage">' + getItemArt(item, true) + '</div>'
+        : getItemArt(item, true)) +
+      '</div>' +
+      '<div style="flex:0.85;display:flex;flex-direction:column;gap:12px;">' +
       '<div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:900;color:' + (track === 'gold' ? '#facc15' : '#38bdf8') + ';">' +
-      '<span>' + (track === 'gold' ? 'GOLD' : 'FREE') + ' / TIER ' + (row.tier < 10 ? '0' + row.tier : row.tier) + '</span></div>' +
-      '<div class="font-hud" style="font-size:32px;font-weight:900;">' + esc(item.name) + '</div>' +
-      '<div style="font-size:14px;font-weight:800;color:#cbd5e1;">' + (xpNeed > 0 ? (xpNeed.toLocaleString() + ' XP TO GO') : (track === 'gold' && !st.pass.isGold ? 'UNLOCK LIGHT PASS GOLD' : 'UNLOCKED')) + '</div>' +
+      '<span>' + (track === 'gold' ? 'GOLD' : 'FREE') + ' / TIER ' + (row.tier < 10 ? '0' + row.tier : row.tier) + (isVaultItem ? ' • VAULT' : '') + '</span></div>' +
+      '<div class="font-hud" style="font-size:30px;font-weight:900;">' + esc(item.name) + '</div>' +
+      '<div style="font-size:13px;font-weight:800;color:#cbd5e1;">' + (xpNeed > 0 ? (xpNeed.toLocaleString() + ' XP TO GO') : (track === 'gold' && !st.pass.isGold ? 'UNLOCK LIGHT PASS GOLD' : 'UNLOCKED')) + '</div>' +
+      ((is3DGun || isVaultItem) ? '<div style="font-size:10px;font-weight:800;color:#38bdf8;">SWIPE TO ROTATE 3D PREVIEW</div>' : '') +
       '<button class="lw-btn-green" id="lwpp-done" style="max-width:240px;margin-top:6px;">' + esc(t('done')) + '</button>' +
       '</div></div>';
     document.body.appendChild(wrap);
 
-    function closePrev() { sfxUI('close'); wrap.remove(); }
+    const stageBox = document.getElementById('lwpp-3d-box');
+    if (stageBox && is3DGun && window.LW && window.LW.w3d && typeof window.LW.w3d.mountViewer === 'function') {
+      liveCtrl = window.LW.w3d.mountViewer(stageBox, {
+        weaponId: item.type === 'WEAPON' ? item.val : 'kronos',
+        finish: item.type === 'WEAPON' ? 'GLOWTIDE' : item.val,
+        fillPadding: 1.02
+      });
+    } else if (stageBox && isVaultItem && window.LW && window.LW.char3d && typeof window.LW.char3d.mountPreview === 'function') {
+      const ov = {};
+      if (item.type === 'DRESS') ov.DRESS = item.val;
+      else if (item.type === 'SHIRT' || item.type === 'PANT') { ov.DRESS = ''; ov[item.type] = item.val; }
+      else ov[item.type] = item.val;
+      const previewLoadout = window.LW.vault ? window.LW.vault.getLoadout(ov) : {};
+      liveCtrl = window.LW.char3d.mountPreview(stageBox, { loadout: previewLoadout, rotatable: true });
+    }
+
+    function closePrev() {
+      sfxUI('close');
+      if (liveCtrl && typeof liveCtrl.destroy === 'function') { try { liveCtrl.destroy(); } catch (e) {} }
+      wrap.remove();
+    }
     document.getElementById('lwpp-x').onclick = closePrev;
     document.getElementById('lwpp-done').onclick = closePrev;
   }
@@ -324,66 +406,85 @@
   function openGoldShowcase() {
     sfxUI('forward');
     const st = getState();
-    let showIdx = 0;
+    let showIdx = 1; // सीधे T25 SOLARIS 3D पर खोलें
+    let goldViewer = null;
     const old = document.getElementById('lw-gold-modal');
     if (old) old.remove();
 
     const wrap = document.createElement('div');
     wrap.id = 'lw-gold-modal';
     wrap.className = 'lwp-moon-bg';
-
-    function draw() {
-      const gunHTML = window.LW && window.LW.weapons
-        ? window.LW.weapons.getWeaponSVG(showIdx === 0 ? 'rattler' : 'caracal', { finish: 'GLOWTIDE', charm: null })
-        : '';
-      const hasEnough = st.coins >= GOLD_PRICE;
-
-      wrap.innerHTML =
-        '<button class="lw-btn-dark" id="lwgm-x" style="position:absolute;top:16px;right:20px;padding:6px 14px;">✕</button>' +
-        '<div style="display:grid;grid-template-columns:1.25fr 0.85fr;gap:28px;max-width:820px;width:100%;align-items:center;">' +
-        '<div style="display:flex;flex-direction:column;align-items:center;gap:18px;">' +
-        '<div style="width:100%;max-width:420px;filter:drop-shadow(0 0 28px rgba(45,212,191,0.5));">' + gunHTML + '</div>' +
-        '<div style="display:flex;gap:24px;border-bottom:1px solid rgba(255,255,255,0.2);padding-bottom:6px;">' +
-        '<div id="lwgm-t0" style="cursor:pointer;text-align:center;color:' + (showIdx === 0 ? '#2dd4bf' : '#94a3b8') + ';border-bottom:' + (showIdx === 0 ? '3px solid #2dd4bf' : 'none') + ';padding-bottom:4px;">' +
-        '<div style="font-size:10px;font-weight:800;">TIER 24</div><div class="font-hud" style="font-size:16px;font-weight:900;">GLOWTIDE</div></div>' +
-        '<div id="lwgm-t1" style="cursor:pointer;text-align:center;color:' + (showIdx === 1 ? '#2dd4bf' : '#94a3b8') + ';border-bottom:' + (showIdx === 1 ? '3px solid #2dd4bf' : 'none') + ';padding-bottom:4px;">' +
-        '<div style="font-size:10px;font-weight:800;">TIER 25</div><div class="font-hud" style="font-size:16px;font-weight:900;">CARACAL</div></div>' +
-        '</div></div>' +
-        '<div style="display:flex;flex-direction:column;gap:14px;">' +
-        '<div style="display:flex;align-items:center;gap:14px;">' +
-        '<div class="lwp-hex-gold" style="width:54px;height:60px;">' + ICONS.HAND + '</div>' +
-        '<div><div style="font-size:12px;color:#facc15;font-weight:900;letter-spacing:1.2px;">LIGHT PASS</div>' +
-        '<div class="font-hud" style="font-size:32px;font-weight:900;">GOLD</div></div></div>' +
-        '<div style="font-size:13px;color:#cbd5e1;font-weight:700;line-height:1.45;">Unlock all 25 GOLD rewards: 6 Frames, 4 Skins (GLOWTIDE), 570 C back, Laser Tracers & Tier 25 CARACAL!</div>' +
-        '<button class="' + (hasEnough ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwgm-buy" style="width:100%;padding:14px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
-        coinBadge('sm') + '<span>' + GOLD_PRICE + ' • YOU HAVE ' + st.coins + '</span></button>' +
-        '</div></div>';
-
-      document.getElementById('lwgm-x').onclick = function () { sfxUI('close'); wrap.remove(); };
-      document.getElementById('lwgm-t0').onclick = function () { sfxUI('tip'); showIdx = 0; draw(); };
-      document.getElementById('lwgm-t1').onclick = function () { sfxUI('tip'); showIdx = 1; draw(); };
-      document.getElementById('lwgm-buy').onclick = function () {
-        if (window.LW.spendCoins(GOLD_PRICE)) {
-          sfxUI('wheel_win');
-          st.pass.isGold = true;
-          window.LW.save();
-          wrap.remove();
-          render();
-          window.LW.ui.showAlert('LIGHT PASS GOLD unlocked! All 25 GOLD tier rewards are now available.', 'GOLD ACTIVE');
-        } else {
-          sfxUI('locked');
-          window.LW.ui.showAlert(t('not_enough_c') + ' Need ' + GOLD_PRICE + ' C.');
-        }
-      };
-    }
+    wrap.innerHTML =
+      '<button class="lw-btn-dark" id="lwgm-x" style="position:absolute;top:16px;right:20px;padding:6px 14px;z-index:5;">✕</button>' +
+      '<div style="display:grid;grid-template-columns:1.25fr 0.85fr;gap:28px;max-width:820px;width:100%;align-items:center;">' +
+      '<div style="display:flex;flex-direction:column;align-items:center;gap:14px;">' +
+      '<div id="lwgm-3d" class="lwp-3d-stage" style="max-width:430px;height:240px;"></div>' +
+      '<div style="display:flex;gap:24px;border-bottom:1px solid rgba(255,255,255,0.2);padding-bottom:6px;">' +
+      '<div id="lwgm-t0" style="cursor:pointer;text-align:center;padding-bottom:4px;">' +
+      '<div style="font-size:10px;font-weight:800;">TIER 24</div><div class="font-hud" style="font-size:16px;font-weight:900;">GLOWTIDE</div></div>' +
+      '<div id="lwgm-t1" style="cursor:pointer;text-align:center;padding-bottom:4px;">' +
+      '<div style="font-size:10px;font-weight:800;">TIER 25</div><div class="font-hud" style="font-size:16px;font-weight:900;">SOLARIS</div></div>' +
+      '</div></div>' +
+      '<div style="display:flex;flex-direction:column;gap:14px;">' +
+      '<div style="display:flex;align-items:center;gap:14px;">' +
+      '<div class="lwp-hex-gold" style="width:54px;height:60px;">' + ICONS.HAND + '</div>' +
+      '<div><div style="font-size:12px;color:#facc15;font-weight:900;letter-spacing:1.2px;">LIGHT PASS • 30 TIERS</div>' +
+      '<div class="font-hud" style="font-size:32px;font-weight:900;">GOLD</div></div></div>' +
+      '<div style="font-size:13px;color:#cbd5e1;font-weight:700;line-height:1.45;">Unlock all 30 GOLD rewards: 6 Frames, 4 Skins (GLOWTIDE), Vault Outfit Gear (Pant, Mask, Dress, Hair), Laser Tracers &amp; Tier 25 SOLARIS 3D!</div>' +
+      '<button class="' + (st.coins >= GOLD_PRICE ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwgm-buy" style="width:100%;padding:14px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
+      coinBadge('sm') + '<span>' + GOLD_PRICE + ' • YOU HAVE ' + st.coins + '</span></button>' +
+      '</div></div>';
 
     document.body.appendChild(wrap);
-    draw();
+
+    const stageEl = document.getElementById('lwgm-3d');
+    const t0 = document.getElementById('lwgm-t0');
+    const t1 = document.getElementById('lwgm-t1');
+
+    function syncShowcaseTabs() {
+      t0.style.color = showIdx === 0 ? '#2dd4bf' : '#94a3b8';
+      t0.style.borderBottom = showIdx === 0 ? '3px solid #2dd4bf' : 'none';
+      t1.style.color = showIdx === 1 ? '#2dd4bf' : '#94a3b8';
+      t1.style.borderBottom = showIdx === 1 ? '3px solid #2dd4bf' : 'none';
+
+      const wId = showIdx === 0 ? 'kronos' : 'solaris';
+      if (goldViewer) {
+        goldViewer.updateOptions({ weaponId: wId, finish: 'GLOWTIDE' });
+      } else if (stageEl && window.LW && window.LW.w3d && typeof window.LW.w3d.mountViewer === 'function') {
+        goldViewer = window.LW.w3d.mountViewer(stageEl, { weaponId: wId, finish: 'GLOWTIDE', fillPadding: 1.02 });
+      }
+    }
+
+    function closeGold() {
+      sfxUI('close');
+      if (goldViewer && typeof goldViewer.destroy === 'function') { try { goldViewer.destroy(); } catch (e) {} }
+      goldViewer = null;
+      wrap.remove();
+    }
+
+    document.getElementById('lwgm-x').onclick = closeGold;
+    t0.onclick = function () { sfxUI('tip'); showIdx = 0; syncShowcaseTabs(); };
+    t1.onclick = function () { sfxUI('tip'); showIdx = 1; syncShowcaseTabs(); };
+    document.getElementById('lwgm-buy').onclick = function () {
+      if (window.LW.spendCoins(GOLD_PRICE)) {
+        sfxUI('wheel_win');
+        st.pass.isGold = true;
+        window.LW.save();
+        closeGold();
+        render(true);
+        window.LW.ui.showAlert('LIGHT PASS GOLD unlocked! All 30 GOLD tier rewards are now available.', 'GOLD ACTIVE');
+      } else {
+        sfxUI('locked');
+        window.LW.ui.showAlert(t('not_enough_c') + ' Need ' + GOLD_PRICE + ' C.');
+      }
+    };
+
+    syncShowcaseTabs();
   }
 
   function claimSingle(track, tierNum) {
     const st = getState();
-    const curTier = window.LW.getPassTier();
+    const curTier = getCurrentTier();
     const row = PASS_TIERS.find(function (r) { return r.tier === tierNum; });
     if (!row) return;
 
@@ -406,20 +507,20 @@
 
     if (item.type === 'CRATE') {
       openCrateScreen(item.val, (track === 'gold' ? 'GOLD' : 'FREE') + ' / TIER ' + (tierNum < 10 ? '0' + tierNum : tierNum), function () {
-        render();
+        render(true);
       });
     } else {
       sfxUI('claim');
-      const res = window.LW.grantReward(item);
-      const extra = res.duplicate ? (' (+' + res.bonusCoins + ' C bonus)') : '';
+      const res = grantItemSafe(item);
+      const extra = res && res.duplicate ? (' (+' + res.bonusCoins + ' C bonus)') : '';
       window.LW.ui.showAlert('Claimed: ' + item.name + extra, 'LIGHT PASS');
-      render();
+      render(true);
     }
   }
 
   function claimAll() {
     const st = getState();
-    const curTier = window.LW.getPassTier();
+    const curTier = getCurrentTier();
     let count = 0;
     let firstCrate = null;
 
@@ -429,9 +530,9 @@
         st.pass.claimedFree.push(row.tier);
         if (row.free.type === 'CRATE') {
           if (!firstCrate) firstCrate = { val: row.free.val, lbl: 'FREE / TIER ' + row.tier };
-          else window.LW.grantReward(rollCrateReward(row.free.val));
+          else grantItemSafe(rollCrateReward(row.free.val));
         } else {
-          window.LW.grantReward(row.free);
+          grantItemSafe(row.free);
         }
         count++;
       }
@@ -439,9 +540,9 @@
         st.pass.claimedGold.push(row.tier);
         if (row.gold.type === 'CRATE') {
           if (!firstCrate) firstCrate = { val: row.gold.val, lbl: 'GOLD / TIER ' + row.tier };
-          else window.LW.grantReward(rollCrateReward(row.gold.val));
+          else grantItemSafe(rollCrateReward(row.gold.val));
         } else {
-          window.LW.grantReward(row.gold);
+          grantItemSafe(row.gold);
         }
         count++;
       }
@@ -450,10 +551,10 @@
     if (count > 0) {
       window.LW.save();
       if (firstCrate) {
-        openCrateScreen(firstCrate.val, firstCrate.lbl, function () { render(); });
+        openCrateScreen(firstCrate.val, firstCrate.lbl, function () { render(true); });
       } else {
         sfxUI('wheel_win');
-        render();
+        render(true);
         window.LW.ui.showAlert('Claimed ' + count + ' reward(s)!', 'LIGHT PASS');
       }
     } else {
@@ -461,9 +562,12 @@
     }
   }
 
-  function render() {
+  function render(preserveScroll) {
     injectCSS();
     const shell = document.getElementById('app-shell') || document.body;
+    const prevSc = preserveScroll ? document.getElementById('lwp-sc') : null;
+    const savedScrollX = prevSc ? prevSc.scrollLeft : 0;
+
     let root = document.getElementById('lw-pass-root');
     if (!root) {
       root = document.createElement('div');
@@ -472,22 +576,23 @@
     }
 
     const st = getState();
-    const curTier = window.LW.getPassTier();
+    const curTier = getCurrentTier();
     const tierXP = st.pass.xp % 1000;
-    const pct = curTier >= 25 && st.pass.xp >= 24000 ? 100 : Math.round((tierXP / 1000) * 100);
+    const pct = curTier >= MAX_TIERS && st.pass.xp >= (MAX_TIERS - 1) * 1000 ? 100 : Math.round((tierXP / 1000) * 100);
     const anyReady = hasUnclaimed();
 
     const freeCards = PASS_TIERS.map(function (row) {
       const unl = row.tier <= curTier;
       const clm = st.pass.claimedFree.indexOf(row.tier) !== -1;
       const rdy = unl && !clm;
+      const isVault = !!VAULT_TYPES[row.free.type];
       const badge = clm
         ? '<span style="position:absolute;top:4px;right:5px;color:#00e676;font-size:10px;font-weight:900;">✓</span>'
         : (unl ? '' : '<span style="position:absolute;top:4px;right:5px;font-size:10px;opacity:0.8;">🔒</span>');
       return (
-        '<div class="lwp-card free ' + (rdy ? 'ready' : '') + '" data-track="free" data-tier="' + row.tier + '">' +
+        '<div class="lwp-card free ' + (rdy ? 'ready ' : '') + (isVault ? 'vault-tag' : '') + '" data-track="free" data-tier="' + row.tier + '">' +
         badge + '<div style="margin-top:6px;">' + getItemArt(row.free, false) + '</div>' +
-        '<div style="font-size:11px;font-weight:900;text-align:center;color:' + (rdy ? '#00e676' : '#f8fafc') + ';">' + esc(row.free.name) + '</div></div>'
+        '<div style="font-size:10px;font-weight:900;text-align:center;color:' + (rdy ? '#00e676' : '#f8fafc') + ';">' + esc(row.free.name) + '</div></div>'
       );
     }).join('');
 
@@ -500,13 +605,14 @@
       const unl = st.pass.isGold && row.tier <= curTier;
       const clm = st.pass.claimedGold.indexOf(row.tier) !== -1;
       const rdy = unl && !clm;
+      const isVault = !!VAULT_TYPES[row.gold.type];
       const badge = clm
         ? '<span style="position:absolute;top:4px;right:5px;color:#00e676;font-size:10px;font-weight:900;">✓</span>'
         : (unl ? '' : '<span style="position:absolute;top:4px;right:5px;font-size:10px;opacity:0.85;">🔒</span>');
       return (
-        '<div class="lwp-card gold ' + (rdy ? 'ready' : '') + '" data-track="gold" data-tier="' + row.tier + '">' +
+        '<div class="lwp-card gold ' + (rdy ? 'ready ' : '') + (isVault ? 'vault-tag' : '') + '" data-track="gold" data-tier="' + row.tier + '">' +
         badge + '<div style="margin-top:6px;">' + getItemArt(row.gold, false) + '</div>' +
-        '<div style="font-size:11px;font-weight:900;text-align:center;color:' + (rdy ? '#00e676' : '#fef08a') + ';">' + esc(row.gold.name) + '</div></div>'
+        '<div style="font-size:10px;font-weight:900;text-align:center;color:' + (rdy ? '#00e676' : '#fef08a') + ';">' + esc(row.gold.name) + '</div></div>'
       );
     }).join('');
 
@@ -514,10 +620,10 @@
       '<div class="lwp-top">' +
       '<div style="display:flex;align-items:center;gap:12px;">' +
       '<button class="lw-back-btn" id="lwp-back">&lt;</button>' +
-      '<div><div style="font-size:10px;font-weight:900;color:#facc15;letter-spacing:1.2px;">SEASON 1 • 25 TIERS</div>' +
+      '<div><div style="font-size:10px;font-weight:900;color:#facc15;letter-spacing:1.2px;">SEASON 1 • ' + MAX_TIERS + ' TIERS</div>' +
       '<div class="font-hud" style="font-size:21px;font-weight:900;line-height:1;">LIGHT PASS</div></div></div>' +
       '<div style="flex:1;max-width:250px;">' +
-      '<div style="font-size:12px;font-weight:900;letter-spacing:1px;margin-bottom:4px;">TIER ' + curTier + ' / 25</div>' +
+      '<div style="font-size:12px;font-weight:900;letter-spacing:1px;margin-bottom:4px;">TIER ' + curTier + ' / ' + MAX_TIERS + '</div>' +
       '<div class="lwp-prog-bg"><div class="lwp-prog-fill" style="width:' + pct + '%;"></div></div></div>' +
       '<div style="display:flex;align-items:center;gap:10px;">' +
       '<span style="font-size:12px;font-weight:800;color:#cbd5e1;">' + tierXP + ' / 1,000 XP</span>' +
@@ -547,6 +653,7 @@
     };
 
     const sc = document.getElementById('lwp-sc');
+    if (preserveScroll && sc && savedScrollX > 0) sc.scrollLeft = savedScrollX;
     document.getElementById('lwp-prev').onclick = function () { sfxUI('tip'); sc.scrollBy({ left: -360, behavior: 'smooth' }); };
     document.getElementById('lwp-next').onclick = function () { sfxUI('tip'); sc.scrollBy({ left: 360, behavior: 'smooth' }); };
     attachElasticX(sc);
@@ -557,6 +664,9 @@
         claimSingle(this.getAttribute('data-track'), Number(this.getAttribute('data-tier')));
       };
     }
+
+    // T25 SOLARIS व सभी चारों Light Pass Skins को असली 3D थंबनेल में बदलें
+    hydrate3DThumbnails(root);
   }
 
   function getBadgeSVG() {
@@ -576,7 +686,7 @@
   function open(cb) {
     sfxUI('tab');
     onCloseCallback = typeof cb === 'function' ? cb : null;
-    render();
+    render(false);
   }
 
   function close() {
@@ -593,6 +703,7 @@
   window.LW = window.LW || {};
   window.LW.pass = {
     PASS_TIERS: PASS_TIERS,
+    MAX_TIERS: MAX_TIERS,
     GOLD_PRICE: GOLD_PRICE,
     open: open,
     close: close,

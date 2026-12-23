@@ -1,4 +1,4 @@
-/* armory_looks.js - Laser Arena AR 3D Armory, Live 3D Attachments Gunsmith & 3D Looks/Tracers (Zero 2D Flash) */
+/* armory_looks.js - Laser Arena AR v3.7 (Scroll Preserve Fix for Looks & Armory, 3D Sphere Padding & 8-Gun Dynamic Support) */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -101,10 +101,13 @@
   }
 
   // =========================================================
-  // 1. ARMORY TAB (3D Stage + 3D Card Thumbnails)
+  // 1. ARMORY TAB (3D Stage + 3D Card Thumbnails + Scroll Preserve)
   // =========================================================
-  function renderArmoryInto(container) {
+  function renderArmoryInto(container, preserveStripScroll) {
     injectCSS();
+    const prevStrip = preserveStripScroll ? container.querySelector('#lwa-strip-scroll') : null;
+    const savedStripX = prevStrip ? prevStrip.scrollLeft : 0;
+
     cleanupArmoryViewer();
 
     const st = window.LW.state;
@@ -229,7 +232,12 @@
       '<div class="lwa-root">' +
       '<div class="lwa-mid">' + midHTML + '</div>' +
       '<div><div class="lwa-cats">' + catsHTML + '</div>' +
-      '<div class="lw-scroll-x lwa-strip">' + stripHTML + '</div></div></div>';
+      '<div class="lw-scroll-x lwa-strip" id="lwa-strip-scroll">' + stripHTML + '</div></div></div>';
+
+    const newStrip = container.querySelector('#lwa-strip-scroll');
+    if (preserveStripScroll && newStrip && savedStripX > 0) {
+      newStrip.scrollLeft = savedStripX;
+    }
 
     const stageEl = document.getElementById('lwa-gun-3d');
     if (stageEl && selectedArmoryId && armoryCat !== 'FIELD KIT' && window.LW && window.LW.w3d) {
@@ -238,7 +246,7 @@
         finish: window.LW.getGunFinish(selectedArmoryId),
         parts: (st.attachments && st.attachments[selectedArmoryId]) || {},
         charm: window.LW.getGunCharm(selectedArmoryId),
-        fillPadding: 1.12
+        fillPadding: 1.04
       });
 
       if (typeof MutationObserver !== 'undefined') {
@@ -269,7 +277,7 @@
       btn.onclick = function () {
         sfxUI('tab');
         armoryCat = this.getAttribute('data-acat');
-        renderArmoryInto(container);
+        renderArmoryInto(container, false);
       };
     });
 
@@ -279,7 +287,7 @@
         if (nextId === selectedArmoryId) return;
         sfxUI('tip');
         selectedArmoryId = nextId;
-        renderArmoryInto(container);
+        renderArmoryInto(container, true);
       };
     });
 
@@ -293,7 +301,7 @@
       eqBtn.onclick = function () {
         sfxUI('claim');
         equipWeaponToState(selectedArmoryId);
-        renderArmoryInto(container);
+        renderArmoryInto(container, true);
       };
     }
 
@@ -311,7 +319,7 @@
       smithBtn.onclick = function () {
         sfxUI('tab');
         cleanupArmoryViewer();
-        openGunsmith(selectedArmoryId, function () { renderArmoryInto(container); });
+        openGunsmith(selectedArmoryId, function () { renderArmoryInto(container, true); });
       };
     }
 
@@ -321,7 +329,7 @@
         sfxUI('claim');
         st.equippedFieldKit = selectedArmoryId;
         window.LW.save();
-        renderArmoryInto(container);
+        renderArmoryInto(container, true);
       };
     }
 
@@ -334,7 +342,7 @@
           sfxUI('buy');
           st.pickupRateLevel = pkLv + 1;
           window.LW.save();
-          renderArmoryInto(container);
+          renderArmoryInto(container, true);
         } else {
           sfxUI('locked');
           window.LW.ui.showAlert(t('not_enough_c'));
@@ -398,7 +406,7 @@
   }
 
   // =========================================================
-  // 3. LIVE 3D ATTACHMENT GUNSMITH (3D Silencer / Optics / Grip / Mag)
+  // 3. LIVE 3D ATTACHMENT GUNSMITH
   // =========================================================
   function openGunsmith(weaponId, onClose) {
     injectCSS();
@@ -457,7 +465,7 @@
         finish: window.LW.getGunFinish(w.id),
         parts: st.attachments[w.id],
         charm: window.LW.getGunCharm(w.id),
-        fillPadding: 1.12
+        fillPadding: 1.04
       });
     }
 
@@ -602,7 +610,7 @@
             finish: window.LW.getGunFinish(w.id),
             parts: st.attachments[w.id],
             charm: window.LW.getGunCharm(w.id),
-            fillPadding: 1.12
+            fillPadding: 1.04
           });
         }
       });
@@ -613,7 +621,7 @@
   }
 
   // =========================================================
-  // 4. LOOKS (100% 3D on ALL Tabs + Live 3D Laser Tracer Firing)
+  // 4. LOOKS (100% 3D + Live Laser Tracer + Scroll Preserve Fix)
   // =========================================================
   function openLooks(onClose) {
     injectCSS();
@@ -643,7 +651,6 @@
       shell.appendChild(root);
     }
 
-    // Build layout skeleton ONCE so 3D canvas never flashes on tab/item switches
     root.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;margin-bottom:8px;">' +
       '<div style="display:flex;align-items:center;gap:12px;">' +
@@ -684,7 +691,7 @@
         finish: previewFinish,
         parts: (st.attachments && st.attachments[wId]) || {},
         charm: previewCharm,
-        fillPadding: 1.12,
+        fillPadding: 1.04,
         onTap: function () {
           if (looksTab === 'TRACERS' && previewTracer && previewTracer !== 'NONE') {
             fire3DTracer(previewTracer);
@@ -715,7 +722,7 @@
           finish: previewFinish,
           parts: (st.attachments && st.attachments[wId]) || {},
           charm: previewCharm,
-          fillPadding: 1.05
+          fillPadding: 1.02
         });
       }
 
@@ -726,7 +733,11 @@
       };
     }
 
-    function refreshPanel(update3DModel) {
+    function refreshPanel(update3DModel, preserveScroll) {
+      // क्लिक पर दाईं लिस्ट का scrollTop=0 जंप रोकने के लिए सेव करें
+      const prevVS = preserveScroll ? document.getElementById('lwl-vs') : null;
+      const savedScrollY = prevVS ? prevVS.scrollTop : 0;
+
       const coinEl = document.getElementById('lwl-coin-val');
       if (coinEl) coinEl.textContent = String(st.coins);
 
@@ -833,8 +844,13 @@
         ['FINISHES', 'TRACERS', 'CHARMS'].map(function (tb) {
           return '<button class="' + (looksTab === tb ? 'lw-btn-green' : 'lw-btn-dark') + '" data-ltab="' + tb + '" style="padding:7px 4px;font-size:10px;">' + esc(t(tb.toLowerCase())) + '</button>';
         }).join('') + '</div>' +
-        '<div class="lw-scroll-y" style="flex:1;"><div class="lwl-grid2">' + gridHTML + '</div></div>' +
+        '<div class="lw-scroll-y" id="lwl-vs" style="flex:1;"><div class="lwl-grid2">' + gridHTML + '</div></div>' +
         actionBtnHTML;
+
+      const newVS = document.getElementById('lwl-vs');
+      if (preserveScroll && newVS && savedScrollY > 0) {
+        newVS.scrollTop = savedScrollY;
+      }
 
       if (update3DModel && activeLooksViewer) {
         activeLooksViewer.updateOptions({
@@ -848,20 +864,20 @@
         btn.onclick = function () {
           sfxUI('tab');
           looksTab = this.getAttribute('data-ltab');
-          refreshPanel(false);
+          refreshPanel(false, false);
         };
       });
       rightPanel.querySelectorAll('[data-lfin]').forEach(function (el) {
         el.onclick = function () {
           sfxUI('tip');
           previewFinish = this.getAttribute('data-lfin');
-          refreshPanel(true);
+          refreshPanel(true, true);
         };
       });
       rightPanel.querySelectorAll('[data-ltr]').forEach(function (el) {
         el.onclick = function () {
           previewTracer = this.getAttribute('data-ltr');
-          refreshPanel(false);
+          refreshPanel(false, true);
           if (previewTracer !== 'NONE') fire3DTracer(previewTracer);
           else sfxUI('tip');
         };
@@ -871,7 +887,7 @@
           sfxUI('tip');
           const v = this.getAttribute('data-lch');
           previewCharm = v || null;
-          refreshPanel(true);
+          refreshPanel(true, true);
         };
       });
 
@@ -884,14 +900,14 @@
               sfxUI('claim');
               st.equippedFinishes[wId] = f.id;
               window.LW.save();
-              refreshPanel(false);
+              refreshPanel(false, true);
             } else if (f.price > 0) {
               if (window.LW.spendCoins(f.price)) {
                 sfxUI('buy');
                 st.unlockedFinishes.push(f.id);
                 st.equippedFinishes[wId] = f.id;
                 window.LW.save();
-                refreshPanel(false);
+                refreshPanel(false, true);
               } else {
                 sfxUI('locked');
                 window.LW.ui.showAlert(t('not_enough_c'));
@@ -906,7 +922,7 @@
               sfxUI('claim');
               st.equippedTracers[wId] = tr.id;
               window.LW.save();
-              refreshPanel(false);
+              refreshPanel(false, true);
               if (tr.id !== 'NONE') fire3DTracer(tr.id);
             } else if (tr.price > 0) {
               if (window.LW.spendCoins(tr.price)) {
@@ -914,7 +930,7 @@
                 st.unlockedTracers.push(tr.id);
                 st.equippedTracers[wId] = tr.id;
                 window.LW.save();
-                refreshPanel(false);
+                refreshPanel(false, true);
                 if (tr.id !== 'NONE') fire3DTracer(tr.id);
               } else {
                 sfxUI('locked');
@@ -929,7 +945,7 @@
               sfxUI('claim');
               delete st.equippedCharms[wId];
               window.LW.save();
-              refreshPanel(false);
+              refreshPanel(false, true);
               return;
             }
             const c = W.CHARMS_DATA.find(function (x) { return x.id === previewCharm; });
@@ -938,13 +954,13 @@
               sfxUI('claim');
               st.equippedCharms[wId] = c.id;
               window.LW.save();
-              refreshPanel(false);
+              refreshPanel(false, true);
             } else if (window.LW.spendCoins(c.price)) {
               sfxUI('buy');
               st.unlockedCharms.push(c.id);
               st.equippedCharms[wId] = c.id;
               window.LW.save();
-              refreshPanel(false);
+              refreshPanel(false, true);
             } else {
               sfxUI('locked');
               window.LW.ui.showAlert(t('not_enough_c'));
@@ -963,7 +979,7 @@
     document.getElementById('lwl-inspect').onclick = openInspect;
     document.getElementById('lwl-coin').onclick = function () { sfxUI('tab'); if (window.LW.wheel) window.LW.wheel.open(); };
 
-    refreshPanel(false);
+    refreshPanel(false, false);
   }
 
   window.LW = window.LW || {};

@@ -1,4 +1,4 @@
-/* style_v2.css - Laser Arena AR Design System (v3.6 - Sleek Battleground Crosshair, Centered Pistol/Revolver FPS Grip, Clean Muzzle Spark & Full Layout) */
+/* style_v2.css - Laser Arena AR Design System (v3.7 - images/ Paths, spark9/magno8 Crosshair Align, Vault/Emote/Friends Drawer CSS & Portrait Safety) */
 :root {
   --lw-bg-deep: #040d1f;
   --lw-bg-mid: #0a1f44;
@@ -65,6 +65,10 @@ html, body {
   body > #lws-hud-editor,
   body > #lw-ui-viewer,
   body > #lw-safe-full-modal,
+  body > #lw-vault-modal,
+  body > #lw-ms-popup,
+  body > .lw-fdrawer-ov,
+  body > #lw-inc-invite,
   body > .lw-modal-overlay,
   body > .lws-modal-bg {
     width: 100dvh !important;
@@ -83,7 +87,7 @@ html, body {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('lobby_bg.png') center center / cover no-repeat, linear-gradient(180deg, #041028 0%, #0b2452 60%, #061229 100%);
+  background: url('images/lobby_bg.png') center center / cover no-repeat, linear-gradient(180deg, #041028 0%, #0b2452 60%, #061229 100%);
 }
 .lw-city-bg::after {
   content: "";
@@ -140,7 +144,7 @@ html, body {
 .lw-step-bar { display: flex; gap: 8px; width: 100%; margin-bottom: 8px; flex-shrink: 0; }
 .lw-step-seg { flex: 1; height: 3px; background: rgba(255, 255, 255, 0.22); }
 .lw-step-seg.done { background: var(--lw-green-bright); box-shadow: 0 0 8px rgba(0, 230, 118, 0.5); }
-.lw-splash-screen { padding: 0 !important; background: #041028 url('loading_bg.png') center center / cover no-repeat !important; justify-content: flex-end !important; align-items: center !important; }
+.lw-splash-screen { padding: 0 !important; background: #041028 url('images/loading_bg.png') center center / cover no-repeat !important; justify-content: flex-end !important; align-items: center !important; }
 .lw-splash-vignette { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 16, 40, 0.12) 0%, rgba(4, 16, 40, 0.18) 65%, rgba(4, 16, 40, 0.82) 100%); pointer-events: none; }
 .lw-splash-footer { position: relative; z-index: 5; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 18px; }
 .lw-split-login { padding: 0 !important; flex-direction: row !important; }
@@ -176,7 +180,12 @@ html, body {
 .lw-modal-overlay { position: fixed; inset: 0; z-index: 95000; background: rgba(3, 10, 24, 0.86); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; animation: lwModalIn 0.18s ease-out; }
 .lw-modal-box { background: linear-gradient(155deg, #0b2248 0%, #061329 100%); border: 1px solid rgba(148, 163, 184, 0.28); border-top: 2.5px solid var(--lw-cyan); width: 100%; max-width: 540px; padding: 18px 22px; color: #ffffff; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
 
+/* =========================================================
+   HOME LOBBY, SQUAD, EMOTES, FRIENDS DRAWER & PROFILE
+   ========================================================= */
 .lw-lobby-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; position: relative; z-index: 5; padding-top: 6px; }
+.lw-home-squad-stage { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.lw-squad-3d-name { position: absolute; transform: translateX(-50%); padding: 2px 9px; border-radius: 999px; background: rgba(4, 13, 31, 0.82); color: #f8fafc; font: 800 10px/1.3 var(--lw-font-hud); white-space: nowrap; text-shadow: 0 1px 3px #000; }
 .lw-gun-stage { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; perspective: 900px; touch-action: none; min-height: 0; }
 .lw-gun-3d { width: 460px; max-width: 78%; max-height: 100%; display: flex; align-items: center; justify-content: center; position: relative; }
 .lw-home-pass-badge { position: absolute; right: 12px; top: 46%; transform: translateY(-50%); width: 132px; display: flex; flex-direction: column; align-items: center; cursor: pointer; z-index: 15; animation: lwFloat 3.4s ease-in-out infinite; }
@@ -187,6 +196,70 @@ html, body {
 .lw-skin-trigger { display: flex; align-items: center; gap: 12px; cursor: pointer; padding: 6px 10px 4px 2px; }
 .lw-skin-trigger:active { transform: scale(0.96); }
 .lw-crate-mini { width: 58px; height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; animation: lwGlowPulse 2s ease-in-out infinite; }
+
+.lw-side-actions { position: absolute; left: 10px; top: 10px; z-index: 16; display: flex; flex-direction: column; gap: 7px; }
+.lw-side-pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 7px; border: 1.5px solid rgba(56, 189, 248, 0.52); background: linear-gradient(135deg, rgba(12, 30, 62, 0.92), rgba(19, 22, 52, 0.88)); color: #f8fafc; font-family: var(--lw-font-hud); font-size: 10.5px; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); }
+.lw-side-pill.vault { border-color: rgba(192, 132, 252, 0.72); background: linear-gradient(135deg, rgba(76, 29, 149, 0.88), rgba(15, 23, 42, 0.92)); }
+.lw-side-pill:active { transform: scale(0.95); }
+
+.lw-emote-fab { position: absolute; right: 25%; bottom: 72px; z-index: 18; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid #facc15; background: rgba(15, 23, 42, 0.9); color: #fef08a; font-size: 19px; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+.lw-emote-ring { position: absolute; right: calc(25% - 46px); bottom: 116px; z-index: 22; width: 134px; height: 134px; border-radius: 50%; background: radial-gradient(circle, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.9)); border: 2px solid rgba(56, 189, 248, 0.7); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72); display: flex; align-items: center; justify-content: center; }
+.lw-emote-slot { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid #38bdf8; background: rgba(12, 28, 58, 0.96); color: #fff; font-size: 19px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.lw-emote-slot.locked { opacity: 0.45; border-color: #64748b; }
+.lw-emote-slot.s0 { top: 6px; left: 50%; transform: translateX(-50%); }
+.lw-emote-slot.s1 { right: 6px; top: 50%; transform: translateY(-50%); }
+.lw-emote-slot.s2 { bottom: 6px; left: 50%; transform: translateX(-50%); }
+.lw-emote-slot.s3 { left: 6px; top: 50%; transform: translateY(-50%); }
+
+.lw-sq-chat-box { position: absolute; left: 10px; bottom: 56px; z-index: 16; width: min(255px, 40vw); display: flex; flex-direction: column; gap: 4px; }
+.lw-sq-chat-log { max-height: 76px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-radius: 6px; background: rgba(4, 12, 28, 0.68); border: 1px solid rgba(148, 163, 184, 0.24); font-size: 10.5px; line-height: 1.25; }
+.lw-sq-chat-row { display: flex; gap: 5px; align-items: center; }
+.lw-sq-chat-inp { flex: 1; min-width: 0; background: rgba(4, 12, 28, 0.92); border: 1px solid #38bdf8; border-radius: 5px; color: #f8fafc; padding: 5px 8px; font-size: 11px; outline: none; user-select: text; -webkit-user-select: text; }
+
+.lw-fdrawer-ov { position: fixed; inset: 0; z-index: 95000; background: rgba(2, 8, 23, 0.5); display: flex; justify-content: flex-start; }
+.lw-fdrawer { width: min(332px, 86vw); height: 100%; background: linear-gradient(180deg, #081a38 0%, #040e22 100%); border-right: 1.5px solid rgba(56, 189, 248, 0.5); box-shadow: 12px 0 36px rgba(0, 0, 0, 0.72); display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+.lw-online-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.lw-inv-pop { position: fixed; top: 14px; right: 14px; z-index: 99500; width: min(312px, 88vw); background: linear-gradient(145deg, #0c2248, #07132a); border: 2px solid #facc15; border-radius: 10px; padding: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75); }
+
+/* =========================================================
+   VAULT (vault_v2.js) — Live 3D Stage + Right Grid + Small Corner EQUIP/BUY
+   ========================================================= */
+.lw-vault-overlay { position: fixed; inset: 0; z-index: 94000; background: radial-gradient(circle at 26% 45%, rgba(124, 58, 237, 0.22) 0%, #06142e 52%, #020817 100%); display: flex; flex-direction: column; overflow: hidden; }
+.lw-vault-shell { flex: 1; display: flex; flex-direction: column; padding: 10px 16px 12px; min-height: 0; gap: 8px; }
+.lw-vault-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; border-bottom: 1px solid rgba(192, 132, 252, 0.28); padding-bottom: 6px; }
+.lw-vault-back { background: rgba(20, 40, 72, 0.9); border: 1px solid rgba(148, 163, 184, 0.35); color: #fff; font-family: var(--lw-font-hud); font-size: 16px; font-weight: 900; padding: 4px 12px; cursor: pointer; border-radius: 5px; }
+.lw-vault-title { font-family: var(--lw-font-hud); font-size: 18px; font-weight: 900; letter-spacing: 2px; color: #e9d5ff; margin-right: auto; }
+.lw-vault-coins { background: rgba(8, 22, 48, 0.92); border: 1px solid rgba(250, 204, 21, 0.55); color: #fef08a; font-family: var(--lw-font-hud); font-size: 12.5px; font-weight: 900; padding: 4px 12px; border-radius: 999px; }
+
+.lw-vault-body { flex: 1; display: grid; grid-template-columns: 0.92fr 1.18fr; gap: 12px; min-height: 0; }
+.lw-vault-preview { position: relative; border-radius: 10px; border: 1.5px solid rgba(192, 132, 252, 0.38); background: radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.16), rgba(4, 13, 31, 0.92)); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.lw-vault-stage { flex: 1; position: relative; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.lw-vault-fb { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.lw-vault-prev-meta { position: absolute; left: 10px; bottom: 10px; max-width: 56%; pointer-events: none; z-index: 5; text-shadow: 0 2px 6px #000; }
+.lw-vault-prev-name { font-family: var(--lw-font-hud); font-size: 14px; font-weight: 900; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lw-vault-prev-tag { font-size: 9.5px; font-weight: 800; color: #d8b4fe; letter-spacing: 0.6px; }
+.lw-vault-action-btn { position: absolute; right: 10px; bottom: 10px; z-index: 6; border: none; border-radius: 6px; padding: 7px 14px; font-family: var(--lw-font-hud); font-size: 11px; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55); transition: transform 0.1s; }
+.lw-vault-action-btn:active:not(:disabled) { transform: scale(0.94); }
+.lw-vault-action-btn.is-equip { background: linear-gradient(180deg, #38bdf8, #0284c7); color: #041028; }
+.lw-vault-action-btn.is-buy { background: linear-gradient(180deg, #facc15, #d97706); color: #2b1200; }
+.lw-vault-action-btn.is-equipped { background: rgba(22, 163, 74, 0.28); border: 1px solid #00e676; color: #00e676; cursor: default; }
+.lw-vault-action-btn.is-pass { background: rgba(217, 119, 6, 0.25); border: 1px solid #facc15; color: #fef08a; cursor: default; }
+
+.lw-vault-right { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.lw-vault-tabs { display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0; padding-bottom: 2px; }
+.lw-vault-tabs::-webkit-scrollbar { height: 0; }
+.lw-vault-tab { flex: 0 0 auto; padding: 6px 12px; border-radius: 6px; background: rgba(15, 34, 68, 0.9); border: 1px solid rgba(148, 163, 184, 0.28); color: #cbd5e1; font-family: var(--lw-font-hud); font-size: 10px; font-weight: 900; letter-spacing: 0.7px; cursor: pointer; }
+.lw-vault-tab.is-active { background: linear-gradient(180deg, #a855f7, #7e22ce); border-color: #e9d5ff; color: #ffffff; box-shadow: 0 0 12px rgba(168, 85, 247, 0.42); }
+.lw-vault-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-right: 4px; align-content: start; }
+.lw-vault-grid::-webkit-scrollbar { width: 4px; }
+.lw-vault-grid::-webkit-scrollbar-thumb { background: rgba(192, 132, 252, 0.5); border-radius: 2px; }
+.lw-vault-card { position: relative; background: rgba(12, 28, 58, 0.92); border: 1.5px solid rgba(148, 163, 184, 0.25); border-radius: 7px; padding: 8px 6px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; color: #fff; min-height: 92px; }
+.lw-vault-card.is-selected { border-color: #38bdf8; background: rgba(14, 52, 96, 0.92); box-shadow: 0 0 14px rgba(56, 189, 248, 0.38); }
+.lw-vault-card.is-locked .lw-vault-art { opacity: 0.82; }
+.lw-vault-badge { position: absolute; top: 4px; right: 4px; font-size: 8.5px; font-weight: 900; color: #fff; padding: 1px 5px; border-radius: 3px; letter-spacing: 0.3px; }
+.lw-vault-art { height: 52px; display: flex; align-items: center; justify-content: center; margin-top: 6px; }
+.lw-vault-cname { font-size: 10.5px; font-weight: 900; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.lw-vault-ctheme { font-size: 8.5px; font-weight: 800; color: #94a3b8; letter-spacing: 0.5px; }
 
 .lw-squad-split { flex: 1; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: stretch; min-height: 0; }
 .lw-team-panel { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; background: rgba(6, 18, 42, 0.68); border: 1.5px solid rgba(148, 163, 184, 0.28); min-height: 0; min-width: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); }
@@ -237,7 +310,7 @@ html, body {
 .lw-mode-online { background: linear-gradient(180deg, #06b6d4 0%, #0369a1 58%, #082f49 100%); }
 
 /* =========================================================
-   AR BATTLE HUD, CENTERED PISTOL/REVOLVER & SLEEK CROSSHAIR
+   AR BATTLE HUD, EXACT BARREL-ALIGNED SPARK-9 / MAGNO-8 & SLEEK CROSSHAIR
    ========================================================= */
 #lw-battle-hud { position: absolute; inset: 0; z-index: 25; display: none; pointer-events: none; overflow: hidden; touch-action: none; }
 #lw-battle-hud.active { display: block; }
@@ -246,8 +319,11 @@ html, body {
 
 .lw-fps-layer { position: absolute; inset: 0; z-index: 12; pointer-events: none; overflow: hidden; }
 .lw-fps-anchor { position: absolute; bottom: -5%; display: flex; align-items: flex-end; pointer-events: none; }
-.lw-fps-anchor.grip-pistol { left: 54.5%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 54%; justify-content: center; }
-.lw-fps-anchor.grip-revolver { left: 55.5%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 55%; justify-content: center; }
+/* नली हल्की बाईं ओर और हाथ दाईं ओर: left 56% / 57.2% ताकि नली सीधे सेंटर क्रॉसहेयर (50%) के नीचे बैठे */
+.lw-fps-anchor.grip-pistol { left: 55.8%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 54%; justify-content: center; }
+.lw-fps-anchor.gun-spark9 { left: 56.0%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 54%; justify-content: center; }
+.lw-fps-anchor.grip-revolver { left: 57.0%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 55%; justify-content: center; }
+.lw-fps-anchor.gun-magno8 { left: 57.2%; transform: translateX(-50%); width: 42%; max-width: 400px; height: 55%; justify-content: center; }
 .lw-fps-anchor.grip-rifle { right: -2%; width: 58%; max-width: 590px; height: 68%; justify-content: flex-end; }
 .lw-fps-anchor.grip-shotgun { right: -3%; width: 64%; max-width: 650px; height: 72%; justify-content: flex-end; }
 
@@ -274,7 +350,6 @@ html, body {
   z-index: 13;
 }
 
-/* Sleek Battleground 4-Tick Crosshair Ahead of Gun (No Giant Circle!) */
 .lw-crosshair {
   position: absolute;
   top: 46%;

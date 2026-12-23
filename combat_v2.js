@@ -1,4 +1,4 @@
-/* combat_v2.js - Laser Arena AR v3.6 (Exact Screen-Projected Barrel Muzzle for Pistol/Revolver/Rifle/Shotgun, Shared AudioContext Buzz & Voice Sync) */
+/* combat_v2.js - Laser Arena AR v3.7 (Live Rect Muzzle Sync, models/drone.glb, 8-Gun IDs, Safe Reload Timer & 2-Sided Scoreboard Popup) */
 (function () {
   let active = false;
   let mode = 'SOLO';
@@ -12,7 +12,7 @@
 
   let myId = 'me';
   let myTeam = 'ALPHA';
-  let activeWeaponId = 'viper';
+  let activeWeaponId = 'spark9';
   let wStats = null;
   let curAmmo = 17;
   let maxAmmo = 17;
@@ -27,8 +27,8 @@
 
   let scores = {};
   let seenKillEvents = {};
-  let scoreDrawerOpen = false;
   let respawnTimer = null;
+  let reloadTimer = null;
   let respawnLeft = 0;
 
   let baseYaw = null;
@@ -59,6 +59,12 @@
   let adsAlpha = 0;
   let sparkTimer = 0;
   let shakeTimer = null;
+
+  // लाइव ट्रांस्फ़ॉर्म (CSS रोटेटेड पोर्ट्रेट फ़ॉलबैक में सटीक मज़ल निकालने हेतु)
+  let lastMotionTX = 0;
+  let lastMotionTY = 0;
+  let lastMotionRotDeg = 0;
+  let lastMotionScale = 1;
 
   let drones = [];
   let remotePlayers = {};
@@ -123,20 +129,70 @@
     } catch (e) { return def; }
   }
 
-  // Exact barrel tip screen percentages matching 2D FPS hand images in style_v2.css
-  function getMuzzleScreenPct(grip) {
-    let x = 50;
-    let y = 45;
-    if (grip === 'revolver') { x = 50; y = 43.5; }
-    else if (grip === 'pistol') { x = 50; y = 45; }
-    else if (grip === 'shotgun') { x = 60.5; y = 54; }
-    else if (grip === 'rifle') { x = 61.5; y = 54.5; }
+  // असली img.getBoundingClientRect() + per-gun fpsMuzzle + लाइव रिकॉइल/बॉबिंग/ADS सिंक
+  function getLiveMuzzleScreenPos() {
+    const hud = document.getElementById('lw-battle-hud');
+    const hudW = hud ? (hud.clientWidth || window.innerWidth) : window.innerWidth;
+    const hudH = hud ? (hud.clientHeight || window.innerHeight) : window.innerHeight;
+    const W = window.LW && window.LW.weapons;
+    const norm = (W && typeof W.getFPSMuzzleNorm === 'function')
+      ? W.getFPSMuzzleNorm(activeWeaponId, !!(wStats && wStats.suppressed))
+      : { x: 0.14, y: 0.12 };
 
+    const img = document.getElementById('lwb-fps-img');
+    if (img && img.style.display !== 'none') {
+      if (!isCssRotated() && hud) {
+        const hudRect = hud.getBoundingClientRect();
+        const r = img.getBoundingClientRect();
+        if (r.width > 12 && r.height > 12) {
+          const px = (r.left - hudRect.left) + r.width * norm.x;
+          const py = (r.top - hudRect.top) + r.height * norm.y;
+          return {
+            xPx: px,
+            yPx: py,
+            xPct: Math.max(0, Math.min(100, (px / Math.max(1, hudW)) * 100)),
+            yPct: Math.max(0, Math.min(100, (py / Math.max(1, hudH)) * 100))
+          };
+        }
+      } else {
+        // CSS-rotated पोर्ट्रेट के लिए स्थानीय offset + लाइव transform से सटीक गणना
+        const anchor = document.getElementById('lwb-fps-anchor');
+        if (anchor && img.offsetWidth > 12 && img.offsetHeight > 12) {
+          const ax = anchor.offsetLeft;
+          const ay = anchor.offsetTop;
+          const aw = anchor.offsetWidth;
+          const ah = anchor.offsetHeight;
+          const ox = ax + aw * 0.5;
+          const oy = ay + ah;
+          const basePx = ax + img.offsetLeft + img.offsetWidth * norm.x;
+          const basePy = ay + img.offsetTop + img.offsetHeight * norm.y;
+          const rx = (basePx - ox) * lastMotionScale;
+          const ry = (basePy - oy) * lastMotionScale;
+          const rad = (lastMotionRotDeg * Math.PI) / 180;
+          const cosR = Math.cos(rad), sinR = Math.sin(rad);
+          const px = ox + (rx * cosR - ry * sinR) + lastMotionTX;
+          const py = oy + (rx * sinR + ry * cosR) + lastMotionTY;
+          return {
+            xPx: px,
+            yPx: py,
+            xPct: Math.max(0, Math.min(100, (px / Math.max(1, hudW)) * 100)),
+            yPct: Math.max(0, Math.min(100, (py / Math.max(1, hudH)) * 100))
+          };
+        }
+      }
+    }
+
+    // SVG फ़ॉलबैक या शुरुआती फ़्रेम के लिए सेफ अनुमान
+    const grip = (wStats && wStats.grip) || 'pistol';
+    let x = 50, y = 45;
+    if (grip === 'revolver') { x = 50; y = 43.5; }
+    else if (grip === 'shotgun') { x = 59.5; y = 52; }
+    else if (grip === 'rifle') { x = 60.5; y = 53; }
     if (adsAlpha > 0.05) {
       x += (50 - x) * 0.35 * adsAlpha;
       y += (49 - y) * 0.25 * adsAlpha;
     }
-    return { x: x, y: y };
+    return { xPx: (x / 100) * hudW, yPx: (y / 100) * hudH, xPct: x, yPct: y };
   }
 
   function getDroneProfile(weaponId) {
@@ -225,21 +281,52 @@
     buzzCtx = null; buzzOsc = null; buzzGain = null; buzzFilter = null;
   }
 
-  function ensureScoreEntry(id, name, team) {
+  function ensureScoreEntry(id, name, team, extra) {
     if (!id) return null;
-    if (!scores[id]) scores[id] = { id: id, name: name || 'PLAYER', team: team || 'ALPHA', kills: 0, deaths: 0 };
-    else { if (name) scores[id].name = name; if (team) scores[id].team = team; }
+    if (!scores[id]) {
+      scores[id] = {
+        id: id,
+        name: name || 'PLAYER',
+        team: team || 'ALPHA',
+        kills: 0,
+        deaths: 0,
+        weapon: (extra && extra.weapon) || 'spark9',
+        finish: (extra && extra.finish) || 'FACTORY',
+        cardId: (extra && extra.card) || 'STANDARD',
+        effectId: (extra && extra.effect) || 'NONE'
+      };
+    } else {
+      if (name) scores[id].name = name;
+      if (team) scores[id].team = team;
+      if (extra) {
+        if (extra.weapon) scores[id].weapon = extra.weapon;
+        if (extra.finish) scores[id].finish = extra.finish;
+        if (extra.card) scores[id].cardId = extra.card;
+        if (extra.effect) scores[id].effectId = extra.effect;
+      }
+    }
     return scores[id];
   }
 
   function initScoreboard() {
     scores = {};
     seenKillEvents = {};
-    ensureScoreEntry(myId, window.LW.state.name || 'YOU', myTeam);
+    const st = window.LW.state || {};
+    ensureScoreEntry(myId, st.name || 'YOU', myTeam, {
+      weapon: activeWeaponId,
+      finish: window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY',
+      card: st.equippedCard || 'STANDARD',
+      effect: st.equippedEffect || 'NONE'
+    });
     if (window.LW.net && window.LW.net.peersInfo) {
       Object.keys(window.LW.net.peersInfo).forEach(function (pid) {
         const info = window.LW.net.peersInfo[pid] || {};
-        ensureScoreEntry(pid, info.name || 'PLAYER', info.team || 'BRAVO');
+        ensureScoreEntry(pid, info.name || 'PLAYER', info.team || 'BRAVO', {
+          weapon: info.weapon || 'spark9',
+          finish: info.finish || 'FACTORY',
+          card: info.card || 'STANDARD',
+          effect: info.effect || 'NONE'
+        });
       });
     }
   }
@@ -254,25 +341,50 @@
     return { alpha: alpha, bravo: bravo };
   }
 
-  function renderScoreboardDrawer() {
-    const box = document.getElementById('lwb-score-pop');
-    if (!box) return;
-    if (!scoreDrawerOpen) { box.style.display = 'none'; return; }
+  function buildScoreboardPayload(resultText) {
+    const leftTeam = [];
+    const rightTeam = [];
+    Object.keys(scores).forEach(function (k) {
+      const s = scores[k];
+      const item = {
+        name: s.name,
+        kills: s.kills,
+        deaths: s.deaths,
+        weapon: s.weapon || 'spark9',
+        finish: s.finish || 'FACTORY',
+        cardId: s.cardId || 'STANDARD',
+        effectId: s.effectId || 'NONE',
+        isMe: s.id === myId
+      };
+      if (mode === 'TEAMS') {
+        if (s.team === 'BRAVO') rightTeam.push(item);
+        else leftTeam.push(item);
+      } else if (mode === 'FFA') {
+        if (s.id === myId || leftTeam.length < rightTeam.length) leftTeam.push(item);
+        else rightTeam.push(item);
+      } else {
+        leftTeam.push(item);
+      }
+    });
 
-    const list = Object.keys(scores).map(function (k) { return scores[k]; });
-    list.sort(function (a, b) { return b.kills - a.kills || a.deaths - b.deaths; });
+    const totals = getTeamKillTotals();
+    return {
+      title: mode === 'TEAMS' ? 'TEAMS 3v3 • SCOREBOARD' : (mode === 'FFA' ? 'FREE FOR ALL • RANKINGS' : 'SOLO DRONES • WAVE ' + wave),
+      mode: mode === 'SOLO' || mode === 'TRY' ? 'SOLO' : 'TEAM',
+      resultText: resultText || 'LIVE SCORE',
+      leftLabel: mode === 'TEAMS' ? 'TEAM ALPHA' : (mode === 'FFA' ? 'PLAYERS A' : 'YOUR STATS'),
+      rightLabel: mode === 'TEAMS' ? 'TEAM BRAVO' : 'PLAYERS B',
+      scoreLeft: mode === 'TEAMS' ? totals.alpha : kills,
+      scoreRight: mode === 'TEAMS' ? totals.bravo : undefined,
+      leftTeam: leftTeam,
+      rightTeam: rightTeam
+    };
+  }
 
-    const head = mode === 'TEAMS' ? 'TEAMS 3v3 • SCOREBOARD' : 'FFA • LIVE RANKINGS';
-    box.innerHTML =
-      '<div style="font-family:var(--lw-font-hud);font-size:11px;color:#38bdf8;font-weight:900;margin-bottom:6px;">' + head + '</div>' +
-      list.map(function (row, idx) {
-        const isMe = row.id === myId;
-        const col = mode === 'TEAMS' ? (row.team === 'BRAVO' ? '#fb7185' : '#38bdf8') : (idx === 0 ? '#facc15' : '#e2e8f0');
-        return '<div class="lw-kill-row" style="' + (isMe ? 'color:#00e676;' : '') + '">' +
-          '<span style="color:' + col + ';">#' + (idx + 1) + ' ' + esc(row.name) + (isMe ? ' (YOU)' : '') + '</span>' +
-          '<span>' + row.kills + ' K / ' + row.deaths + ' D</span></div>';
-      }).join('');
-    box.style.display = 'block';
+  function openLiveMatchScoreboard() {
+    if (!window.LW.standings || typeof window.LW.standings.showMatchScoreboard !== 'function') return;
+    sfxUI('tip');
+    window.LW.standings.showMatchScoreboard(buildScoreboardPayload('LIVE RANKING'), { isEnd: false });
   }
 
   function getFighterAvatarSVG(teamColor, gunHTML) {
@@ -334,6 +446,21 @@
     return wrap;
   }
 
+  function onAssetReadyRefresh(ev) {
+    if (!active || !ev || !ev.detail) return;
+    const key = ev.detail.key;
+    const img = document.getElementById('lwb-fps-img');
+    if (img && img.getAttribute('data-lw-asset') === key && window.LW && window.LW.weapons) {
+      if (ev.detail.status === 'ready') {
+        img.src = window.LW.weapons.getAssetURL(key);
+        img.style.display = '';
+        img.style.opacity = '1';
+      } else if (ev.detail.status === 'error') {
+        mountFPS2DWeapon(activeWeaponId);
+      }
+    }
+  }
+
   function mountFPS2DWeapon(weaponId) {
     const anchor = document.getElementById('lwb-fps-anchor');
     const motion = document.getElementById('lwb-fps-motion');
@@ -351,9 +478,9 @@
       '<div class="lw-fps-fallback" id="lwb-fps-fallback" data-lw-fallback="' + esc(hand.key) + '" style="display:' + (hand.isError ? 'flex' : 'none') + ';">' + hand.fallbackHTML + '</div>';
 
     if (spark) {
-      const pct = getMuzzleScreenPct(hand.grip);
-      spark.style.left = pct.x + '%';
-      spark.style.top = pct.y + '%';
+      const m = getLiveMuzzleScreenPos();
+      spark.style.left = m.xPct.toFixed(2) + '%';
+      spark.style.top = m.yPct.toFixed(2) + '%';
     }
   }
 
@@ -409,13 +536,18 @@
     const reloadY = reloadAlpha * 145;
     const reloadRot = reloadAlpha * (isSideGrip ? -18 : -22);
 
+    lastMotionTX = bobX + recoilKickX + adsX;
+    lastMotionTY = bobY + recoilKickY + pumpY + adsY + reloadY;
+    lastMotionRotDeg = recoilRot + reloadRot;
+    lastMotionScale = 1 + recoilScale + adsAlpha * 0.08;
+
     motion.style.transform =
-      'translate3d(' + (bobX + recoilKickX + adsX).toFixed(1) + 'px,' + (bobY + recoilKickY + pumpY + adsY + reloadY).toFixed(1) + 'px,0) rotate(' + (recoilRot + reloadRot).toFixed(2) + 'deg) scale(' + (1 + recoilScale + adsAlpha * 0.08).toFixed(3) + ')';
+      'translate3d(' + lastMotionTX.toFixed(1) + 'px,' + lastMotionTY.toFixed(1) + 'px,0) rotate(' + lastMotionRotDeg.toFixed(2) + 'deg) scale(' + lastMotionScale.toFixed(3) + ')';
 
     if (spark) {
-      const pct = getMuzzleScreenPct(wStats.grip);
-      spark.style.left = pct.x.toFixed(1) + '%';
-      spark.style.top = pct.y.toFixed(1) + '%';
+      const m = getLiveMuzzleScreenPos();
+      spark.style.left = m.xPct.toFixed(2) + '%';
+      spark.style.top = m.yPct.toFixed(2) + '%';
       if (sparkTimer > 0) {
         sparkTimer -= dt;
         const p = Math.max(0, sparkTimer / 0.07);
@@ -458,7 +590,7 @@
 
     if (mode === 'SOLO' || mode === 'TRY') {
       try {
-        const gltf = await window.LW.w3d.loadGLB('./drone.glb');
+        const gltf = await window.LW.w3d.loadGLB('models/drone.glb');
         if (!active) return;
         const raw = gltf.scene.clone(true);
         const wrap = new THREE.Group();
@@ -509,9 +641,8 @@
       '<div id="lwb-hp-num" style="font-size:13px;font-weight:900;text-shadow:0 2px 6px #000;">500</div>' +
       '<div class="lw-v-hp-track"><div class="lw-v-hp-fill" id="lwb-hp-fill"></div></div></div>' +
       '<div style="position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;z-index:20;">' +
-      '<div id="lwb-mode-badge" style="background:rgba(6,16,36,0.82);border-left:3px solid #00e676;padding:4px 10px;font-family:var(--lw-font-hud);font-size:11px;font-weight:900;white-space:nowrap;">WAVE 1</div>' +
+      '<button type="button" class="lw-hud-interactive" id="lwb-mode-badge" title="Scoreboard" style="background:rgba(6,16,36,0.85);border:1px solid rgba(56,189,248,0.4);border-left:3px solid #00e676;color:#fff;padding:4px 10px;font-family:var(--lw-font-hud);font-size:11px;font-weight:900;white-space:nowrap;cursor:pointer;">WAVE 1</button>' +
       '<div id="lwb-timer" class="font-hud" style="background:rgba(6,16,36,0.82);padding:4px 10px;font-size:11px;">05:00</div>' +
-      (isRespawnMode() ? '<button class="lw-hud-interactive lw-btn-dark" id="lwb-score-btn" style="padding:4px 9px;font-size:11px;">📊</button>' : '') +
       (showVoice
         ? '<button class="lw-hud-interactive lw-btn-dark" id="lwb-mic" style="padding:4px 9px;font-size:11px;border-color:' + (micAlreadyOn ? '#00e676' : 'rgba(148,163,184,0.34)') + ';">' + (micAlreadyOn ? '🎙️' : '🔇') + '</button>' +
           '<button class="lw-hud-interactive lw-btn-dark" id="lwb-players-btn" style="padding:4px 9px;font-size:11px;">👥</button>'
@@ -534,7 +665,6 @@
       '<div id="lwb-fire-wrap" style="position:absolute;left:' + hl.fire.x + '%;top:' + hl.fire.y + '%;transform:translate(-50%,-50%) scale(' + hl.fire.scale + ');z-index:20;">' +
       '<button class="lw-hud-interactive lw-circle-btn" id="lwb-fire">' + esc(t('fire')) + '</button></div>' +
       '<div id="lwb-mute-drawer" class="lw-hud-interactive" style="position:absolute;top:52px;left:50%;transform:translateX(-50%);background:rgba(6,16,36,0.94);border:1px solid #38bdf8;padding:10px 14px;min-width:230px;display:none;z-index:30;"></div>' +
-      '<div id="lwb-score-pop" class="lw-leaderboard-pop lw-hud-interactive"></div>' +
       '<div id="lwb-respawn-overlay" class="lw-respawn-overlay">' +
       '<div class="font-hud" style="font-size:18px;color:#f87171;">TAGGED!</div>' +
       '<div id="lwb-respawn-by" style="font-size:13px;color:#e2e8f0;font-weight:800;margin-bottom:4px;"></div>' +
@@ -552,6 +682,11 @@
     document.getElementById('lwb-pause').onclick = function () { openPauseModal(); };
     document.getElementById('lwb-aim').onclick = toggleADS;
     document.getElementById('lwb-reload').onclick = startReload;
+    document.getElementById('lwb-mode-badge').onclick = function () {
+      muteDrawerOpen = false;
+      renderMuteDrawer();
+      openLiveMatchScoreboard();
+    };
 
     const fireBtn = document.getElementById('lwb-fire');
     fireBtn.addEventListener('pointerdown', function (e) {
@@ -585,17 +720,6 @@
     const gadBtn = document.getElementById('lwb-gadget');
     if (gadBtn) gadBtn.onclick = useGadget;
 
-    const scoreBtn = document.getElementById('lwb-score-btn');
-    if (scoreBtn) {
-      scoreBtn.onclick = function () {
-        sfxUI('tip');
-        scoreDrawerOpen = !scoreDrawerOpen;
-        if (scoreDrawerOpen) muteDrawerOpen = false;
-        renderMuteDrawer();
-        renderScoreboardDrawer();
-      };
-    }
-
     const micBtn = document.getElementById('lwb-mic');
     if (micBtn) {
       micBtn.onclick = async function () {
@@ -610,8 +734,6 @@
       pBtn.onclick = function () {
         sfxUI('tip');
         muteDrawerOpen = !muteDrawerOpen;
-        if (muteDrawerOpen) scoreDrawerOpen = false;
-        renderScoreboardDrawer();
         renderMuteDrawer();
       };
     }
@@ -687,11 +809,11 @@
     const badge = document.getElementById('lwb-mode-badge');
     if (badge) {
       if (isTryMode) badge.textContent = 'TRY WEAPON';
-      else if (mode === 'SOLO') badge.textContent = t('wave') + ' ' + wave;
+      else if (mode === 'SOLO') badge.textContent = t('wave') + ' ' + wave + ' ▾';
       else if (mode === 'TEAMS') {
         const tot = getTeamKillTotals();
-        badge.innerHTML = '<span style="color:#38bdf8;">A ' + tot.alpha + '</span> - <span style="color:#fb7185;">' + tot.bravo + ' B</span>';
-      } else if (mode === 'FFA') badge.textContent = 'KILLS: ' + kills;
+        badge.innerHTML = '<span style="color:#38bdf8;">A ' + tot.alpha + '</span> - <span style="color:#fb7185;">' + tot.bravo + ' B</span> ▾';
+      } else if (mode === 'FFA') badge.textContent = 'KILLS: ' + kills + ' ▾';
       else badge.textContent = mode.replace('_', ' ');
     }
 
@@ -701,7 +823,6 @@
       const s = String(Math.max(0, matchTimeSec) % 60).padStart(2, '0');
       tm.textContent = m + ':' + s;
     }
-    if (scoreDrawerOpen) renderScoreboardDrawer();
   }
 
   function flashBanner(msg) {
@@ -716,10 +837,15 @@
     const st = window.LW.state;
     const nextId = activeWeaponId === st.equippedPrimary ? st.equippedSecondary : st.equippedPrimary;
     if (!nextId) return;
+    clearTimeout(reloadTimer); reloadTimer = null;
     stopHoldingFire(); isReloading = false; reloadAlpha = 0;
     activeWeaponId = nextId;
     wStats = window.LW.weapons.getWeaponStats(activeWeaponId);
     curAmmo = wStats.mag; maxAmmo = wStats.mag;
+    ensureScoreEntry(myId, st.name, myTeam, {
+      weapon: activeWeaponId,
+      finish: window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY'
+    });
     if (window.LW.sfx) window.LW.sfx.playSwitchGun();
     mountFPS2DWeapon(activeWeaponId);
 
@@ -742,7 +868,7 @@
     if (btn) btn.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)';
   }
 
-  // Exact screen-to-world unprojection so laser beam ALWAYS originates right at the 2D gun barrel tip!
+  // असली लाइव बैरल पिक्सेल से ठीक क्रॉसहेयर के केंद्र तक 3D लेज़र बीम
   function spawnAR3DLaserBeam(targetWorldPoint) {
     if (window.LW.state.hideFlashes || !arScene || !arCamera || !window.THREE) return;
     const THREE = window.THREE;
@@ -751,23 +877,26 @@
     const colHex = parseInt(String(tr.color || '#fde68a').replace('#', ''), 16);
 
     arCamera.updateMatrixWorld(true);
-    const pct = getMuzzleScreenPct(wStats ? wStats.grip : 'pistol');
-    const ndcX = (pct.x / 100) * 2 - 1;
-    const ndcY = -(pct.y / 100) * 2 + 1;
+    const m = getLiveMuzzleScreenPos();
+    const ndcX = (m.xPct / 100) * 2 - 1;
+    const ndcY = -(m.yPct / 100) * 2 + 1;
 
     const unproj = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(arCamera);
     const rayDir = unproj.sub(arCamera.position).normalize();
     const muzzlePos = arCamera.position.clone().addScaledVector(rayDir, 0.85);
 
-    const endPos = targetWorldPoint ? targetWorldPoint.clone() : new THREE.Vector3(0, 0, -24).applyMatrix4(arCamera.matrixWorld);
+    const endPos = targetWorldPoint
+      ? targetWorldPoint.clone()
+      : new THREE.Vector3(0, 0, -24).applyMatrix4(arCamera.matrixWorld);
     const dir = endPos.clone().sub(muzzlePos);
     const len = dir.length();
     if (len < 0.1) return;
 
-    const boltGeo = new THREE.CylinderGeometry(0.014, 0.014, Math.min(len, 8.0), 8);
+    const beamLen = Math.min(len, 11.0);
+    const boltGeo = new THREE.CylinderGeometry(0.013, 0.013, beamLen, 8);
     boltGeo.rotateX(Math.PI / 2);
     const bolt = new THREE.Mesh(boltGeo, new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.96 }));
-    bolt.position.copy(muzzlePos).addScaledVector(dir.normalize(), Math.min(len * 0.5, 4.0));
+    bolt.position.copy(muzzlePos).addScaledVector(dir.normalize(), beamLen * 0.5);
     bolt.lookAt(endPos);
     arScene.add(bolt);
     arLaserBolts.push({ mesh: bolt, life: 0.09, maxLife: 0.09 });
@@ -815,6 +944,7 @@
             triggerExplosionFX(d.sx, d.sy);
             if (window.LW.sfx) window.LW.sfx.playDroneBlast();
             kills++;
+            ensureScoreEntry(myId).kills = kills;
             if (!isTryMode) matchCoinsEarned += (d.isBoss ? 30 : 10);
             if (d.mesh && arScene) arScene.remove(d.mesh);
             drones.splice(i, 1);
@@ -840,7 +970,8 @@
       window.LW.net.broadcast({
         type: 'hit', dmg: finalDmg, shooter: window.LW.state.name, shooterId: myId,
         card: window.LW.state.equippedCard, effect: window.LW.state.equippedEffect,
-        weapon: activeWeaponId, team: myTeam, mode: mode
+        weapon: activeWeaponId, finish: window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY',
+        team: myTeam, mode: mode
       });
     } else if (mode === 'FFA' || mode === 'TEAMS') {
       if (aiBotsFlag) {
@@ -898,8 +1029,10 @@
     isReloading = true; stopHoldingFire();
     if (window.LW.sfx) window.LW.sfx.playReload(activeWeaponId, 'start');
     updateHUD();
-    setTimeout(function () {
-      if (!active || isDead) return;
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(function () {
+      reloadTimer = null;
+      if (!active || isDead || !isReloading) return;
       curAmmo = maxAmmo; isReloading = false;
       if (window.LW.sfx) window.LW.sfx.playReload(activeWeaponId, 'done');
       updateHUD();
@@ -960,6 +1093,7 @@
   function startRespawnCountdown(attacker) {
     if (isDead || !active) return;
     isDead = true; isReloading = false; isADS = false; stopHoldingFire();
+    clearTimeout(reloadTimer); reloadTimer = null;
     ensureScoreEntry(myId, window.LW.state.name, myTeam).deaths++;
 
     const evtId = myId + '-' + Date.now();
@@ -1136,7 +1270,7 @@
               rp.botShotCD -= dt;
               if (rp.botShotCD <= 0 && !isDead) {
                 rp.botShotCD = 2.6 + Math.random() * 1.1;
-                if (window.LW.sfx) window.LW.sfx.playShot(rp.weapon || 'rattler', false);
+                if (window.LW.sfx) window.LW.sfx.playShot(rp.weapon || 'kronos', false);
                 applyDamageToMe(22, { id: pid, isBot: true, name: rp.name, team: rp.team, card: 'GRID', effect: 'SCANLINE', weapon: rp.weapon });
               }
             }
@@ -1145,7 +1279,7 @@
             const rawY = cy - (rp.pitch - aimPitch) * 10 + Math.sin(rp.bobPhase) * 6;
             if (rawX >= -20 && rawX <= (hudW + 20) && rawY >= -20 && rawY <= (hudH + 40)) {
               if ((mode !== 'TEAMS' || rp.team !== myTeam) && Math.hypot(rawX - cx, rawY - cy) <= (isADS ? 72 : 58)) anyLock = true;
-              const gunMini = window.LW.weapons ? window.LW.weapons.getWeaponSVG(rp.weapon || 'rattler', { finish: rp.finish || 'FACTORY' }) : '';
+              const gunMini = window.LW.weapons ? window.LW.weapons.getWeaponSVG(rp.weapon || 'kronos', { finish: rp.finish || 'FACTORY' }) : '';
               html += '<div style="position:absolute;left:' + rawX.toFixed(1) + 'px;top:' + rawY.toFixed(1) + 'px;width:138px;transform:translate(-50%,-50%);' + (rp.hitFlash > 0 ? 'filter:brightness(2);' : '') + 'display:flex;flex-direction:column;align-items:center;">' +
                 '<div style="background:rgba(4,12,28,0.86);border:1px solid ' + (rp.team === 'BRAVO' ? '#f43f5e' : '#38bdf8') + ';padding:2px 8px;font-size:10px;font-weight:900;margin-bottom:2px;">' + esc(rp.name) + '</div>' +
                 '<div class="lw-drone-hp-bg" style="width:82px;margin-bottom:4px;"><div class="lw-drone-hp-fill" style="width:' + Math.max(0, (rp.hp / 500) * 100).toFixed(0) + '%;background:' + (rp.team === 'BRAVO' ? '#fb7185' : '#00e676') + ';"></div></div>' +
@@ -1224,6 +1358,9 @@
       if (!active || !data) return;
       if (data.type === 'hit') {
         if (mode === 'TEAMS' && data.team === myTeam) return;
+        ensureScoreEntry(data.shooterId || pid, data.shooter, data.team, {
+          weapon: data.weapon, finish: data.finish, card: data.card, effect: data.effect
+        });
         if (data.mode === 'FFA' || data.team !== myTeam) {
           applyDamageToMe(data.dmg || 20, { id: data.shooterId || pid, name: data.shooter, team: data.team, card: data.card, effect: data.effect, weapon: data.weapon });
         }
@@ -1282,13 +1419,17 @@
 
   function cleanup() {
     active = false; isPaused = false; isHoldingFire = false; isDead = false;
-    firePtrId = null; muteDrawerOpen = false; scoreDrawerOpen = false;
+    firePtrId = null; muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     clearInterval(fireInterval); clearInterval(clockInt); clearInterval(aiTimer); clearInterval(respawnTimer);
-    clearTimeout(shakeTimer); respawnTimer = null;
+    clearTimeout(shakeTimer); clearTimeout(reloadTimer); respawnTimer = null; reloadTimer = null;
     stopDroneBuzz();
     window.removeEventListener('deviceorientation', onOrientation);
     window.removeEventListener('devicemotion', onMotion);
+    window.removeEventListener('lw:asset-ready', onAssetReadyRefresh);
+    if (window.LW.standings && typeof window.LW.standings.closeMatchScoreboard === 'function') {
+      window.LW.standings.closeMatchScoreboard();
+    }
     arLaserBolts.forEach(function (b) { if (arScene) arScene.remove(b.mesh); if (b.mesh.geometry) b.mesh.geometry.dispose(); if (b.mesh.material) b.mesh.material.dispose(); });
     arLaserBolts.length = 0;
     drones.forEach(function (d) { if (d.mesh && arScene) arScene.remove(d.mesh); });
@@ -1312,6 +1453,7 @@
     snapScores.sort(function (a, b) { return b.kills - a.kills || a.deaths - b.deaths; });
     const teamTotals = getTeamKillTotals();
     const myRank = Math.max(1, snapScores.findIndex(function (x) { return x.id === myId; }) + 1);
+    const endPayload = buildScoreboardPayload(won ? 'VICTORY' : (bankedExit ? 'MATCH SAVED' : 'DEFEAT'));
 
     cleanup();
     if (wasTry) { if (window.LW.lobby) window.LW.lobby.open('HOME'); return; }
@@ -1319,6 +1461,7 @@
     let didWin = !!won, subtitle = '';
     if (prevMode === 'FFA' && !bankedExit) { didWin = myRank === 1; subtitle = 'RANK #' + myRank + ' OF ' + snapScores.length; }
     else if (prevMode === 'TEAMS' && !bankedExit) { didWin = myTeam === 'ALPHA' ? (teamTotals.alpha >= teamTotals.bravo) : (teamTotals.bravo > teamTotals.alpha); subtitle = 'ALPHA ' + teamTotals.alpha + ' - ' + teamTotals.bravo + ' BRAVO'; }
+    endPayload.resultText = didWin ? 'VICTORY' : (bankedExit ? 'MATCH SAVED' : 'DEFEAT');
 
     let totalBonus = fCoins;
     if (didWin) totalBonus += 45; else if (bankedExit && fKills > 0) totalBonus += 15;
@@ -1326,22 +1469,31 @@
     const res = window.LW.recordMatchResult({ won: didWin || (bankedExit && fWave >= 2), kills: fKills, wave: fWave, waveCleared: Math.max(0, fWave - 1) });
     sfxUI(didWin || bankedExit ? 'wheel_win' : 'back');
 
-    const wrap = document.createElement('div');
-    wrap.id = 'lw-result-modal'; wrap.className = 'lw-modal-overlay'; wrap.style.zIndex = '98500';
-    wrap.innerHTML =
-      '<div class="lw-modal-box" style="max-width:460px;text-align:center;">' +
-      '<div class="font-hud" style="font-size:30px;font-weight:900;color:' + (didWin || bankedExit ? '#00e676' : '#f87171') + ';margin-bottom:4px;">' + esc(didWin ? t('victory') : (bankedExit ? 'MATCH SAVED' : t('defeat'))) + '</div>' +
-      (subtitle ? '<div style="font-size:12px;color:#7dd3fc;font-weight:900;margin-bottom:8px;">' + esc(subtitle) + '</div>' : '') +
-      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0;">' +
-      '<div style="background:rgba(4,13,31,0.75);padding:10px;"><div style="font-size:10px;color:#94a3b8;font-weight:900;">TAGS</div><div class="font-hud" style="font-size:20px;">' + fKills + '</div></div>' +
-      '<div style="background:rgba(4,13,31,0.75);padding:10px;"><div style="font-size:10px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:20px;color:#facc15;">+' + totalBonus + '</div></div>' +
-      '<div style="background:rgba(4,13,31,0.75);padding:10px;"><div style="font-size:10px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:20px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div>' +
-      '<div style="display:flex;gap:10px;justify-content:center;margin-top:14px;">' +
-      '<button class="lw-btn-dark" id="lwr-home" style="flex:1;">' + esc(t('home')) + '</button>' +
-      '<button class="lw-btn-green" id="lwr-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
-    document.body.appendChild(wrap);
-    document.getElementById('lwr-home').onclick = function () { sfxUI('back'); wrap.remove(); if (window.LW.lobby) window.LW.lobby.open('HOME'); };
-    document.getElementById('lwr-again').onclick = function () { sfxUI('play'); wrap.remove(); start(prevMode, { aiBots: prevBots, matchMinutes: 5 }); };
+    function openResultSummary() {
+      const wrap = document.createElement('div');
+      wrap.id = 'lw-result-modal'; wrap.className = 'lw-modal-overlay'; wrap.style.zIndex = '98500';
+      wrap.innerHTML =
+        '<div class="lw-modal-box" style="max-width:460px;text-align:center;">' +
+        '<div class="font-hud" style="font-size:30px;font-weight:900;color:' + (didWin || bankedExit ? '#00e676' : '#f87171') + ';margin-bottom:4px;">' + esc(didWin ? t('victory') : (bankedExit ? 'MATCH SAVED' : t('defeat'))) + '</div>' +
+        (subtitle ? '<div style="font-size:12px;color:#7dd3fc;font-weight:900;margin-bottom:8px;">' + esc(subtitle) + '</div>' : '') +
+        '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0;">' +
+        '<div style="background:rgba(4,13,31,0.75);padding:10px;"><div style="font-size:10px;color:#94a3b8;font-weight:900;">TAGS</div><div class="font-hud" style="font-size:20px;">' + fKills + '</div></div>' +
+        '<div style="background:rgba(4,13,31,0.75);padding:10px;"><div style="font-size:10px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:20px;color:#facc15;">+' + totalBonus + '</div></div>' +
+        '<div style="background:rgba(4,13,31,0.75);padding:10px;"><div style="font-size:10px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:20px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div>' +
+        '<div style="display:flex;gap:10px;justify-content:center;margin-top:14px;">' +
+        '<button class="lw-btn-dark" id="lwr-home" style="flex:1;">' + esc(t('home')) + '</button>' +
+        '<button class="lw-btn-green" id="lwr-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
+      document.body.appendChild(wrap);
+      document.getElementById('lwr-home').onclick = function () { sfxUI('back'); wrap.remove(); if (window.LW.lobby) window.LW.lobby.open('HOME'); };
+      document.getElementById('lwr-again').onclick = function () { sfxUI('play'); wrap.remove(); start(prevMode, { aiBots: prevBots, matchMinutes: 5 }); };
+    }
+
+    // मैच समाप्त होने पर सभी को 2-साइड टीम स्कोरबोर्ड दिखाएँ, फिर रिज़ल्ट समरी पर भेजें
+    if (window.LW.standings && typeof window.LW.standings.showMatchScoreboard === 'function' && (prevMode === 'FFA' || prevMode === 'TEAMS')) {
+      window.LW.standings.showMatchScoreboard(endPayload, { isEnd: true, buttonLabel: t('done') || 'CONTINUE', onContinue: openResultSummary });
+    } else {
+      openResultSummary();
+    }
   }
 
   function start(matchMode, opts) {
@@ -1361,9 +1513,10 @@
 
     baseYaw = null; basePitch = null; gyroYaw = 0; gyroPitch = 0; aimOffYaw = 0; aimOffPitch = 0; aimYaw = 0; aimPitch = 0;
     recoilKickY = 0; recoilKickX = 0; recoilRot = 0; recoilScale = 0; pumpDip = 0; reloadAlpha = 0; adsAlpha = 0; sparkTimer = 0;
+    lastMotionTX = 0; lastMotionTY = 0; lastMotionRotDeg = 0; lastMotionScale = 1;
     lockedPerson = null; remotePlayers = {}; lastBuzzCheckTs = 0;
 
-    activeWeaponId = o.weaponId || window.LW.state.equippedWeapon || 'viper';
+    activeWeaponId = o.weaponId || window.LW.state.equippedWeapon || 'spark9';
     wStats = window.LW.weapons.getWeaponStats(activeWeaponId);
     curAmmo = wStats.mag; maxAmmo = wStats.mag;
 
@@ -1374,9 +1527,9 @@
       if (mode === 'FFA') {
         const needed = Math.max(0, 4 - (1 + peers.length));
         for (let i = 0; i < needed; i++) {
-          const bid = 'bot_ffa_' + (i + 1), bName = 'BOT_' + (i + 1);
-          remotePlayers[bid] = { isBot: true, name: bName, weapon: i % 2 === 0 ? 'rattler' : 'gepard', finish: 'FACTORY', team: 'BRAVO', yaw: (i - 1) * 14, pitch: 0, vx: (i % 2 === 0 ? 10 : -10), hp: 500, bobPhase: i, botShotCD: 2.8 + i * 0.6, hitFlash: 0 };
-          ensureScoreEntry(bid, bName, 'BRAVO');
+          const bid = 'bot_ffa_' + (i + 1), bName = 'BOT_' + (i + 1), bWep = i % 2 === 0 ? 'kronos' : 'blitz5';
+          remotePlayers[bid] = { isBot: true, name: bName, weapon: bWep, finish: 'FACTORY', team: 'BRAVO', yaw: (i - 1) * 14, pitch: 0, vx: (i % 2 === 0 ? 10 : -10), hp: 500, bobPhase: i, botShotCD: 2.8 + i * 0.6, hitFlash: 0 };
+          ensureScoreEntry(bid, bName, 'BRAVO', { weapon: bWep, card: 'GRID', effect: 'SCANLINE' });
         }
       } else {
         let aCnt = myTeam === 'ALPHA' ? 1 : 0, bCnt = myTeam === 'BRAVO' ? 1 : 0;
@@ -1384,10 +1537,10 @@
         let bIdx = 1;
         while (bCnt < 3) {
           const bid = 'bot_b_' + (bIdx++), bName = 'BRAVO_BOT' + (bIdx - 1);
-          remotePlayers[bid] = { isBot: true, name: bName, weapon: 'rattler', finish: 'FACTORY', team: 'BRAVO', yaw: (bIdx - 2) * 16, pitch: 0, vx: 11 * (bIdx % 2 === 0 ? 1 : -1), hp: 500, bobPhase: bIdx, botShotCD: 2.7 + bIdx * 0.4, hitFlash: 0 };
-          ensureScoreEntry(bid, bName, 'BRAVO'); bCnt++;
+          remotePlayers[bid] = { isBot: true, name: bName, weapon: 'kronos', finish: 'FACTORY', team: 'BRAVO', yaw: (bIdx - 2) * 16, pitch: 0, vx: 11 * (bIdx % 2 === 0 ? 1 : -1), hp: 500, bobPhase: bIdx, botShotCD: 2.7 + bIdx * 0.4, hitFlash: 0 };
+          ensureScoreEntry(bid, bName, 'BRAVO', { weapon: 'kronos', card: 'STATIC', effect: 'SHOCKWAVE' }); bCnt++;
         }
-        while (aCnt < 3) { ensureScoreEntry('bot_a_' + (bIdx++), 'ALLY_BOT' + (bIdx - 1), 'ALPHA'); aCnt++; }
+        while (aCnt < 3) { ensureScoreEntry('bot_a_' + (bIdx++), 'ALLY_BOT' + (bIdx - 1), 'ALPHA', { weapon: 'blitz5', card: 'FIELD_DAY' }); aCnt++; }
       }
     }
 
@@ -1398,6 +1551,7 @@
 
     window.addEventListener('deviceorientation', onOrientation);
     window.addEventListener('devicemotion', onMotion);
+    window.addEventListener('lw:asset-ready', onAssetReadyRefresh);
     clockInt = setInterval(function () {
       if (!active || isPaused || isTryMode) return;
       matchTimeSec--; updateHUD();

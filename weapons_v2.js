@@ -1,30 +1,33 @@
-/* weapons_v2.js - Laser Arena AR v3.4 (4 PNG FPS Hands, Right-Corner Rifle/Shotgun Alignment, Auto-BG Removal, Live Tracers & 9 Weapons) */
+/* weapons_v2.js - Laser Arena AR v3.7 (8 Renamed Weapons, KODIAK Removed, images/ + models/ Paths, Per-Gun FPS Muzzle Coords & Safe rifle_fps Fallback) */
 (function () {
   let svgSeq = 0;
 
+  const VER = '?v=3.7';
   const REAL_ASSETS = {
-    viper_side: 'viper_side.jpg?v=3.4',
-    viper_fps: 'viper_fps.png?v=3.4',
-    onyx_fps: 'onyx_fps.png?v=3.4',
-    rifle_fps: 'rifle_fps.png?v=3.4',
-    squall_fps: 'squall_fps.png?v=3.4'
+    spark9_side: 'images/spark9_side.jpg' + VER,
+    rifle_fps: 'images/rifle_fps.png' + VER,
+    spark9_fps: 'images/spark9_fps.png' + VER,
+    magno8_fps: 'images/magno8_fps.png' + VER,
+    blitz5_fps: 'images/blitz5_fps.png' + VER,
+    kronos_fps: 'images/kronos_fps.png' + VER,
+    voltex_fps: 'images/voltex_fps.png' + VER,
+    breaker_fps: 'images/breaker_fps.png' + VER,
+    swarm40_fps: 'images/swarm40_fps.png' + VER,
+    solaris_fps: 'images/solaris_fps.png' + VER
   };
 
-  const ASSET_CACHE = {
-    viper_side: null,
-    viper_fps: null,
-    onyx_fps: null,
-    rifle_fps: null,
-    squall_fps: null
-  };
+  const ASSET_CACHE = {};
+  const ASSET_STATUS = {};
+  Object.keys(REAL_ASSETS).forEach(function (k) {
+    ASSET_CACHE[k] = null;
+    ASSET_STATUS[k] = 'loading';
+  });
 
-  const ASSET_STATUS = {
-    viper_side: 'loading',
-    viper_fps: 'loading',
-    onyx_fps: 'loading',
-    rifle_fps: 'loading',
-    squall_fps: 'loading'
-  };
+  function emitAssetEvent(key, status) {
+    try {
+      window.dispatchEvent(new CustomEvent('lw:asset-ready', { detail: { key: key, status: status } }));
+    } catch (e) {}
+  }
 
   function updateMountedAssets(key) {
     const url = ASSET_CACHE[key];
@@ -40,6 +43,7 @@
           el.setAttribute('href', url);
           el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
         }
+        el.style.display = '';
         el.style.opacity = '1';
       } else if (st === 'error') {
         el.style.display = 'none';
@@ -55,10 +59,14 @@
 
   function processWhiteBgAndCrop(img, removeTriggerHole, flushBottom) {
     try {
+      const nw = img.naturalWidth || img.width;
+      const nh = img.naturalHeight || img.height;
+      if (!nw || !nh) return img.src;
+
       const maxDim = flushBottom ? 896 : 768;
-      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
-      const w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
-      const h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+      const scale = Math.min(1, maxDim / Math.max(nw, nh));
+      const w = Math.max(1, Math.round(nw * scale));
+      const h = Math.max(1, Math.round(nh * scale));
 
       const c = document.createElement('canvas');
       c.width = w;
@@ -69,7 +77,7 @@
       const imgData = ctx.getImageData(0, 0, w, h);
       const d = imgData.data;
 
-      // Skip flood-fill if PNG already has transparent background
+      // अगर PNG पहले से पारदर्शी (transparent) है तो flood-fill स्किप करें
       const c0 = d[3], c1 = d[((w - 1) * 4) + 3], c2 = d[((h - 1) * w * 4) + 3], c3 = d[((w * h - 1) * 4) + 3];
       const alreadyTransparent = (c0 < 180 || c1 < 180 || c2 < 180 || c3 < 180);
 
@@ -160,6 +168,7 @@
         ctx.putImageData(imgData, 0, 0);
       }
 
+      // अतिरिक्त खाली पारदर्शी मार्जिन क्रॉप करें ताकि muzzle coords हमेशा सटीक बैठें
       let minX = w, minY = h, maxX = -1, maxY = -1;
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
@@ -198,22 +207,32 @@
     if (!src) return;
     const img = new Image();
     img.onload = function () {
-      ASSET_CACHE[key] = processWhiteBgAndCrop(img, removeTriggerHole, flushBottom);
-      ASSET_STATUS[key] = 'ready';
-      updateMountedAssets(key);
+      setTimeout(function () {
+        ASSET_CACHE[key] = processWhiteBgAndCrop(img, removeTriggerHole, flushBottom);
+        ASSET_STATUS[key] = 'ready';
+        updateMountedAssets(key);
+        emitAssetEvent(key, 'ready');
+      }, 0);
     };
     img.onerror = function () {
       ASSET_STATUS[key] = 'error';
       updateMountedAssets(key);
+      emitAssetEvent(key, 'error');
     };
     img.src = src;
   }
 
-  preloadAsset('viper_side', true, false);
-  preloadAsset('viper_fps', false, true);
-  preloadAsset('onyx_fps', false, true);
+  // साइड इमेज, बैकअप फ़ॉलबैक व सभी 8 FPS हाथ-गन PNG प्रीलोड करें
+  preloadAsset('spark9_side', true, false);
   preloadAsset('rifle_fps', false, true);
-  preloadAsset('squall_fps', false, true);
+  preloadAsset('spark9_fps', false, true);
+  preloadAsset('magno8_fps', false, true);
+  preloadAsset('blitz5_fps', false, true);
+  preloadAsset('kronos_fps', false, true);
+  preloadAsset('voltex_fps', false, true);
+  preloadAsset('breaker_fps', false, true);
+  preloadAsset('swarm40_fps', false, true);
+  preloadAsset('solaris_fps', false, true);
 
   function getFinishFilterCSS(finishId) {
     if (finishId === 'MASTERY') return 'contrast(1.18) brightness(1.16) saturate(0.25) drop-shadow(0 0 8px rgba(56,189,248,0.65))';
@@ -227,80 +246,100 @@
     return 'none';
   }
 
+  // 8 गन (KODIAK पूरी तरह हटाई गई) — fpsMuzzle: क्रॉप्ड *_fps.png के अंदर normalized [0..1] नली की नोक
   const WEAPONS_DATA = [
     {
-      id: 'viper', name: 'VIPER', category: 'SECONDARY', classType: 'PISTOL', rarity: 'UNCOMMON',
+      id: 'spark9', name: 'SPARK-9', category: 'SECONDARY', classType: 'PISTOL', rarity: 'UNCOMMON',
       price: 0, free: true, grip: 'pistol',
+      modelPath: 'models/spark9.glb', fpsKey: 'spark9_fps',
       dmg: 25, rpm: 306, mag: 17, reload: 1.78, aimMs: 150, zoom: 1.2, weight: 0.90,
       handling: 100, climb: 0.55, stability: 0.06, autoFire: false,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Tactical Hi-Capa pistol with copper barrel hood.',
+      fpsMuzzle: { x: 0.36, y: 0.11, supShiftX: -0.02, supShiftY: -0.05 },
+      fpsAlign: { mode: 'pistol', shiftX: 11, scale: 1.0 },
       mounts: { opticX: 186, opticY: 36, muzzleX: 280, muzzleY: 57, gripX: 234, gripY: 84, tacX: 252, tacY: 82, charmX: 136, charmY: 82 }
     },
     {
-      id: 'onyx', name: 'ONYX', category: 'SECONDARY', classType: 'REVOLVER', rarity: 'COMMON',
+      id: 'magno8', name: 'MAGNO-8', category: 'SECONDARY', classType: 'REVOLVER', rarity: 'COMMON',
       price: 300, free: false, grip: 'revolver',
+      modelPath: 'models/magno8.glb', fpsKey: 'magno8_fps',
       dmg: 45, rpm: 170, mag: 8, reload: 2.35, aimMs: 180, zoom: 1.25, weight: 1.45,
       handling: 90, climb: 0.92, stability: 0.09, autoFire: false,
       rangeLabel: 'MID', storeDesc: 'Heavy vented-rib tactical revolver with high impact.',
+      fpsMuzzle: { x: 0.33, y: 0.09, supShiftX: -0.02, supShiftY: -0.05 },
+      fpsAlign: { mode: 'revolver', shiftX: 12, scale: 1.02 },
       mounts: { opticX: 210, opticY: 55, muzzleX: 292, muzzleY: 67, gripX: 220, gripY: 92, tacX: 252, tacY: 92, charmX: 138, charmY: 86 }
     },
     {
-      id: 'gepard', name: 'GEPARD', category: 'PRIMARY', classType: 'SMG', rarity: 'UNCOMMON',
+      id: 'blitz5', name: 'BLITZ-5', category: 'PRIMARY', classType: 'SMG', rarity: 'UNCOMMON',
       price: 300, free: false, grip: 'rifle',
+      modelPath: 'models/blitz5.glb', fpsKey: 'blitz5_fps',
       dmg: 16, rpm: 588, mag: 30, reload: 1.92, aimMs: 185, zoom: 1.25, weight: 2.65,
       handling: 94, climb: 0.48, stability: 0.07, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Compact rapid-fire SMG built for agile pushes.',
+      fpsMuzzle: { x: 0.11, y: 0.12, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
       mounts: { opticX: 175, opticY: 58, muzzleX: 298, muzzleY: 70, gripX: 228, gripY: 94, tacX: 256, tacY: 84, charmX: 120, charmY: 86 }
     },
     {
-      id: 'rattler', name: 'RATTLER', category: 'PRIMARY', classType: 'AR', rarity: 'RARE',
+      id: 'kronos', name: 'KRONOS', category: 'PRIMARY', classType: 'AR', rarity: 'RARE',
       price: 400, free: false, grip: 'rifle',
+      modelPath: 'models/kronos.glb', fpsKey: 'kronos_fps',
       dmg: 24, rpm: 420, mag: 24, reload: 1.98, aimMs: 210, zoom: 1.35, weight: 3.10,
       handling: 86, climb: 0.56, stability: 0.065, autoFire: true,
-      rangeLabel: 'MID-LONG', storeDesc: 'Modular tactical carbine with balanced recoil.',
+      rangeLabel: 'MID-LONG', storeDesc: 'Modular tactical assault rifle with balanced recoil.',
+      fpsMuzzle: { x: 0.09, y: 0.11, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'rifle', shiftX: 0, scale: 1.0 },
       mounts: { opticX: 172, opticY: 57, muzzleX: 312, muzzleY: 68, gripX: 234, gripY: 92, tacX: 266, tacY: 82, charmX: 118, charmY: 85 }
     },
     {
-      id: 'hornet', name: 'HORNET', category: 'PRIMARY', classType: 'SMG', rarity: 'RARE',
+      id: 'voltex', name: 'VOLTEX', category: 'PRIMARY', classType: 'SMG', rarity: 'RARE',
       price: 450, free: false, grip: 'rifle',
+      modelPath: 'models/voltex.glb', fpsKey: 'voltex_fps',
       dmg: 19, rpm: 620, mag: 32, reload: 1.85, aimMs: 175, zoom: 1.25, weight: 2.50,
       handling: 96, climb: 0.45, stability: 0.06, autoFire: true,
-      rangeLabel: 'MID', storeDesc: 'High-tempo PDW SMG with crisp recoil control.',
+      rangeLabel: 'MID', storeDesc: 'High-tempo Vector PDW SMG with crisp recoil control.',
+      fpsMuzzle: { x: 0.13, y: 0.14, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
       mounts: { opticX: 176, opticY: 57, muzzleX: 292, muzzleY: 69, gripX: 222, gripY: 92, tacX: 254, tacY: 82, charmX: 116, charmY: 84 }
     },
     {
-      id: 'squall', name: 'SQUALL', category: 'PRIMARY', classType: 'SHOTGUN', rarity: 'RARE',
+      id: 'breaker', name: 'BREAKER', category: 'PRIMARY', classType: 'SHOTGUN', rarity: 'RARE',
       price: 550, free: false, grip: 'shotgun',
+      modelPath: 'models/breaker.glb', fpsKey: 'breaker_fps',
       dmg: 65, rpm: 143, mag: 6, reload: 2.65, aimMs: 220, zoom: 1.15, weight: 3.70,
       handling: 82, climb: 1.25, stability: 0.12, autoFire: false,
       rangeLabel: 'CLOSE', storeDesc: 'Pump-action tactical shotgun with devastating burst.',
+      fpsMuzzle: { x: 0.10, y: 0.11, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'shotgun', shiftX: 0, scale: 1.03 },
       mounts: { opticX: 162, opticY: 60, muzzleX: 318, muzzleY: 68, gripX: 224, gripY: 94, tacX: 264, tacY: 86, charmX: 112, charmY: 86 }
     },
     {
-      id: 'locust', name: 'LOCUST', category: 'PRIMARY', classType: 'SMG', rarity: 'EPIC',
+      id: 'swarm40', name: 'SWARM-40', category: 'PRIMARY', classType: 'SMG', rarity: 'EPIC',
       price: 650, free: false, grip: 'rifle',
+      modelPath: 'models/swarm40.glb', fpsKey: 'swarm40_fps',
       dmg: 14, rpm: 750, mag: 40, reload: 2.08, aimMs: 170, zoom: 1.22, weight: 2.60,
       handling: 95, climb: 0.42, stability: 0.055, autoFire: true,
-      rangeLabel: 'CLOSE-MID', storeDesc: 'Bullpup 40-round buzzsaw SMG with ultra-fast RPM.',
+      rangeLabel: 'CLOSE-MID', storeDesc: 'Bullpup 40-round P90 SMG with ultra-fast RPM.',
+      fpsMuzzle: { x: 0.14, y: 0.15, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
       mounts: { opticX: 194, opticY: 52, muzzleX: 288, muzzleY: 69, gripX: 218, gripY: 92, tacX: 250, tacY: 82, charmX: 126, charmY: 84 }
     },
     {
-      id: 'kodiak', name: 'KODIAK', category: 'PRIMARY', classType: 'AR', rarity: 'EPIC',
-      price: 750, free: false, grip: 'rifle',
-      dmg: 28, rpm: 460, mag: 28, reload: 2.02, aimMs: 215, zoom: 1.4, weight: 3.55,
-      handling: 84, climb: 0.64, stability: 0.072, autoFire: true,
-      rangeLabel: 'LONG', storeDesc: 'Heavy tactical assault rifle built for serious punch.',
-      mounts: { opticX: 172, opticY: 57, muzzleX: 316, muzzleY: 68, gripX: 236, gripY: 92, tacX: 268, tacY: 82, charmX: 118, charmY: 85 }
-    },
-    {
-      id: 'caracal', name: 'CARACAL', category: 'PRIMARY', classType: 'AR', rarity: 'LEGENDARY',
+      id: 'solaris', name: 'SOLARIS', category: 'PRIMARY', classType: 'AR', rarity: 'LEGENDARY',
       price: 0, passOnly: true, passLabel: 'LIGHT PASS T25', grip: 'rifle',
+      modelPath: 'models/solaris.glb', fpsKey: 'solaris_fps',
       dmg: 32, rpm: 500, mag: 30, reload: 1.85, aimMs: 190, zoom: 1.48, weight: 3.40,
       handling: 92, climb: 0.48, stability: 0.05, autoFire: true,
-      rangeLabel: 'LONG', storeDesc: 'Elite Season 1 battle rifle with precision laser rail.',
+      rangeLabel: 'LONG', storeDesc: 'Elite Light Pass T25 battle rifle with precision laser rail.',
+      fpsMuzzle: { x: 0.08, y: 0.10, supShiftX: -0.03, supShiftY: -0.04 },
+      fpsAlign: { mode: 'rifle', shiftX: 0, scale: 1.02 },
       mounts: { opticX: 176, opticY: 55, muzzleX: 320, muzzleY: 67, gripX: 234, gripY: 91, tacX: 270, tacY: 81, charmX: 120, charmY: 84 }
     }
   ];
+
+  const MODEL_PATHS = {};
+  WEAPONS_DATA.forEach(function (w) { MODEL_PATHS[w.id] = w.modelPath; });
 
   const FIELD_KIT_DATA = [
     { id: 'grenade', name: 'GRENADE', rarity: 'RARE', price: 150, dmg: 120, desc: 'High-impact blast grenade for drone clusters & rooms.' },
@@ -397,7 +436,8 @@
   };
 
   function findWeapon(id) {
-    return WEAPONS_DATA.find(function (w) { return w.id === id; }) || WEAPONS_DATA[0];
+    const key = String(id || '').toLowerCase();
+    return WEAPONS_DATA.find(function (w) { return w.id === key; }) || WEAPONS_DATA[0];
   }
 
   function findFinish(id) {
@@ -408,17 +448,41 @@
     return TRACERS_DATA.find(function (tr) { return tr.id === id; }) || TRACERS_DATA[0];
   }
 
+  // सभी 8 गनों की अलग *_fps.png — अगर लोड न हो पाए तो rifle_fps बैकअप फ़ॉलबैक
   function getFPSAssetKey(weaponId) {
     const w = findWeapon(weaponId);
-    if (w.grip === 'revolver' || w.id === 'onyx') return 'onyx_fps';
-    if (w.grip === 'pistol') return 'viper_fps';
-    if (w.grip === 'shotgun') return 'squall_fps';
+    const primary = w.fpsKey || (w.id + '_fps');
+    if (REAL_ASSETS[primary] && ASSET_STATUS[primary] !== 'error') {
+      return primary;
+    }
     return 'rifle_fps';
+  }
+
+  function getFPSMuzzleNorm(weaponId, isSuppressed) {
+    const w = findWeapon(weaponId);
+    const m = w.fpsMuzzle || { x: 0.12, y: 0.12, supShiftX: -0.02, supShiftY: -0.04 };
+    return {
+      x: isSuppressed ? Math.max(0.02, m.x + (m.supShiftX || 0)) : m.x,
+      y: isSuppressed ? Math.max(0.02, m.y + (m.supShiftY || 0)) : m.y
+    };
+  }
+
+  function getFPSAlign(weaponId) {
+    const w = findWeapon(weaponId);
+    return w.fpsAlign || { mode: w.grip || 'rifle', shiftX: 0, scale: 1.0 };
+  }
+
+  function getAssetURL(key) {
+    return (ASSET_STATUS[key] === 'ready' && ASSET_CACHE[key]) ? ASSET_CACHE[key] : (REAL_ASSETS[key] || '');
+  }
+
+  function getAssetStatus(key) {
+    return ASSET_STATUS[key] || 'error';
   }
 
   function getWeaponStats(wId, customAtt) {
     const base = findWeapon(wId);
-    const att = customAtt || (window.LW && window.LW.state && window.LW.state.attachments && window.LW.state.attachments[wId]) || {};
+    const att = customAtt || (window.LW && window.LW.state && window.LW.state.attachments && window.LW.state.attachments[base.id]) || {};
     let dmg = base.dmg;
     let rpm = base.rpm;
     let mag = base.mag;
@@ -456,6 +520,7 @@
       rarity: base.rarity,
       autoFire: base.autoFire,
       grip: base.grip,
+      modelPath: base.modelPath,
       dmg: Math.max(8, Math.round(dmg)),
       rpm: Math.max(90, Math.round(rpm)),
       mag: Math.max(4, Math.round(mag)),
@@ -665,13 +730,13 @@
 
     const skin = buildSkinDefs(uid, finishId);
     const bf = skin.bodyFill;
-    const ac = finishId === 'FACTORY' ? (w.id === 'viper' ? '#d97706' : (w.id === 'caracal' ? '#2dd4bf' : '#94a3b8')) : skin.accentCol;
+    const ac = finishId === 'FACTORY' ? (w.id === 'spark9' ? '#d97706' : (w.id === 'solaris' ? '#2dd4bf' : '#94a3b8')) : skin.accentCol;
     const hasExt = parts.MAGAZINE === 'ext_mag';
 
     let body = '';
 
-    if (w.id === 'viper') {
-      const viperFallback =
+    if (w.id === 'spark9') {
+      const spark9Fallback =
         '<polygon points="108,88 152,88 138,162 94,162" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8" stroke-linejoin="round"/>' +
         '<polygon points="114,96 144,96 132,150 104,150" fill="#18181b" stroke="#334155" stroke-width="1"/>' +
         '<g stroke="#27272a" stroke-width="1.4"><line x1="112" y1="106" x2="140" y2="106"/><line x1="110" y1="116" x2="138" y2="116"/><line x1="108" y1="126" x2="136" y2="126"/><line x1="106" y1="136" x2="134" y2="136"/></g>' +
@@ -687,20 +752,20 @@
         '<rect x="262" y="49" width="8" height="5" fill="#0f172a" stroke="#64748b" stroke-width="1"/>' +
         '<circle cx="266" cy="51.5" r="1.2" fill="#00e676"/>';
 
-      const ready = ASSET_STATUS.viper_side === 'ready' && ASSET_CACHE.viper_side;
-      const err = ASSET_STATUS.viper_side === 'error';
-      const imgHref = ready ? ASSET_CACHE.viper_side : REAL_ASSETS.viper_side;
+      const ready = ASSET_STATUS.spark9_side === 'ready' && ASSET_CACHE.spark9_side;
+      const err = ASSET_STATUS.spark9_side === 'error';
+      const imgHref = ready ? ASSET_CACHE.spark9_side : REAL_ASSETS.spark9_side;
       const filterCSS = getFinishFilterCSS(finishId);
 
       body =
         (hasExt ? '<polygon points="104,158 138,158 143,179 109,179" fill="#1e293b" stroke="#64748b" stroke-width="1.4"/>' : '') +
         (err
-          ? viperFallback
-          : '<g data-lw-fallback="viper_side" style="display:none;">' + viperFallback + '</g>' +
+          ? spark9Fallback
+          : '<g data-lw-fallback="spark9_side" style="display:none;">' + spark9Fallback + '</g>' +
             '<g transform="translate(284,0) scale(-1,1)">' +
-            '<image data-lw-asset="viper_side" href="' + imgHref + '" xlink:href="' + imgHref + '" x="0" y="24" width="192" height="150" preserveAspectRatio="xMidYMid meet" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + (filterCSS !== 'none' ? filterCSS : 'drop-shadow(0 6px 12px rgba(0,0,0,0.45))') + ';" />' +
+            '<image data-lw-asset="spark9_side" href="' + imgHref + '" xlink:href="' + imgHref + '" x="0" y="24" width="192" height="150" preserveAspectRatio="xMidYMid meet" style="opacity:' + (ready ? '1' : '0') + ';transition:opacity 0.15s;filter:' + (filterCSS !== 'none' ? filterCSS : 'drop-shadow(0 6px 12px rgba(0,0,0,0.45))') + ';" />' +
             '</g>');
-    } else if (w.id === 'onyx') {
+    } else if (w.id === 'magno8') {
       body =
         '<path d="M104,88 C118,86 144,92 140,116 C136,136 124,158 102,164 C84,168 78,158 84,142 C92,122 96,102 104,88 Z" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8"/>' +
         '<path d="M134,94 L176,94 L170,118 L130,118" fill="none" stroke="#334155" stroke-width="4"/>' +
@@ -718,7 +783,7 @@
         '<line x1="200" y1="53" x2="282" y2="53" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6,4"/>' +
         '<rect x="280" y="49" width="8" height="7" fill="#0f172a"/>' +
         '<circle cx="284" cy="52" r="1.4" fill="' + ac + '"/>';
-    } else if (w.id === 'squall') {
+    } else if (w.id === 'breaker') {
       body =
         '<polygon points="18,92 104,70 108,94 24,126" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.8" stroke-linejoin="round"/>' +
         '<rect x="14" y="92" width="10" height="35" rx="2" transform="rotate(-14 14 92)" fill="#09090b" stroke="#334155" stroke-width="1.2"/>' +
@@ -733,7 +798,7 @@
         '<rect x="292" y="59" width="8" height="27" fill="#0f172a" stroke="#64748b" stroke-width="1"/>' +
         '<circle cx="312" cy="58" r="2.2" fill="' + ac + '"/>' +
         '<path d="M114,91 L142,91 L138,108 L112,108" fill="none" stroke="#334155" stroke-width="3.5"/>';
-    } else if (w.id === 'locust') {
+    } else if (w.id === 'swarm40') {
       body =
         '<path d="M36,62 L272,62 L286,74 L276,94 L224,94 L212,118 L184,118 L180,96 L140,96 L132,126 L98,126 L96,100 L42,114 Z" fill="' + bf + '" stroke="#94a3b8" stroke-width="1.6" stroke-linejoin="round"/>' +
         '<polygon points="62,76 96,76 92,98 58,102" fill="#040d1f" stroke="#475569" stroke-width="1.2"/>' +
@@ -744,19 +809,15 @@
         '<rect x="276" y="65" width="16" height="8" rx="1" fill="url(#' + uid + '_steel)"/>' +
         '<rect x="200" y="88" width="18" height="28" rx="3" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.2"/>';
     } else {
-      const isAK = w.id === 'kodiak';
-      const isHeavy = w.id === 'caracal' || w.id === 'kodiak';
+      const isHeavy = w.id === 'solaris';
       const isSMG = w.classType === 'SMG';
       const magH = hasExt ? 62 : (isSMG ? 46 : 48);
       const barrelLen = isSMG ? 26 : (isHeavy ? 46 : 38);
       const recEnd = isSMG ? 258 : 272;
 
-      if (w.id === 'caracal') {
+      if (w.id === 'solaris') {
         body += '<polygon points="24,62 94,58 94,88 64,88 46,112 24,112" fill="url(#' + uid + '_tan)" stroke="#475569" stroke-width="1.6" stroke-linejoin="round"/>' +
           '<rect x="18" y="62" width="9" height="50" rx="2" fill="#09090b"/>';
-      } else if (isAK) {
-        body += '<polygon points="22,68 94,62 94,82 28,108" fill="url(#' + uid + '_grip)" stroke="#64748b" stroke-width="1.6"/>' +
-          '<polygon points="34,76 82,70 82,78 38,94" fill="#040d1f" stroke="#475569" stroke-width="1"/>';
       } else {
         body += '<polygon points="26,64 96,62 96,82 54,104 26,104" fill="url(#' + uid + '_grip)" stroke="#475569" stroke-width="1.5"/>' +
           '<rect x="20" y="64" width="8" height="40" rx="2" fill="#09090b"/>';
@@ -766,11 +827,11 @@
         '<path d="M126,92 L158,92 L154,112 L122,112" fill="none" stroke="#334155" stroke-width="3.5"/>' +
         '<path d="M139,93 Q145,101 138,109" fill="none" stroke="#cbd5e1" stroke-width="2.5"/>';
 
-      if (isAK || isSMG) {
+      if (isSMG) {
         body += '<path d="M162,88 L192,88 Q196,' + (88 + magH * 0.6) + ' 206,' + (88 + magH) + ' L174,' + (88 + magH) + ' Q166,' + (88 + magH * 0.6) + ' 162,88 Z" fill="url(#' + uid + '_grip)" stroke="#64748b" stroke-width="1.5"/>' +
           '<line x1="176" y1="96" x2="188" y2="' + (82 + magH) + '" stroke="' + ac + '" stroke-width="2" opacity="0.65"/>';
       } else {
-        body += '<polygon points="158,88 188,88 196,' + (88 + magH) + ' 166,' + (88 + magH) + '" fill="' + (w.id === 'caracal' ? 'url(#' + uid + '_tan)' : 'url(#' + uid + '_grip)') + '" stroke="#64748b" stroke-width="1.5"/>' +
+        body += '<polygon points="158,88 188,88 196,' + (88 + magH) + ' 166,' + (88 + magH) + '" fill="' + (w.id === 'solaris' ? 'url(#' + uid + '_tan)' : 'url(#' + uid + '_grip)') + '" stroke="#64748b" stroke-width="1.5"/>' +
           '<rect x="166" y="96" width="22" height="4" fill="' + ac + '" opacity="0.75"/>';
       }
 
@@ -834,10 +895,11 @@
     const finishId = o.finish || (st && st.equippedFinishes && st.equippedFinishes[w.id]) || 'FACTORY';
     const skin = buildSkinDefs(uid, finishId);
     const bf = skin.bodyFill;
-    const ac = finishId === 'FACTORY' ? (w.id === 'viper' ? '#d97706' : '#38bdf8') : skin.accentCol;
+    const ac = finishId === 'FACTORY' ? (w.id === 'spark9' ? '#d97706' : '#38bdf8') : skin.accentCol;
     const hasOptic = parts.OPTIC && parts.OPTIC !== 'irons';
     const isLongScope = parts.OPTIC === 'scope2x' || parts.OPTIC === 'scope4x' || parts.OPTIC === 'sniper6x';
     const filterCSS = getFinishFilterCSS(finishId);
+    const assetKey = getFPSAssetKey(w.id);
 
     const opticFPS = hasOptic
       ? (isLongScope
@@ -854,7 +916,7 @@
         skin.defs +
         '<polygon points="122,74 176,74 188,128 118,128" fill="' + bf + '" stroke="#475569" stroke-width="2"/>' +
         '<polygon points="134,76 164,76 168,120 132,120" fill="url(#' + uid + '_steel)" opacity="0.5"/>' +
-        '<polygon points="142,102 158,102 162,122 138,122" fill="' + (w.id === 'onyx' ? '#64748b' : 'url(#' + uid + '_copper)') + '" stroke="#1e293b" stroke-width="1.4"/>' +
+        '<polygon points="142,102 158,102 162,122 138,122" fill="' + (w.id === 'magno8' ? '#64748b' : 'url(#' + uid + '_copper)') + '" stroke="#1e293b" stroke-width="1.4"/>' +
         opticFPS +
         '<path d="M90,220 L84,158 C86,126 112,110 136,118 L144,162 L138,220 Z" fill="url(#' + uid + '_grip)" stroke="#3f3f46" stroke-width="2"/>' +
         '<polygon points="98,144 126,132 132,158 102,168" fill="url(#' + uid + '_tan)" opacity="0.72"/>' +
@@ -863,9 +925,8 @@
         '<polygon points="144,166 176,162 186,192 146,198" fill="url(#' + uid + '_tan)" opacity="0.65"/>' +
         '<rect x="148" y="128" width="24" height="10" rx="3" fill="#334155"/>';
 
-      const key = w.id === 'onyx' ? 'onyx_fps' : 'viper_fps';
-      const pos = w.id === 'onyx' ? { x: 40, y: 10, w: 300, h: 235 } : { x: 40, y: 12, w: 300, h: 233 };
-      return renderFPSWithAsset(key, '<g transform="translate(30,15)">' + pistolFallback + '</g>', '0 0 320 220', filterCSS, centerOpticOverlay, pos, 'xMidYMax meet');
+      const pos = w.id === 'magno8' ? { x: 40, y: 10, w: 300, h: 235 } : { x: 40, y: 12, w: 300, h: 233 };
+      return renderFPSWithAsset(assetKey, '<g transform="translate(30,15)">' + pistolFallback + '</g>', '0 0 320 220', filterCSS, centerOpticOverlay, pos, 'xMidYMax meet');
     }
 
     if (w.grip === 'shotgun') {
@@ -878,7 +939,7 @@
         '<path d="M88,220 L146,142 C158,128 182,134 186,154 L152,220 Z" fill="url(#' + uid + '_grip)" stroke="#52525b" stroke-width="2"/>' +
         '<polygon points="116,178 144,148 164,162 136,196" fill="url(#' + uid + '_tan)" opacity="0.72"/>';
 
-      return renderFPSWithAsset('squall_fps', '<g transform="translate(10,18)">' + shotgunFallback + '</g>', '0 0 360 220', filterCSS, centerOpticOverlay, { x: 30, y: 8, w: 350, h: 237 }, 'xMaxYMax meet');
+      return renderFPSWithAsset(assetKey, '<g transform="translate(10,18)">' + shotgunFallback + '</g>', '0 0 360 220', filterCSS, centerOpticOverlay, { x: 30, y: 8, w: 350, h: 237 }, 'xMaxYMax meet');
     }
 
     const rifleFallback =
@@ -894,25 +955,34 @@
         : '<path d="M222,126 L222,74 L242,74 L242,96 L278,96 L278,74 L296,74 L296,132 Z" fill="url(#' + uid + '_steel)" stroke="#0f172a" stroke-width="2"/><circle cx="259" cy="96" r="5" fill="#040d1f"/>') +
       '<polygon points="186,96 196,96 194,78 188,78" fill="#0f172a" stroke="#64748b" stroke-width="1"/>';
 
-    return renderFPSWithAsset('rifle_fps', '<g transform="translate(0,15)">' + rifleFallback + '</g>', '0 0 380 230', filterCSS, centerOpticOverlay, { x: 35, y: 8, w: 345, h: 237 }, 'xMaxYMax meet');
+    return renderFPSWithAsset(assetKey, '<g transform="translate(0,15)">' + rifleFallback + '</g>', '0 0 380 230', filterCSS, centerOpticOverlay, { x: 35, y: 8, w: 345, h: 237 }, 'xMaxYMax meet');
   }
 
-  // Fast HTML overlay metadata for combat_v2.js (smooth recoil, bobbing, ADS & finish tint)
+  // combat_v2.js के लिए तेज़ ओवरले मेटाडेटा (सभी 8 अलग PNG + rifle_fps फ़ॉलबैक + सटीक muzzle/align)
   function getFPSHandData(weaponId, opts) {
     const o = opts || {};
     const w = findWeapon(weaponId);
-    const key = getFPSAssetKey(w.id);
     const st = window.LW && window.LW.state;
+    const parts = o.parts || (st && st.attachments && st.attachments[w.id]) || {};
     const finishId = o.finish || (st && st.equippedFinishes && st.equippedFinishes[w.id]) || 'FACTORY';
-    const status = ASSET_STATUS[key];
+    const isSuppressed = parts.MUZZLE === 'suppressor';
+
+    const key = getFPSAssetKey(w.id);
+    const status = ASSET_STATUS[key] || 'error';
+    const bothFailed = (status === 'error');
+
     return {
       key: key,
+      weaponId: w.id,
       grip: w.grip,
       status: status,
       src: (status === 'ready' && ASSET_CACHE[key]) ? ASSET_CACHE[key] : REAL_ASSETS[key],
+      rawSrc: REAL_ASSETS[key],
       filterCSS: getFinishFilterCSS(finishId),
+      muzzle: getFPSMuzzleNorm(w.id, isSuppressed),
+      align: getFPSAlign(w.id),
       isReady: status === 'ready',
-      isError: status === 'error',
+      isError: bothFailed,
       fallbackHTML: getFirstPersonHTML(w.id, o)
     };
   }
@@ -981,6 +1051,7 @@
   window.LW = window.LW || {};
   window.LW.weapons = {
     WEAPONS_DATA: WEAPONS_DATA,
+    MODEL_PATHS: MODEL_PATHS,
     FIELD_KIT_DATA: FIELD_KIT_DATA,
     GUNSMITH_PARTS: GUNSMITH_PARTS,
     FINISHES_DATA: FINISHES_DATA,
@@ -991,6 +1062,10 @@
     findFinish: findFinish,
     findTracer: findTracer,
     getFPSAssetKey: getFPSAssetKey,
+    getFPSMuzzleNorm: getFPSMuzzleNorm,
+    getFPSAlign: getFPSAlign,
+    getAssetURL: getAssetURL,
+    getAssetStatus: getAssetStatus,
     getFPSHandData: getFPSHandData,
     getWeaponStats: getWeaponStats,
     getWeaponSVG: getWeaponSVG,

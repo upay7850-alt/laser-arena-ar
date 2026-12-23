@@ -1,7 +1,19 @@
-/* core_state.js - Central State, Shared Inventory, Permanent UID, Friends-Ready Structure, Gift Claims & Camera v3.6 */
+/* core_state.js - Laser Arena AR v3.7 (State v6, 8-Gun Migration, Vault Inventory, Profile Bio, UID & Friends) */
 (function () {
   const STORAGE_KEY = 'lwar2_master_v2';
-  const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
+  const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+  const WEAPON_MIGRATION = {
+    viper: 'spark9',
+    onyx: 'magno8',
+    gepard: 'blitz5',
+    rattler: 'kronos',
+    hornet: 'voltex',
+    squall: 'breaker',
+    locust: 'swarm40',
+    caracal: 'solaris',
+    kodiak: null
+  };
 
   const RANK_MILESTONES = [
     { id: 'RECRUIT', name: 'RECRUIT', wins: 0, reward: 0, color: '#f97316' },
@@ -23,6 +35,15 @@
 
   function normalizeUID(raw) {
     return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9-]/g, '').trim().slice(0, 12);
+  }
+
+  function migrateWeaponId(wId) {
+    if (!wId) return null;
+    const key = String(wId).toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(WEAPON_MIGRATION, key)) {
+      return WEAPON_MIGRATION[key];
+    }
+    return key;
   }
 
   function safeParse(raw, fallback) {
@@ -73,10 +94,11 @@
     } catch (e) {}
 
     return {
-      version: 5,
+      version: 6,
       id: 'WAR' + randDigits(4),
       uid: savedUID ? normalizeUID(savedUID) : generateUID(),
       name: savedName,
+      bio: 'Ready for Laser Arena AR!',
       authProvider: 'guest',
       email: null,
       lang: savedLang,
@@ -84,11 +106,9 @@
       ageGroup: null,
       shareGameData: true,
 
-      // Friends & Requests (Supabase-Ready for Guest <-> Guest & Google <-> Guest)
       friends: [],
       friendRequests: [],
 
-      // Audio & Safety Settings
       sound: sound,
       haptics: haptics,
       hideFlashes: hideFlashes,
@@ -96,7 +116,6 @@
       notifications: notifications,
       bugReports: bugReports,
 
-      // Clash 3D Default Camera Preset (Matches Screenshot Preview)
       arenaCam: {
         dist: 2.25,
         height: 1.62,
@@ -104,10 +123,8 @@
         pitchBias: 0.04
       },
 
-      // Custom HUD Button Positions
       hudLayout: savedHud || null,
 
-      // Economy & Career Stats
       coins: 100,
       wins: 0,
       soloBestWave: 1,
@@ -116,23 +133,20 @@
       claimedRankRewards: ['RECRUIT'],
       claimedGifts: [],
 
-      // Loadout: Only 1 Free Gun (VIPER) at start
-      unlockedWeapons: ['viper'],
+      unlockedWeapons: ['spark9'],
       equippedPrimary: null,
-      equippedSecondary: 'viper',
-      equippedWeapon: 'viper',
+      equippedSecondary: 'spark9',
+      equippedWeapon: 'spark9',
 
-      // Field Kit
       unlockedFieldKit: [],
       equippedFieldKit: null,
       pickupRateLevel: 1,
 
-      // Gunsmith Attachments per weapon
       unlockedParts: {
-        viper: ['irons', 'std_muzzle', 'std_barrel', 'no_tac', 'std_mag', 'std_grip', 'std_action']
+        spark9: ['irons', 'std_muzzle', 'std_barrel', 'no_tac', 'std_mag', 'std_grip', 'std_action']
       },
       attachments: {
-        viper: {
+        spark9: {
           OPTIC: 'irons',
           MUZZLE: 'std_muzzle',
           BARREL: 'std_barrel',
@@ -143,21 +157,38 @@
         }
       },
 
-      // LOOKS (Finishes, Tracers, Charms)
       unlockedFinishes: ['FACTORY'],
-      equippedFinishes: { viper: 'FACTORY' },
+      equippedFinishes: { spark9: 'FACTORY' },
       unlockedTracers: ['NONE'],
-      equippedTracers: { viper: 'NONE' },
+      equippedTracers: { spark9: 'NONE' },
       unlockedCharms: [],
       equippedCharms: {},
 
-      // RANKS
       unlockedCards: ['STANDARD', 'SKYLINE'],
       equippedCard: 'STANDARD',
       unlockedEffects: ['NONE'],
       equippedEffect: 'NONE',
 
-      // LIGHT PASS (Season 1 - 25 Tiers)
+      // Vault Wardrobe & Emotes (Lobby + Profile + Clash 3D)
+      unlockedVault: [
+        'DRESS_CLASSIC',
+        'SHIRT_DEFAULT',
+        'PANT_DEFAULT',
+        'MASK_NONE',
+        'HAIR_DEFAULT',
+        'EMOTE_1',
+        'EMOTE_2',
+        'EMOTE_3'
+      ],
+      equippedVault: {
+        dress: null,
+        shirt: 'SHIRT_DEFAULT',
+        pant: 'PANT_DEFAULT',
+        mask: 'MASK_NONE',
+        hair: 'HAIR_DEFAULT',
+        emotes: ['EMOTE_1', 'EMOTE_2', 'EMOTE_3', null]
+      },
+
       pass: {
         xp: 0,
         isGold: false,
@@ -166,24 +197,29 @@
         claimedGold: []
       },
 
-      // C+ Spin Wheel (6-Hour Cooldown)
       lastFreeSpinAt: 0
     };
   }
 
+  function migrateWeaponMapKeys(mapObj) {
+    if (!mapObj || typeof mapObj !== 'object') return {};
+    const out = {};
+    Object.keys(mapObj).forEach(function (k) {
+      const nk = migrateWeaponId(k);
+      if (nk) out[nk] = mapObj[k];
+    });
+    return out;
+  }
+
   function sanitizeAndMerge(baseDef, raw) {
     if (!raw || typeof raw !== 'object') return baseDef;
+    const oldVer = Number(raw.version) || 0;
     const merged = Object.assign({}, baseDef, raw);
     merged.pass = Object.assign({}, baseDef.pass, raw.pass || {});
     merged.arenaCam = Object.assign({}, baseDef.arenaCam, raw.arenaCam || {});
-    merged.attachments = Object.assign({}, baseDef.attachments, raw.attachments || {});
-    merged.unlockedParts = Object.assign({}, baseDef.unlockedParts, raw.unlockedParts || {});
-    merged.equippedFinishes = Object.assign({}, baseDef.equippedFinishes, raw.equippedFinishes || {});
-    merged.equippedTracers = Object.assign({}, baseDef.equippedTracers, raw.equippedTracers || {});
-    merged.equippedCharms = Object.assign({}, baseDef.equippedCharms, raw.equippedCharms || {});
+    merged.equippedVault = Object.assign({}, baseDef.equippedVault, raw.equippedVault || {});
 
-    // Migrate unmodified v4 default camera (2.65/1.72/0.68) to v5 screenshot view (2.25/1.62/0.58)
-    if ((Number(raw.version) || 0) < 5 && raw.arenaCam) {
+    if (oldVer < 5 && raw.arenaCam) {
       const oc = raw.arenaCam;
       if (Math.abs((Number(oc.dist) || 0) - 2.65) < 0.02 &&
           Math.abs((Number(oc.height) || 0) - 1.72) < 0.02 &&
@@ -192,8 +228,41 @@
       }
     }
 
+    // v6: Migrate old 9-gun IDs to 8 new copyright-free IDs & refund kodiak once
+    let kodiakRefund = 0;
+    const rawWeapons = Array.isArray(raw.unlockedWeapons) ? raw.unlockedWeapons : baseDef.unlockedWeapons;
+    const migratedWeapons = [];
+    rawWeapons.forEach(function (w) {
+      const key = String(w || '').toLowerCase();
+      if (key === 'kodiak' && oldVer < 6) kodiakRefund = 150;
+      const nw = migrateWeaponId(key);
+      if (nw && migratedWeapons.indexOf(nw) === -1) migratedWeapons.push(nw);
+    });
+    if (migratedWeapons.indexOf('spark9') === -1 && migratedWeapons.length === 0) {
+      migratedWeapons.push('spark9');
+    }
+    merged.unlockedWeapons = migratedWeapons;
+
+    merged.equippedPrimary = migrateWeaponId(raw.equippedPrimary);
+    merged.equippedSecondary = migrateWeaponId(raw.equippedSecondary) || 'spark9';
+    merged.equippedWeapon = migrateWeaponId(raw.equippedWeapon) || merged.unlockedWeapons[0] || 'spark9';
+    if (merged.unlockedWeapons.indexOf(merged.equippedWeapon) === -1) {
+      merged.equippedWeapon = merged.unlockedWeapons[0] || 'spark9';
+    }
+
+    merged.unlockedParts = Object.assign({}, baseDef.unlockedParts, migrateWeaponMapKeys(raw.unlockedParts));
+    merged.attachments = Object.assign({}, baseDef.attachments, migrateWeaponMapKeys(raw.attachments));
+    merged.equippedFinishes = Object.assign({}, baseDef.equippedFinishes, migrateWeaponMapKeys(raw.equippedFinishes));
+    merged.equippedTracers = Object.assign({}, baseDef.equippedTracers, migrateWeaponMapKeys(raw.equippedTracers));
+    merged.equippedCharms = Object.assign({}, baseDef.equippedCharms, migrateWeaponMapKeys(raw.equippedCharms));
+
+    if (merged.hudLayout && typeof merged.hudLayout === 'object' && merged.hudLayout.chat) {
+      delete merged.hudLayout.chat;
+    }
+
     merged.uid = normalizeUID(raw.uid || baseDef.uid) || generateUID();
-    merged.version = 5;
+    merged.bio = String(raw.bio || baseDef.bio).replace(/[\r\n<>]/g, '').trim().slice(0, 64) || baseDef.bio;
+    merged.version = 6;
 
     if (!Array.isArray(merged.friends)) merged.friends = [];
     merged.friends = merged.friends.filter(function (f) {
@@ -209,29 +278,25 @@
 
     if (!Array.isArray(merged.friendRequests)) merged.friendRequests = [];
     if (!Array.isArray(merged.claimedGifts)) merged.claimedGifts = [];
-
-    if (!Array.isArray(merged.unlockedWeapons) || merged.unlockedWeapons.length === 0) {
-      merged.unlockedWeapons = ['viper'];
-    }
-    if (!Array.isArray(merged.unlockedCards) || merged.unlockedCards.length === 0) {
-      merged.unlockedCards = ['STANDARD', 'SKYLINE'];
-    }
-    if (!Array.isArray(merged.unlockedEffects) || merged.unlockedEffects.length === 0) {
-      merged.unlockedEffects = ['NONE'];
-    }
-    if (!Array.isArray(merged.unlockedFinishes) || merged.unlockedFinishes.length === 0) {
-      merged.unlockedFinishes = ['FACTORY'];
-    }
-    if (!Array.isArray(merged.unlockedTracers) || merged.unlockedTracers.length === 0) {
-      merged.unlockedTracers = ['NONE'];
-    }
+    if (!Array.isArray(merged.unlockedCards) || merged.unlockedCards.length === 0) merged.unlockedCards = ['STANDARD', 'SKYLINE'];
+    if (!Array.isArray(merged.unlockedEffects) || merged.unlockedEffects.length === 0) merged.unlockedEffects = ['NONE'];
+    if (!Array.isArray(merged.unlockedFinishes) || merged.unlockedFinishes.length === 0) merged.unlockedFinishes = ['FACTORY'];
+    if (!Array.isArray(merged.unlockedTracers) || merged.unlockedTracers.length === 0) merged.unlockedTracers = ['NONE'];
     if (!Array.isArray(merged.unlockedFieldKit)) merged.unlockedFieldKit = [];
     if (!Array.isArray(merged.claimedRankRewards)) merged.claimedRankRewards = ['RECRUIT'];
-    if (!merged.equippedWeapon || merged.unlockedWeapons.indexOf(merged.equippedWeapon) === -1) {
-      merged.equippedWeapon = merged.unlockedWeapons[0];
-    }
 
-    merged.coins = Math.max(0, Math.floor(Number(merged.coins) || 0));
+    if (!Array.isArray(merged.unlockedVault)) merged.unlockedVault = baseDef.unlockedVault.slice();
+    baseDef.unlockedVault.forEach(function (dv) {
+      if (merged.unlockedVault.indexOf(dv) === -1) merged.unlockedVault.push(dv);
+    });
+
+    if (!Array.isArray(merged.equippedVault.emotes)) {
+      merged.equippedVault.emotes = baseDef.equippedVault.emotes.slice();
+    }
+    while (merged.equippedVault.emotes.length < 4) merged.equippedVault.emotes.push(null);
+    merged.equippedVault.emotes = merged.equippedVault.emotes.slice(0, 4);
+
+    merged.coins = Math.max(0, Math.floor(Number(merged.coins) || 0)) + kodiakRefund;
     merged.wins = Math.max(0, Math.floor(Number(merged.wins) || 0));
     merged.kills = Math.max(0, Math.floor(Number(merged.kills) || 0));
     merged.soloBestWave = Math.max(1, Math.floor(Number(merged.soloBestWave) || 1));
@@ -244,14 +309,14 @@
     return merged;
   }
 
-  let needsUidPersist = false;
+  let needsPersist = false;
   function loadState() {
     const def = createDefaultState();
     let raw = null;
     try {
       raw = safeParse(localStorage.getItem(STORAGE_KEY), null);
     } catch (e) {}
-    if (!raw || !raw.uid || (Number(raw.version) || 0) < 5) needsUidPersist = true;
+    if (!raw || !raw.uid || (Number(raw.version) || 0) < 6) needsPersist = true;
     return sanitizeAndMerge(def, raw);
   }
 
@@ -316,8 +381,64 @@
     if (clean.length < 2) return { ok: false, reason: 'MIN_2' };
     state.name = clean;
     save();
-    emit('profile', { name: state.name, uid: state.uid });
+    emit('profile', { name: state.name, uid: state.uid, bio: state.bio });
     return { ok: true, name: state.name };
+  }
+
+  function setBio(newBio) {
+    const clean = String(newBio == null ? '' : newBio).replace(/[\r\n\t<>]/g, '').trim().slice(0, 64);
+    state.bio = clean || 'Ready for Laser Arena AR!';
+    save();
+    emit('profile', { name: state.name, uid: state.uid, bio: state.bio });
+    return { ok: true, bio: state.bio };
+  }
+
+  function getVaultLoadout() {
+    const v = state.equippedVault || {};
+    return {
+      dress: v.dress || null,
+      shirt: v.shirt || 'SHIRT_DEFAULT',
+      pant: v.pant || 'PANT_DEFAULT',
+      mask: v.mask || 'MASK_NONE',
+      hair: v.hair || 'HAIR_DEFAULT',
+      emotes: Array.isArray(v.emotes) ? v.emotes.slice(0, 4) : ['EMOTE_1', 'EMOTE_2', 'EMOTE_3', null]
+    };
+  }
+
+  function unlockVaultItem(itemId) {
+    if (!itemId) return false;
+    if (!Array.isArray(state.unlockedVault)) state.unlockedVault = [];
+    if (state.unlockedVault.indexOf(itemId) === -1) {
+      state.unlockedVault.push(itemId);
+      save();
+      return true;
+    }
+    return false;
+  }
+
+  function equipVaultItem(category, itemId, slotIdx) {
+    if (!state.equippedVault) state.equippedVault = createDefaultState().equippedVault;
+    const cat = String(category || '').toUpperCase();
+    if (cat === 'DRESS') {
+      state.equippedVault.dress = itemId || null;
+    } else if (cat === 'SHIRT') {
+      state.equippedVault.dress = null;
+      state.equippedVault.shirt = itemId || 'SHIRT_DEFAULT';
+    } else if (cat === 'PANT') {
+      state.equippedVault.dress = null;
+      state.equippedVault.pant = itemId || 'PANT_DEFAULT';
+    } else if (cat === 'MASK') {
+      state.equippedVault.mask = itemId || 'MASK_NONE';
+    } else if (cat === 'HAIR') {
+      state.equippedVault.hair = itemId || 'HAIR_DEFAULT';
+    } else if (cat === 'EMOTE') {
+      const idx = Math.max(0, Math.min(3, Number(slotIdx) || 0));
+      if (!Array.isArray(state.equippedVault.emotes)) state.equippedVault.emotes = ['EMOTE_1', 'EMOTE_2', 'EMOTE_3', null];
+      state.equippedVault.emotes[idx] = itemId || null;
+    }
+    save();
+    emit('vault', getVaultLoadout());
+    return getVaultLoadout();
   }
 
   function addFriendLocal(uidInput, nameInput) {
@@ -334,7 +455,7 @@
     const entry = {
       uid: uid,
       name: cleanName,
-      status: 'PENDING_CLOUD',
+      status: 'OFFLINE',
       addedAt: Date.now()
     };
     state.friends.push(entry);
@@ -372,9 +493,7 @@
     }
   }
 
-  function getCoins() {
-    return state.coins;
-  }
+  function getCoins() { return state.coins; }
 
   function setCoins(amount) {
     const n = Number(amount);
@@ -457,11 +576,12 @@
   }
 
   function ensureWeaponMaps(wId) {
-    if (!state.unlockedParts[wId]) {
-      state.unlockedParts[wId] = ['irons', 'std_muzzle', 'std_barrel', 'no_tac', 'std_mag', 'std_grip', 'std_action'];
+    const id = migrateWeaponId(wId) || 'spark9';
+    if (!state.unlockedParts[id]) {
+      state.unlockedParts[id] = ['irons', 'std_muzzle', 'std_barrel', 'no_tac', 'std_mag', 'std_grip', 'std_action'];
     }
-    if (!state.attachments[wId]) {
-      state.attachments[wId] = {
+    if (!state.attachments[id]) {
+      state.attachments[id] = {
         OPTIC: 'irons',
         MUZZLE: 'std_muzzle',
         BARREL: 'std_barrel',
@@ -471,20 +591,23 @@
         ACTION: 'std_action'
       };
     }
-    if (!state.equippedFinishes[wId]) state.equippedFinishes[wId] = 'FACTORY';
-    if (!state.equippedTracers[wId]) state.equippedTracers[wId] = 'NONE';
+    if (!state.equippedFinishes[id]) state.equippedFinishes[id] = 'FACTORY';
+    if (!state.equippedTracers[id]) state.equippedTracers[id] = 'NONE';
   }
 
   function getGunFinish(wId) {
-    return state.equippedFinishes[wId] || 'FACTORY';
+    const id = migrateWeaponId(wId) || wId;
+    return state.equippedFinishes[id] || 'FACTORY';
   }
 
   function getGunTracer(wId) {
-    return state.equippedTracers[wId] || 'NONE';
+    const id = migrateWeaponId(wId) || wId;
+    return state.equippedTracers[id] || 'NONE';
   }
 
   function getGunCharm(wId) {
-    return state.equippedCharms[wId] || null;
+    const id = migrateWeaponId(wId) || wId;
+    return state.equippedCharms[id] || null;
   }
 
   function getRemainingSpinMs() {
@@ -492,9 +615,7 @@
     return Math.max(0, SPIN_COOLDOWN_MS - elapsed);
   }
 
-  function canFreeSpin() {
-    return getRemainingSpinMs() === 0;
-  }
+  function canFreeSpin() { return getRemainingSpinMs() === 0; }
 
   function markFreeSpinUsed() {
     state.lastFreeSpinAt = Date.now();
@@ -520,13 +641,23 @@
       addPassXP(Number(item.val) || 0, false);
     } else if (item.type === 'XP2X') {
       state.pass.doubleXpGames += Math.max(1, Math.floor(Number(item.val) || 1));
+    } else if (item.type === 'GOLD_PASS') {
+      if (state.pass.isGold) {
+        duplicate = true;
+        bonusCoins = 200;
+        state.coins += bonusCoins;
+      } else {
+        state.pass.isGold = true;
+      }
     } else if (item.type === 'WEAPON') {
-      if (!pushUnique(state.unlockedWeapons, item.val)) {
+      const wId = migrateWeaponId(item.val) || item.val;
+      if (!wId) return { ok: false };
+      if (!pushUnique(state.unlockedWeapons, wId)) {
         duplicate = true;
         bonusCoins = 40;
         state.coins += bonusCoins;
       } else {
-        ensureWeaponMaps(item.val);
+        ensureWeaponMaps(wId);
       }
     } else if (item.type === 'GADGET') {
       if (!pushUnique(state.unlockedFieldKit, item.val)) {
@@ -564,6 +695,16 @@
       if (!pushUnique(state.unlockedEffects, item.val)) {
         duplicate = true;
         bonusCoins = 30;
+        state.coins += bonusCoins;
+      }
+    } else if (
+      item.type === 'DRESS' || item.type === 'SHIRT' || item.type === 'PANT' ||
+      item.type === 'MASK' || item.type === 'HAIR' || item.type === 'EMOTE' || item.type === 'VAULT'
+    ) {
+      if (!Array.isArray(state.unlockedVault)) state.unlockedVault = [];
+      if (!pushUnique(state.unlockedVault, item.val)) {
+        duplicate = true;
+        bonusCoins = 35;
         state.coins += bonusCoins;
       }
     }
@@ -608,12 +749,17 @@
   window.LW.state = state;
   window.LW.RANK_MILESTONES = RANK_MILESTONES;
   window.LW.SPIN_COOLDOWN_MS = SPIN_COOLDOWN_MS;
+  window.LW.migrateWeaponId = migrateWeaponId;
   window.LW.save = save;
   window.LW.on = on;
   window.LW.emit = emit;
   window.LW.updateHUD = updateGlobalHUD;
   window.LW.getUID = getUID;
   window.LW.setUsername = setUsername;
+  window.LW.setBio = setBio;
+  window.LW.getVaultLoadout = getVaultLoadout;
+  window.LW.unlockVaultItem = unlockVaultItem;
+  window.LW.equipVaultItem = equipVaultItem;
   window.LW.addFriendLocal = addFriendLocal;
   window.LW.removeFriendLocal = removeFriendLocal;
   window.LW.getCoins = getCoins;
@@ -642,7 +788,7 @@
   window.toggleSoundSetting = function (val) { state.sound = !!val; save(false); };
   window.toggleFlickSetting = function (val) { state.flickReload = !!val; save(false); };
 
-  if (needsUidPersist) {
+  if (needsPersist) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {}

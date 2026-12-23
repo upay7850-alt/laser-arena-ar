@@ -1,6 +1,8 @@
-/* store_v2.js - Laser Arena AR Store (3D Thumbnail Cards + Full-Popup Bright 3D Gun Viewer + Contrast Studio BG) */
+/* store_v2.js - Laser Arena AR v3.7 (8-Gun kronos Update, VAULT OUTFITS & GEAR Section, Live 3D Previews & Scroll Preserve) */
 (function () {
   let activeModalViewer = null;
+  let activeVaultViewer = null;
+  let vaultFilterCat = 'ALL';
 
   function t(k) {
     return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k;
@@ -27,9 +29,17 @@
       try { activeModalViewer.destroy(); } catch (e) {}
       activeModalViewer = null;
     }
+    if (activeVaultViewer) {
+      try { activeVaultViewer.destroy(); } catch (e) {}
+      activeVaultViewer = null;
+    }
     const oldStage = document.getElementById('lwsp-gun-stage');
     if (oldStage && oldStage._lwCleanup3D) {
       try { oldStage._lwCleanup3D(); } catch (e) {}
+    }
+    const oldVStage = document.getElementById('lwvp-char-stage');
+    if (oldVStage && oldVStage._lwChar3DCleanup) {
+      try { oldVStage._lwChar3DCleanup(); } catch (e) {}
     }
   }
 
@@ -41,12 +51,18 @@
       '.lws2-wrap { flex:1; min-height:0; overflow-y:auto; padding:6px 6px 26px 2px; display:flex; flex-direction:column; gap:16px; }',
       '.lws2-sec-title { font-family:var(--lw-font-hud); font-size:13px; font-weight:900; letter-spacing:1.2px; color:#38bdf8; margin-bottom:8px; display:flex; align-items:center; gap:8px; }',
       '.lws2-sec-title::before { content:""; width:4px; height:14px; background:#00e676; display:inline-block; }',
+      '.lws2-vtabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:8px; padding-bottom:2px; }',
+      '.lws2-vtab { flex:0 0 auto; background:rgba(15,34,68,0.88); border:1px solid rgba(148,163,184,0.28); color:#cbd5e1; font-family:var(--lw-font-hud); font-size:10px; font-weight:900; padding:4px 10px; cursor:pointer; }',
+      '.lws2-vtab.active { background:#9333ea; border-color:#d8b4fe; color:#fff; }',
       '.lws2-grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }',
       '.lws2-grid-4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }',
       '.lws2-card { background:rgba(13,31,62,0.9); border:1px solid rgba(148,163,184,0.26); padding:10px; display:flex; flex-direction:column; justify-content:space-between; gap:8px; cursor:pointer; clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); transition:border-color 0.14s, transform 0.12s; }',
       '.lws2-card:active { transform:scale(0.97); border-color:#38bdf8; }',
+      '.lws2-card.is-vault { border-color:rgba(192,132,252,0.34); background:linear-gradient(180deg,rgba(46,24,78,0.68),rgba(13,31,62,0.92)); }',
       '.lws2-price-bar { display:flex; align-items:center; justify-content:center; gap:6px; background:linear-gradient(180deg,#1d6fe8,#1249a8); color:#fff; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:6px 8px; clip-path:polygon(0 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%); }',
-      '.lws2-price-bar.owned { background:rgba(16,185,129,0.2); border:1px solid #00e676; color:#00e676; }'
+      '.lws2-price-bar.vault-buy { background:linear-gradient(180deg,#a855f7,#7e22ce); }',
+      '.lws2-price-bar.owned { background:rgba(16,185,129,0.2); border:1px solid #00e676; color:#00e676; }',
+      '.lws2-vault-stage { width:100%; height:220px; position:relative; border-radius:6px; background:radial-gradient(circle at 50% 45%, rgba(168,85,247,0.22), rgba(7,19,42,0.92)); border:1px solid rgba(192,132,252,0.3); overflow:hidden; display:flex; align-items:center; justify-content:center; }'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -180,6 +196,100 @@
     };
   }
 
+  // Vault आइटम (Outfit/Shirt/Pant/Mask/Hair/Emote) का लाइव 3D प्रीव्यू + सीधे VAULT में अनलॉक
+  function openVaultPreviewModal(item, onAfterBuy) {
+    sfxUI('card');
+    cleanupModalViewer();
+    const old = document.getElementById('lw-st-vault-modal');
+    if (old) old.remove();
+
+    const V = window.LW.vault;
+    const st = window.LW.state;
+    const catLbl = (V && V.CAT_LABELS && V.CAT_LABELS[item.category]) || item.category;
+    const themeLbl = (V && V.THEME_LABELS && V.THEME_LABELS[item.theme]) || item.theme || '';
+    const owned = V ? V.isUnlocked(item.category, item.id) : false;
+    const canBuy = st.coins >= item.price;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'lw-st-vault-modal';
+    wrap.className = 'lw-modal-overlay';
+    wrap.innerHTML =
+      '<div class="lw-modal-box" style="max-width:480px;width:95%;text-align:center;padding:14px 18px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+      '<div style="text-align:left;"><span class="font-hud" style="color:#d8b4fe;font-size:16px;font-weight:900;">VAULT • ' + esc(catLbl) + '</span>' +
+      '<div style="font-size:10px;color:#94a3b8;font-weight:800;">' + esc(themeLbl) + ' • ' + esc(item.rarity || 'COMMON') + '</div></div>' +
+      '<button class="lw-btn-danger" id="lwvp-x" style="padding:4px 12px;">✕</button></div>' +
+      '<div id="lwvp-char-stage" class="lws2-vault-stage">' +
+      '<div style="transform:scale(1.6);">' + (V ? V.getItemArtHTML(item.category, item) : '') + '</div>' +
+      '</div>' +
+      '<div class="font-hud" style="font-size:21px;font-weight:900;color:#fff;margin:10px 0 4px;">' + esc(item.name) + '</div>' +
+      '<div style="font-size:12px;color:#cbd5e1;font-weight:700;margin-bottom:14px;">Unlocks directly inside <b>VAULT → ' + esc(catLbl) + '</b></div>' +
+      '<div style="display:flex;gap:10px;">' +
+      '<button class="lw-btn-dark" id="lwvp-cancel" style="flex:0.7;padding:11px;">' + esc(t('cancel')) + '</button>' +
+      (owned
+        ? '<button class="lw-btn-blue" id="lwvp-open" style="flex:1.3;padding:11px;">OPEN IN VAULT</button>'
+        : '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwvp-buy" style="flex:1.3;padding:11px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
+          coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + item.price + '</span></button>') +
+      '</div></div>';
+
+    document.body.appendChild(wrap);
+
+    const vStage = document.getElementById('lwvp-char-stage');
+    if (vStage && window.LW && window.LW.char3d && typeof window.LW.char3d.mountPreview === 'function') {
+      const ov = {};
+      if (item.category === 'DRESS') ov.DRESS = item.id;
+      else if (item.category === 'SHIRT' || item.category === 'PANT') { ov.DRESS = ''; ov[item.category] = item.id; }
+      else ov[item.category] = item.id;
+      const previewLoadout = V ? V.getLoadout(ov) : {};
+      activeVaultViewer = window.LW.char3d.mountPreview(vStage, {
+        loadout: previewLoadout,
+        rotatable: true,
+        autoEmote: item.category === 'EMOTE' ? item.id : null
+      });
+    }
+
+    function close() {
+      sfxUI('close');
+      cleanupModalViewer();
+      wrap.remove();
+    }
+
+    document.getElementById('lwvp-x').onclick = close;
+    document.getElementById('lwvp-cancel').onclick = close;
+
+    const openBtn = document.getElementById('lwvp-open');
+    if (openBtn) {
+      openBtn.onclick = function () {
+        sfxUI('tab');
+        close();
+        if (V && typeof V.openModal === 'function') V.openModal(item.category);
+      };
+    }
+
+    const buyBtn = document.getElementById('lwvp-buy');
+    if (buyBtn) {
+      buyBtn.onclick = function () {
+        if (!window.LW.spendCoins(item.price)) {
+          sfxUI('locked');
+          window.LW.ui.showAlert(t('not_enough_c') + ' (' + item.price + ' C required)', 'STORE');
+          return;
+        }
+        sfxUI('buy');
+        if (V && typeof V.unlockItem === 'function') {
+          V.unlockItem(item.category, item.id);
+        } else {
+          window.LW.grantReward({ type: item.category, id: item.id, val: item.id });
+        }
+        try {
+          window.dispatchEvent(new CustomEvent('lw:coins-updated', { detail: { coins: window.LW.state.coins } }));
+        } catch (e) {}
+        window.LW.ui.showAlert(item.name + ' unlocked! Added to VAULT → ' + catLbl + '.', 'PURCHASED');
+        close();
+        if (typeof onAfterBuy === 'function') onAfterBuy();
+      };
+    }
+  }
+
   function openItemConfirmModal(opts) {
     sfxUI('card');
     const old = document.getElementById('lw-st-item-modal');
@@ -218,11 +328,15 @@
     };
   }
 
-  function renderInto(container) {
+  function renderInto(container, preserveScroll) {
     injectCSS();
+    const prevScrollEl = preserveScroll ? container.querySelector('#lws2-scroll') : null;
+    const savedScrollY = prevScrollEl ? prevScrollEl.scrollTop : 0;
+
     const st = window.LW.state;
     const W = window.LW.weapons;
     const R = window.LW.ranks;
+    const V = window.LW.vault;
 
     const lockedGuns = W.WEAPONS_DATA.filter(function (w) {
       return !w.free && !w.passOnly && st.unlockedWeapons.indexOf(w.id) === -1;
@@ -243,6 +357,37 @@
           );
         }).join('') + '</div>'
       : '<div style="background:rgba(16,185,129,0.12);border:1px solid #00e676;padding:12px;text-align:center;font-weight:800;color:#00e676;">ALL STORE GUNS UNLOCKED IN ARMORY ✓</div>';
+
+    // नया VAULT OUTFITS & GEAR सेक्शन (ड्रेस/शर्ट/पैंट/मास्क/हेयर/इमोट सीधे VAULT में अनलॉक!)
+    let vaultSectionHTML = '';
+    if (V && typeof V.getAllStoreItems === 'function') {
+      const allVItems = V.getAllStoreItems();
+      const filteredV = vaultFilterCat === 'ALL'
+        ? allVItems
+        : allVItems.filter(function (it) { return it.category === vaultFilterCat; });
+
+      const vTabKeys = ['ALL'].concat(V.CATEGORIES || ['DRESS', 'SHIRT', 'PANT', 'MASK', 'HAIR', 'EMOTE']);
+      const vTabsHTML = '<div class="lws2-vtabs">' + vTabKeys.map(function (k) {
+        const lbl = k === 'ALL' ? 'ALL' : ((V.CAT_LABELS && V.CAT_LABELS[k]) || k);
+        return '<button type="button" class="lws2-vtab' + (vaultFilterCat === k ? ' active' : '') + '" data-svtab="' + k + '">' + esc(lbl) + '</button>';
+      }).join('') + '</div>';
+
+      const vCardsHTML = '<div class="lws2-grid-4">' + filteredV.map(function (it) {
+        const owned = V.isUnlocked(it.category, it.id);
+        const catLbl = (V.CAT_LABELS && V.CAT_LABELS[it.category]) || it.category;
+        return (
+          '<div class="lws2-card is-vault" data-svault="' + esc(it.category + '|' + it.id) + '">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:9px;font-weight:900;gap:4px;">' +
+          '<span style="color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(it.name) + '</span>' +
+          '<span style="color:#d8b4fe;flex-shrink:0;">' + esc(catLbl) + '</span></div>' +
+          '<div style="height:58px;display:flex;align-items:center;justify-content:center;">' + V.getItemArtHTML(it.category, it) + '</div>' +
+          '<div class="lws2-price-bar ' + (owned ? 'owned' : 'vault-buy') + '">' +
+          (owned ? '✓ VAULT' : coinBadge('sm') + '<span>' + it.price + '</span>') + '</div></div>'
+        );
+      }).join('') + '</div>';
+
+      vaultSectionHTML = '<div><div class="lws2-sec-title" style="color:#d8b4fe;">VAULT OUTFITS &amp; GEAR (DRESSES, SHIRTS, PANTS, EMOTES)</div>' + vTabsHTML + vCardsHTML + '</div>';
+    }
 
     const gadgetsHTML = '<div class="lws2-grid-3">' + W.FIELD_KIT_DATA.map(function (g) {
       const owned = st.unlockedFieldKit.indexOf(g.id) !== -1;
@@ -272,7 +417,7 @@
       return (
         '<div class="lws2-card" data-sskin="' + f.id + '">' +
         '<div style="display:flex;justify-content:space-between;font-size:11px;font-weight:900;"><span>' + esc(f.name) + '</span><span style="color:#facc15;">' + esc(f.rarity) + '</span></div>' +
-        '<div style="height:62px;display:flex;align-items:center;justify-content:center;">' + W.getWeaponSVG('rattler', { finish: f.id, charm: null }) + '</div>' +
+        '<div style="height:62px;display:flex;align-items:center;justify-content:center;">' + W.getWeaponSVG('kronos', { finish: f.id, charm: null }) + '</div>' +
         '<div class="lws2-price-bar ' + (owned ? 'owned' : '') + '">' + (owned ? '✓ ' + esc(t('owned')) : coinBadge('sm') + '<span>' + f.price + '</span>') + '</div></div>'
       );
     }).join('') + '</div>';
@@ -311,7 +456,8 @@
 
     container.innerHTML =
       '<div class="lws2-wrap lw-scroll-y" id="lws2-scroll">' +
-      '<div><div class="lws2-sec-title">GUNS &amp; BUNDLES (TAP FOR 3D &amp; TRY IN AR)</div>' + gunsHTML + '</div>' +
+      '<div><div class="lws2-sec-title">GUNS &amp; BUNDLES (UNLOCKS IN ARMORY)</div>' + gunsHTML + '</div>' +
+      vaultSectionHTML +
       '<div><div class="lws2-sec-title">GRENADES &amp; FIELD KIT</div>' + gadgetsHTML + '</div>' +
       '<div><div class="lws2-sec-title">LASER TRACERS</div>' + tracersHTML + '</div>' +
       '<div><div class="lws2-sec-title">GUN SKINS</div>' + skinsHTML + '</div>' +
@@ -320,7 +466,11 @@
       '<div><div class="lws2-sec-title">TAG EFFECTS</div>' + fxHTML + '</div>' +
       '</div>';
 
-    // Load real 3D snapshots asynchronously onto store cards (0 persistent WebGL contexts)
+    const scrollEl = document.getElementById('lws2-scroll');
+    if (preserveScroll && scrollEl && savedScrollY > 0) {
+      scrollEl.scrollTop = savedScrollY;
+    }
+
     if (window.LW && window.LW.w3d) {
       container.querySelectorAll('[data-st-thumb]').forEach(function (box) {
         const wId = box.getAttribute('data-st-thumb');
@@ -335,7 +485,24 @@
       });
     }
 
-    function rerender() { renderInto(container); }
+    function rerender() { renderInto(container, true); }
+
+    container.querySelectorAll('[data-svtab]').forEach(function (btn) {
+      btn.onclick = function () {
+        sfxUI('tab');
+        vaultFilterCat = this.getAttribute('data-svtab') || 'ALL';
+        rerender();
+      };
+    });
+
+    container.querySelectorAll('[data-svault]').forEach(function (el) {
+      el.onclick = function () {
+        if (!V) return;
+        const parts = String(this.getAttribute('data-svault') || '').split('|');
+        const item = V.findItem(parts[0], parts[1]);
+        if (item) openVaultPreviewModal(item, rerender);
+      };
+    });
 
     container.querySelectorAll('[data-swep]').forEach(function (el) {
       el.onclick = function () {
@@ -405,7 +572,7 @@
           name: f.name + ' SKIN',
           desc: f.desc,
           price: f.price,
-          previewHTML: '<div style="width:260px;">' + W.getWeaponSVG('rattler', { finish: f.id, charm: null }) + '</div>',
+          previewHTML: '<div style="width:260px;">' + W.getWeaponSVG('kronos', { finish: f.id, charm: null }) + '</div>',
           rewardObj: { type: 'SKIN', val: f.id },
           destName: 'LOOKS → FINISHES',
           onSuccess: rerender
@@ -482,11 +649,12 @@
       };
     });
 
-    attachElasticY(document.getElementById('lws2-scroll'));
+    attachElasticY(scrollEl);
   }
 
   window.LW = window.LW || {};
   window.LW.store = {
-    renderInto: renderInto
+    renderInto: renderInto,
+    cleanup: cleanupModalViewer
   };
 })();

@@ -1,4 +1,4 @@
-/* arena3d_core.js - Laser Arena AR Clash 3D Core (3D Scene, Container/Crate/Concrete Map, Soldier GLB, Animations, Pose & Weapon Rigs) */
+/* arena3d_core.js - Laser Arena AR Clash 3D v3.7 (Open-Air World, Railing Perimeter, Sky Dome, Distant Mountains/City, soldier_alpha/bravo GLB, Pitch Sign Fix & Emote Hook) */
 (function () {
   const ARENA_W = 44; // -22 .. +22
   const ARENA_D = 34; // -17 .. +17
@@ -10,25 +10,25 @@
   const DRESS_PALETTES = {
     ALPHA: [
       { id: 'ALPHA_ORIG', tint: null, mix: 0, ring: 0x38bdf8, css: '#38bdf8' },
-      { id: 'ALPHA_OLIVE', tint: 0x84cc16, mix: 0.44, ring: 0x22c55e, css: '#4ade80' },
-      { id: 'ALPHA_COBALT', tint: 0x60a5fa, mix: 0.46, ring: 0x3b82f6, css: '#93c5fd' }
+      { id: 'ALPHA_OLIVE', tint: 0x84cc16, mix: 0.42, ring: 0x22c55e, css: '#4ade80' },
+      { id: 'ALPHA_COBALT', tint: 0x60a5fa, mix: 0.44, ring: 0x3b82f6, css: '#93c5fd' }
     ],
     BRAVO: [
-      { id: 'BRAVO_DESERT', tint: 0xd6b47c, mix: 0.50, ring: 0xf59e0b, css: '#fcd34d' },
-      { id: 'BRAVO_CRIMSON', tint: 0xf43f5e, mix: 0.48, ring: 0xf43f5e, css: '#fb7185' },
-      { id: 'BRAVO_AMBER', tint: 0xfbbf24, mix: 0.48, ring: 0xeab308, css: '#fde047' }
+      { id: 'BRAVO_DESERT', tint: 0xd6b47c, mix: 0.46, ring: 0xf59e0b, css: '#fcd34d' },
+      { id: 'BRAVO_CRIMSON', tint: 0xf43f5e, mix: 0.44, ring: 0xf43f5e, css: '#fb7185' },
+      { id: 'BRAVO_AMBER', tint: 0xfbbf24, mix: 0.46, ring: 0xeab308, css: '#fde047' }
     ]
   };
 
-  // Tactical covers: shipping containers & supply crates (grounded industrial look)
+  // टैक्टिकल कवर: शिपिंग कंटेनर व सप्लाई क्रेट
   const OBSTACLES = [
-    { x: 0, z: 0, w: 5.8, d: 1.4, h: 1.8, kind: 'container_slate' },
-    { x: -8.6, z: -1.4, w: 3.6, d: 2.6, h: 2.45, kind: 'container_rust' },
-    { x: 8.6, z: 1.4, w: 3.6, d: 2.6, h: 2.45, kind: 'container_blue' },
-    { x: -4.4, z: 8.0, w: 4.2, d: 1.1, h: 1.2, kind: 'crate' },
-    { x: 4.4, z: -8.0, w: 4.2, d: 1.1, h: 1.2, kind: 'crate' },
-    { x: -14.2, z: 6.8, w: 2.5, d: 2.5, h: 2.9, kind: 'container_slate' },
-    { x: 14.2, z: -6.8, w: 2.5, d: 2.5, h: 2.9, kind: 'container_rust' }
+    { x: 0, z: 0, w: 5.8, d: 1.4, h: 1.8, kind: 'container_slate', code: 'LA-00' },
+    { x: -8.6, z: -1.4, w: 3.6, d: 2.6, h: 2.45, kind: 'container_rust', code: 'B-07' },
+    { x: 8.6, z: 1.4, w: 3.6, d: 2.6, h: 2.45, kind: 'container_blue', code: 'A-01' },
+    { x: -4.4, z: 8.0, w: 4.2, d: 1.1, h: 1.2, kind: 'crate', code: '' },
+    { x: 4.4, z: -8.0, w: 4.2, d: 1.1, h: 1.2, kind: 'crate', code: '' },
+    { x: -14.2, z: 6.8, w: 2.5, d: 2.5, h: 2.9, kind: 'container_slate', code: 'A-09' },
+    { x: 14.2, z: -6.8, w: 2.5, d: 2.5, h: 2.9, kind: 'container_rust', code: 'B-12' }
   ];
 
   let _tmpV1, _tmpV2, _tmpV3, _tmpV4, _tmpQ1, _tmpQ2, _tmpQ3;
@@ -50,29 +50,42 @@
     return list[Math.max(0, slotIdx) % list.length];
   }
 
+  function normBoneKey(raw) {
+    return String(raw || '').replace(/^.*\|/, '').replace(/^mixamorig[:_]?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  }
+
   function createConcreteFloorTexture(texList) {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#1b2432';
+    ctx.fillStyle = '#6c7785';
     ctx.fillRect(0, 0, 512, 512);
 
-    for (let i = 0; i < 1600; i++) {
-      const x = (i * 73) % 512;
-      const y = (i * 137) % 512;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(x, y, 4, 4);
+    // रिच कंक्रीट ग्रिट, शेडिंग और हल्का वेदरिंग
+    for (let i = 0; i < 3200; i++) {
+      const x = (i * 97 + (i % 7) * 19) % 512;
+      const y = (i * 151 + (i % 5) * 23) % 512;
+      const s = 1 + (i % 4);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.065)' : (i % 3 === 1 ? 'rgba(30,41,59,0.085)' : 'rgba(148,163,184,0.05)');
+      ctx.fillRect(x, y, s, s);
     }
 
-    ctx.strokeStyle = 'rgba(10, 15, 24, 0.55)';
+    // एक्सपेंशन जॉइंट्स व हल्की दरारें
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
     ctx.lineWidth = 3;
     for (let i = 0; i <= 512; i += 128) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 512; i += 128) {
+      ctx.strokeRect(i + 4, 4, 120, 120);
+    }
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(4, 4, 504, 504);
+    ctx.beginPath(); ctx.moveTo(64, 148); ctx.lineTo(92, 166); ctx.lineTo(106, 188); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(312, 340); ctx.lineTo(352, 355); ctx.lineTo(380, 388); ctx.stroke();
 
     const tex = new window.THREE.CanvasTexture(c);
     tex.encoding = window.THREE.sRGBEncoding;
@@ -83,19 +96,28 @@
     return tex;
   }
 
-  function createContainerTexture(baseHex, darkHex, accentHex, texList) {
+  function createContainerTexture(baseHex, darkHex, accentHex, codeTxt, texList) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const ctx = c.getContext('2d');
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 256, 256);
 
-    for (let x = 0; x < 256; x += 24) {
+    for (let x = 0; x < 256; x += 22) {
       ctx.fillStyle = darkHex;
-      ctx.fillRect(x, 12, 10, 232);
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillRect(x + 10, 12, 4, 232);
+      ctx.fillRect(x, 14, 9, 228);
+      ctx.fillStyle = 'rgba(255,255,255,0.11)';
+      ctx.fillRect(x + 9, 14, 4, 228);
     }
+
+    // ऊपर-नीचे वेदरिंग ग्राइम
+    const grime = ctx.createLinearGradient(0, 0, 0, 256);
+    grime.addColorStop(0, 'rgba(0,0,0,0.22)');
+    grime.addColorStop(0.18, 'rgba(0,0,0,0)');
+    grime.addColorStop(0.78, 'rgba(0,0,0,0)');
+    grime.addColorStop(1, 'rgba(15,23,42,0.42)');
+    ctx.fillStyle = grime;
+    ctx.fillRect(0, 0, 256, 256);
 
     ctx.fillStyle = darkHex;
     ctx.fillRect(0, 0, 256, 16);
@@ -103,8 +125,15 @@
     ctx.fillRect(0, 0, 14, 256);
     ctx.fillRect(242, 0, 14, 256);
 
+    // कॉर्नर एक्सेंट व स्टेंसिल कोड
     ctx.fillStyle = accentHex;
-    ctx.fillRect(18, 22, 56, 8);
+    ctx.fillRect(18, 22, 68, 9);
+    ctx.fillRect(18, 224, 220, 6);
+    if (codeTxt) {
+      ctx.fillStyle = 'rgba(255,255,255,0.86)';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(codeTxt, 26, 62);
+    }
 
     const tex = new window.THREE.CanvasTexture(c);
     tex.encoding = window.THREE.sRGBEncoding;
@@ -116,25 +145,31 @@
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#5c4b37';
+    ctx.fillStyle = '#8b6d49';
     ctx.fillRect(0, 0, 256, 256);
 
-    ctx.strokeStyle = '#3b2f21';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(8, 8, 240, 240);
+    for (let y = 0; y < 256; y += 6) {
+      ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(40,25,10,0.07)';
+      ctx.fillRect(0, y, 256, 3);
+    }
+
+    ctx.strokeStyle = '#4e3922';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, 242, 242);
 
     ctx.lineWidth = 5;
-    for (let y = 56; y < 220; y += 48) {
-      ctx.beginPath(); ctx.moveTo(12, y); ctx.lineTo(244, y); ctx.stroke();
+    for (let y = 58; y < 220; y += 46) {
+      ctx.beginPath(); ctx.moveTo(14, y); ctx.lineTo(242, y); ctx.stroke();
     }
-    ctx.lineWidth = 12;
+    ctx.lineWidth = 14;
     ctx.beginPath(); ctx.moveTo(16, 240); ctx.lineTo(240, 16); ctx.stroke();
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(24, 24, 10, 10);
-    ctx.fillRect(222, 24, 10, 10);
-    ctx.fillRect(24, 222, 10, 10);
-    ctx.fillRect(222, 222, 10, 10);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(16, 16, 18, 18); ctx.fillRect(222, 16, 18, 18);
+    ctx.fillRect(16, 222, 18, 18); ctx.fillRect(222, 222, 18, 18);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(22, 22, 6, 6); ctx.fillRect(228, 22, 6, 6);
+    ctx.fillRect(22, 228, 6, 6); ctx.fillRect(228, 228, 6, 6);
 
     const tex = new window.THREE.CanvasTexture(c);
     tex.encoding = window.THREE.sRGBEncoding;
@@ -142,27 +177,59 @@
     return tex;
   }
 
-  function createWallTexture(texList) {
+  function createCurbTexture(texList) {
     const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
+    c.width = 256; c.height = 64;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#1f2937';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(0, 195, 256, 61);
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, 4, 248, 248);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, 256, 64);
     ctx.fillStyle = '#eab308';
-    for (let x = 0; x < 256; x += 36) {
-      ctx.fillRect(x, 190, 18, 6);
+    for (let x = 0; x < 256; x += 64) {
+      ctx.fillRect(x, 0, 32, 14);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x + 32, 0, 32, 14);
+      ctx.fillStyle = '#eab308';
     }
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 48, 256, 16);
+
     const tex = new window.THREE.CanvasTexture(c);
     tex.encoding = window.THREE.sRGBEncoding;
     tex.wrapS = window.THREE.RepeatWrapping;
-    tex.repeat.set(8, 1);
+    tex.repeat.set(10, 1);
     if (texList) texList.push(tex);
     return tex;
+  }
+
+  function createSkyDome() {
+    const THREE = window.THREE;
+    const geo = new THREE.SphereGeometry(145, 24, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x1d4ed8) },
+        uMid: { value: new THREE.Color(0x60a5fa) },
+        uHoriz: { value: new THREE.Color(0xffe5c2) },
+        uSunDir: { value: new THREE.Vector3(0.48, 0.36, -0.80).normalize() }
+      },
+      vertexShader:
+        'varying vec3 vWorldDir;\n' +
+        'void main() { vWorldDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader:
+        'varying vec3 vWorldDir;\n' +
+        'uniform vec3 uTop;\nuniform vec3 uMid;\nuniform vec3 uHoriz;\nuniform vec3 uSunDir;\n' +
+        'void main() {\n' +
+        '  float h = clamp(vWorldDir.y, 0.0, 1.0);\n' +
+        '  vec3 col = mix(uHoriz, uMid, smoothstep(0.0, 0.28, h));\n' +
+        '  col = mix(col, uTop, smoothstep(0.28, 0.92, h));\n' +
+        '  float sunAmt = max(0.0, dot(normalize(vWorldDir), uSunDir));\n' +
+        '  col += vec3(1.0, 0.92, 0.72) * pow(sunAmt, 24.0) * 0.45;\n' +
+        '  col += vec3(1.0, 0.98, 0.90) * pow(sunAmt, 220.0) * 0.85;\n' +
+        '  gl_FragColor = vec4(col, 1.0);\n' +
+        '}'
+    });
+    return new THREE.Mesh(geo, mat);
   }
 
   function createNameSprite(name, colorHex) {
@@ -170,7 +237,7 @@
     c.width = 256; c.height = 68;
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, 256, 68);
-    ctx.fillStyle = 'rgba(8,14,26,0.82)';
+    ctx.fillStyle = 'rgba(8,14,26,0.84)';
     ctx.fillRect(18, 6, 220, 32);
     ctx.strokeStyle = colorHex;
     ctx.lineWidth = 3;
@@ -187,7 +254,7 @@
 
     const tex = new window.THREE.CanvasTexture(c);
     const mat = new window.THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-    const sp = new window.THREE.Sprite(mat);
+    const sp = new THREE.Sprite(mat);
     sp.scale.set(1.72, 0.45, 1);
     sp.position.set(0, 2.28, 0);
     sp.userData = { canvas: c, ctx: ctx, tex: tex, name: name, color: colorHex, lastHp: 100 };
@@ -233,8 +300,8 @@
         if (tintColor && mixAmt > 0 && !isSkinOrFace && cm.color) {
           cm.color.lerp(tintColor, mixAmt);
           if (cm.emissive && !cm.emissiveMap) {
-            cm.emissive.copy(tintColor).multiplyScalar(0.10);
-            cm.emissiveIntensity = 0.25;
+            cm.emissive.copy(tintColor).multiplyScalar(0.08);
+            cm.emissiveIntensity = 0.22;
           }
         }
         cm.needsUpdate = true;
@@ -405,17 +472,18 @@
     bone.updateWorldMatrix(true, true);
   }
 
+  // SIGN FIX: aimPitch < 0 (फर्श की ओर देखना) -> +X अक्ष पर ऋणात्मक कोण (-Z से -Y नीचे झुके!)
   function applyAimPitchToUpperBody(rig, soldierRoot, bodyGrp, aimPitch) {
     if (!rig || !rig.spine || !rig.spine.parent) return;
     ensureMathScratch();
-    const clamped = Math.max(-0.72, Math.min(0.82, aimPitch || 0));
-    if (Math.abs(clamped) < 0.015) return;
+    const clamped = Math.max(-0.78, Math.min(0.78, aimPitch || 0));
+    if (Math.abs(clamped) < 0.012) return;
 
     try {
       soldierRoot.updateMatrixWorld(true);
       bodyGrp.getWorldQuaternion(_tmpQ1);
       _tmpV1.set(1, 0, 0).applyQuaternion(_tmpQ1).normalize();
-      _tmpQ2.setFromAxisAngle(_tmpV1, -clamped * 0.72);
+      _tmpQ2.setFromAxisAngle(_tmpV1, clamped * 0.78);
 
       rig.spine.getWorldQuaternion(_tmpQ3);
       _tmpQ3.premultiply(_tmpQ2);
@@ -423,6 +491,16 @@
       rig.spine.parent.getWorldQuaternion(_tmpQ1).invert();
       rig.spine.quaternion.copy(_tmpQ1).multiply(_tmpQ3);
       rig.spine.updateWorldMatrix(true, true);
+
+      // सिर को भी उसी दिशा में हल्का झुकाएँ ताकि नीचे फर्श पर देखना स्वाभाविक लगे
+      if (rig.head && rig.head.parent) {
+        _tmpQ2.setFromAxisAngle(_tmpV1, clamped * 0.34);
+        rig.head.getWorldQuaternion(_tmpQ3);
+        _tmpQ3.premultiply(_tmpQ2);
+        rig.head.parent.getWorldQuaternion(_tmpQ1).invert();
+        rig.head.quaternion.copy(_tmpQ1).multiply(_tmpQ3);
+        rig.head.updateWorldMatrix(true, true);
+      }
     } catch (e) {}
   }
 
@@ -559,20 +637,73 @@
     let walk = valid.find(function (c) { return /walk|run|jog|sprint|move|strafe/i.test(c.name || ''); }) || null;
     let idle = valid.find(function (c) { return c !== walk && /idle|aim|stand|breath|rifle|ready|combat/i.test(c.name || ''); }) || null;
 
-    if (!walk && idle && clipHasLegSwing(idle)) {
-      walk = idle;
-      idle = null;
-    } else if (!idle && !walk && valid[0]) {
+    if (!walk && idle && clipHasLegSwing(idle)) { walk = idle; idle = null; }
+    else if (!idle && !walk && valid[0]) {
       if (clipHasLegSwing(valid[0])) walk = valid[0];
       else idle = valid[0];
     }
     return { idle: idle, walk: walk };
   }
 
+  // Clash 3D सैनिक पर Mixamo "Without Skin" इमोट चलाने का सेफ हुक (ड्रेस या हाइट कभी न बदले!)
+  function playUnitEmote(unit, emoteId, isActiveFn) {
+    if (!unit || !unit.model || !unit.model.clonedRoot || !window.THREE) return;
+    if (!window.LW || !window.LW.char3d || typeof window.LW.char3d.loadEmoteClip !== 'function') return;
+    const THREE = window.THREE;
+
+    window.LW.char3d.loadEmoteClip(emoteId).then(function (rawClip) {
+      if (!rawClip || (isActiveFn && !isActiveFn()) || !unit.model || !unit.model.clonedRoot) return;
+      if (!unit.model.mixer) {
+        unit.model.mixer = new THREE.AnimationMixer(unit.model.clonedRoot);
+      }
+
+      const boneMap = {};
+      unit.model.clonedRoot.traverse(function (n) {
+        if (n.isBone || /mixamorig/i.test(n.name || '')) {
+          const k = normBoneKey(n.name);
+          if (k && !boneMap[k]) boneMap[k] = n;
+        }
+      });
+
+      const tracks = [];
+      for (let i = 0; i < rawClip.tracks.length; i++) {
+        const tr = rawClip.tracks[i];
+        const dot = tr.name.lastIndexOf('.');
+        if (dot <= 0) continue;
+        const prop = tr.name.substring(dot + 1);
+        if (prop !== 'quaternion') continue; // केवल रोटेशन ताकि सैनिक ज़मीन से न हिले
+        const target = boneMap[normBoneKey(tr.name.substring(0, dot))];
+        if (!target) continue;
+        const cl = tr.clone();
+        cl.name = target.name + '.quaternion';
+        tracks.push(cl);
+      }
+      if (!tracks.length) return;
+
+      const clip = new THREE.AnimationClip(rawClip.name || 'clash_emote', rawClip.duration, tracks);
+      const act = unit.model.mixer.clipAction(clip);
+      act.reset();
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = false;
+      act.fadeIn(0.14).play();
+
+      unit.model.emoteUntil = performance.now() + Math.max(900, Math.round((clip.duration || 2.2) * 1000));
+      unit.model.emoteAction = act;
+      clearTimeout(unit.model._emTimer);
+      unit.model._emTimer = setTimeout(function () {
+        if (unit.model && unit.model.emoteAction === act) {
+          act.fadeOut(0.2);
+          unit.model.emoteAction = null;
+          unit.model.emoteUntil = 0;
+        }
+      }, Math.max(900, Math.round((clip.duration || 2.2) * 1000)));
+    });
+  }
+
   function attachWeaponRigToUnit(unit, weaponId, isMe, isActiveFn) {
     if (!unit || !window.LW || !window.LW.w3d) return Promise.resolve();
-    const wId = weaponId || 'viper';
-    const isPistol = wId === 'viper' || wId === 'onyx';
+    const wId = String(weaponId || 'spark9').toLowerCase();
+    const isPistol = wId === 'spark9' || wId === 'magno8';
     const targetLen = isPistol ? 0.30 : 0.56;
     unit.isPistol = isPistol;
 
@@ -602,6 +733,7 @@
   function createSoldierModel(opts, loadPromises, scene, isActiveFn) {
     const THREE = window.THREE;
     const palette = opts.palette || DRESS_PALETTES.ALPHA[0];
+    const soldierPath = opts.team === 'BRAVO' ? 'models/soldier_bravo.glb' : 'models/soldier_alpha.glb';
 
     const root = new THREE.Group();
     const bodyGrp = new THREE.Group();
@@ -609,7 +741,7 @@
 
     const sh = new THREE.Mesh(
       new THREE.CircleGeometry(0.56, 18),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.52, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false })
     );
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.02;
@@ -617,7 +749,7 @@
 
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.50, 0.57, 24),
-      new THREE.MeshBasicMaterial({ color: palette.ring, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: palette.ring, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.025;
@@ -661,6 +793,9 @@
       mixer: null,
       idleAction: null,
       walkAction: null,
+      emoteAction: null,
+      emoteUntil: 0,
+      _emTimer: null,
       curAnimState: 'idle',
       hasModelLoaded: false,
       useProceduralPose: false,
@@ -672,7 +807,7 @@
     };
 
     if (window.LW && window.LW.w3d) {
-      const p = window.LW.w3d.loadGLB('./soldier_alpha.glb').then(function (gltf) {
+      const p = window.LW.w3d.loadGLB(soldierPath, 'models/soldier_alpha.glb').then(function (gltf) {
         if ((isActiveFn && !isActiveFn()) || !scene) return;
         const cloned = (THREE.SkeletonUtils && typeof THREE.SkeletonUtils.clone === 'function')
           ? THREE.SkeletonUtils.clone(gltf.scene)
@@ -729,103 +864,200 @@
     return modelObj;
   }
 
+  function addOpenPerimeterRailing(scene, curbMat, railMat, coverMeshes) {
+    const THREE = window.THREE;
+    const sides = [
+      { x: 0, z: -ARENA_D / 2 - 0.35, len: ARENA_W + 0.7, rotY: 0 },
+      { x: 0, z: ARENA_D / 2 + 0.35, len: ARENA_W + 0.7, rotY: 0 },
+      { x: -ARENA_W / 2 - 0.35, z: 0, len: ARENA_D + 0.7, rotY: Math.PI / 2 },
+      { x: ARENA_W / 2 + 0.35, z: 0, len: ARENA_D + 0.7, rotY: Math.PI / 2 }
+    ];
+
+    const postGeo = new THREE.BoxGeometry(0.11, 1.32, 0.11);
+    const barGeo = new THREE.BoxGeometry(1, 0.06, 0.06);
+
+    sides.forEach(function (s) {
+      const grp = new THREE.Group();
+      grp.position.set(s.x, 0, s.z);
+      grp.rotation.y = s.rotY;
+
+      // कम ऊँचा कंक्रीट कर्ब (बाहरी दुनिया खुली दिखे!)
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(s.len, 0.72, 0.55), curbMat);
+      curb.position.y = 0.36;
+      grp.add(curb);
+      coverMeshes.push(curb);
+
+      // दो खुली मेटल रेलिंग छड़ें
+      const topRail = new THREE.Mesh(barGeo, railMat);
+      topRail.scale.x = s.len;
+      topRail.position.y = 1.28;
+      grp.add(topRail);
+
+      const midRail = new THREE.Mesh(barGeo, railMat);
+      midRail.scale.x = s.len;
+      midRail.position.y = 0.98;
+      grp.add(midRail);
+
+      const postCount = Math.max(4, Math.floor(s.len / 4));
+      for (let i = 0; i <= postCount; i++) {
+        const px = -s.len / 2 + (i / postCount) * s.len;
+        const post = new THREE.Mesh(postGeo, railMat);
+        post.position.set(px, 0.66, 0);
+        grp.add(post);
+      }
+      scene.add(grp);
+    });
+
+    // चारों कोनों पर लाइट टावर खंभे
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      const tower = new THREE.Group();
+      tower.position.set(c[0] * (ARENA_W / 2 + 0.3), 0, c[1] * (ARENA_D / 2 + 0.3));
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 6.2, 8), poleMat);
+      pole.position.y = 3.1;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.28, 0.55), lampMat);
+      head.position.set(0, 6.25, 0);
+      head.lookAt(0, 0, 0);
+      tower.add(pole, head);
+      scene.add(tower);
+    });
+  }
+
+  function addOuterWorld(scene) {
+    const THREE = window.THREE;
+
+    // अरीना के बाहर लंबा खुला मैदान
+    const outerGround = new THREE.Mesh(
+      new THREE.CircleGeometry(140, 32),
+      new THREE.MeshStandardMaterial({ color: 0x5c6b57, roughness: 0.96, metalness: 0.02 })
+    );
+    outerGround.rotation.x = -Math.PI / 2;
+    outerGround.position.y = -0.18;
+    scene.add(outerGround);
+
+    // दूर पहाड़ियों का घेरा
+    const mtnMatA = new THREE.MeshStandardMaterial({ color: 0x5a6e82, roughness: 0.95 });
+    const mtnMatB = new THREE.MeshStandardMaterial({ color: 0x7389a0, roughness: 0.95 });
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      const dist = 76 + (i % 3) * 14;
+      const h = 18 + (i % 5) * 7;
+      const r = 16 + (i % 4) * 5;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), i % 2 === 0 ? mtnMatA : mtnMatB);
+      peak.position.set(Math.cos(ang) * dist, h / 2 - 1.2, Math.sin(ang) * dist);
+      peak.rotation.y = i * 0.7;
+      scene.add(peak);
+    }
+
+    // दूर आधुनिक शहर की स्काईलाइन
+    const cityMatA = new THREE.MeshStandardMaterial({ color: 0x7b8da3, roughness: 0.75, metalness: 0.18 });
+    const cityMatB = new THREE.MeshStandardMaterial({ color: 0x62738a, roughness: 0.72, metalness: 0.22 });
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2 + 0.13;
+      const dist = 48 + (i % 4) * 9;
+      const bh = 10 + (i % 6) * 5.5;
+      const bw = 4.2 + (i % 3) * 2.2;
+      const bd = 4.2 + ((i + 1) % 3) * 2.0;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), i % 2 === 0 ? cityMatA : cityMatB);
+      b.position.set(Math.cos(ang) * dist, bh / 2 - 0.5, Math.sin(ang) * dist);
+      scene.add(b);
+    }
+  }
+
   function buildArenaScene(rootEl) {
     const THREE = window.THREE;
     ensureMathScratch();
     const createdTextures = [];
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d1522);
-    scene.fog = new THREE.FogExp2(0x0d1522, 0.0155);
+    scene.background = new THREE.Color(0x9bc4ec);
+    scene.fog = new THREE.FogExp2(0xc8dff2, 0.0072);
 
     const w = rootEl.clientWidth || window.innerWidth;
     const h = rootEl.clientHeight || window.innerHeight;
-    const camera = new THREE.PerspectiveCamera(60, w / h, 0.15, 160);
+    const camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 200);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.04;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
     renderer.setSize(w, h);
     renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;';
     rootEl.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85));
-    const sun = new THREE.DirectionalLight(0xfff7ed, 1.05);
-    sun.position.set(16, 28, 14);
+    // ओपन आसमान + डेलाइट प्रकाश व्यवस्था
+    scene.add(createSkyDome());
+    scene.add(new THREE.HemisphereLight(0xeef6ff, 0x6b7280, 0.96));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.28);
+    sun.position.set(22, 32, -26);
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0x93c5fd, 0.45);
-    fill.position.set(-18, 12, -16);
+    const fill = new THREE.DirectionalLight(0x93c5fd, 0.48);
+    fill.position.set(-20, 14, 18);
     scene.add(fill);
 
     const floorTex = createConcreteFloorTexture(createdTextures);
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(ARENA_W + 4, ARENA_D + 4),
-      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0.06 })
+      new THREE.PlaneGeometry(ARENA_W + 1.4, ARENA_D + 1.4),
+      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.9, metalness: 0.05 })
     );
     floor.rotation.x = -Math.PI / 2;
+    floor.userData.isFloor = true;
     scene.add(floor);
 
+    // टैक्टिकल कोर्ट मार्किंग्स
     const midLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(ARENA_W, 0.18),
-      new THREE.MeshBasicMaterial({ color: 0xeab308, transparent: true, opacity: 0.25 })
+      new THREE.PlaneGeometry(ARENA_W, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.55 })
     );
     midLine.rotation.x = -Math.PI / 2;
     midLine.position.y = 0.012;
     scene.add(midLine);
 
-    const wallTex = createWallTexture(createdTextures);
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.86, metalness: 0.14 });
-    const texSlate = createContainerTexture('#2d3a4b', '#1e293b', '#94a3b8', createdTextures);
-    const texRust = createContainerTexture('#7c3a23', '#4a2012', '#f59e0b', createdTextures);
-    const texBlue = createContainerTexture('#1e4976', '#102c4a', '#38bdf8', createdTextures);
+    const centerRing = new THREE.Mesh(
+      new THREE.RingGeometry(4.6, 4.9, 36),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    );
+    centerRing.rotation.x = -Math.PI / 2;
+    centerRing.position.y = 0.012;
+    scene.add(centerRing);
+
+    // टीम स्पॉन ज़ोन पेंट
+    const spawnA = new THREE.Mesh(new THREE.PlaneGeometry(12, 5.2), new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.16 }));
+    spawnA.rotation.x = -Math.PI / 2; spawnA.position.set(0, 0.01, 12.6); scene.add(spawnA);
+    const spawnB = new THREE.Mesh(new THREE.PlaneGeometry(12, 5.2), new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.16 }));
+    spawnB.rotation.x = -Math.PI / 2; spawnB.position.set(0, 0.01, -12.6); scene.add(spawnB);
+
+    const curbMat = new THREE.MeshStandardMaterial({ map: createCurbTexture(createdTextures), roughness: 0.85, metalness: 0.1 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.72 });
     const texCrate = createCrateTexture(createdTextures);
 
-    const matMap = {
-      container_slate: new THREE.MeshStandardMaterial({ map: texSlate, roughness: 0.72, metalness: 0.28 }),
-      container_rust: new THREE.MeshStandardMaterial({ map: texRust, roughness: 0.74, metalness: 0.24 }),
-      container_blue: new THREE.MeshStandardMaterial({ map: texBlue, roughness: 0.72, metalness: 0.28 }),
-      crate: new THREE.MeshStandardMaterial({ map: texCrate, roughness: 0.88, metalness: 0.05 })
-    };
-
     const coverMeshes = [floor];
-
-    const bounds = [
-      { x: 0, z: -ARENA_D / 2 - 0.5, w: ARENA_W + 2, d: 1, h: 4.4 },
-      { x: 0, z: ARENA_D / 2 + 0.5, w: ARENA_W + 2, d: 1, h: 4.4 },
-      { x: -ARENA_W / 2 - 0.5, z: 0, w: 1, d: ARENA_D + 2, h: 4.4 },
-      { x: ARENA_W / 2 + 0.5, z: 0, w: 1, d: ARENA_D + 2, h: 4.4 }
-    ];
-    bounds.forEach(function (b) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
-      mesh.position.set(b.x, b.h / 2, b.z);
-      scene.add(mesh);
-      coverMeshes.push(mesh);
-    });
+    addOpenPerimeterRailing(scene, curbMat, railMat, coverMeshes);
+    addOuterWorld(scene);
 
     OBSTACLES.forEach(function (o) {
-      const mat = matMap[o.kind] || matMap.container_slate;
+      let mat;
+      if (o.kind === 'crate') {
+        mat = new THREE.MeshStandardMaterial({ map: texCrate, roughness: 0.86, metalness: 0.06 });
+      } else if (o.kind === 'container_rust') {
+        mat = new THREE.MeshStandardMaterial({ map: createContainerTexture('#9a4424', '#5c2613', '#f59e0b', o.code, createdTextures), roughness: 0.72, metalness: 0.28 });
+      } else if (o.kind === 'container_blue') {
+        mat = new THREE.MeshStandardMaterial({ map: createContainerTexture('#1e5285', '#103252', '#38bdf8', o.code, createdTextures), roughness: 0.70, metalness: 0.30 });
+      } else {
+        mat = new THREE.MeshStandardMaterial({ map: createContainerTexture('#3b4c5e', '#222d38', '#e2e8f0', o.code, createdTextures), roughness: 0.72, metalness: 0.28 });
+      }
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), mat);
       mesh.position.set(o.x, o.h / 2, o.z);
       scene.add(mesh);
       coverMeshes.push(mesh);
     });
 
-    const bldgMat = new THREE.MeshBasicMaterial({ color: 0x080f1c });
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2;
-      const dist = 38 + (i % 3) * 8;
-      const bh = 16 + (i % 5) * 6;
-      const bw = 5 + (i % 4) * 2;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw), bldgMat);
-      b.position.set(Math.cos(ang) * dist, bh / 2 - 2, Math.sin(ang) * dist);
-      scene.add(b);
-    }
-
     return {
       scene: scene,
       camera: camera,
       renderer: renderer,
+      floorMesh: floor,
       coverMeshes: coverMeshes,
       createdTextures: createdTextures
     };
@@ -859,6 +1091,7 @@
 
   function disposeUnitModel(u, scene) {
     if (!u || !u.model) return;
+    clearTimeout(u.model._emTimer);
     if (u.model.mixer) {
       try {
         u.model.mixer.stopAllAction();
@@ -928,6 +1161,7 @@
     applyWorldSpaceCombatPose: applyWorldSpaceCombatPose,
     attachWeaponRigToUnit: attachWeaponRigToUnit,
     createSoldierModel: createSoldierModel,
+    playUnitEmote: playUnitEmote,
     disposeUnitModel: disposeUnitModel,
     buildArenaScene: buildArenaScene,
     disposeArenaScene: disposeArenaScene

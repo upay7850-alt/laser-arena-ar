@@ -1,18 +1,26 @@
-/* lobby_v2.js - Laser Arena AR v3.6 (Verified Room Code Join, Host-Only Start, Full Mesh Peers & Two-Way Voice Chat Fix) */
+/* lobby_v2.js - Laser Arena AR v3.7 (3D Squad Mannequins, Emote Wheel, Vault/Friends Side Drawer, Profile Tab, Squad Chat & v3.6 Net/Voice Safety) */
 (function () {
   let activeTab = 'HOME';
   let expandedMode = null;
-  let activeHomeViewer = null;
+  let activeHomeSquad = null;
+  let activeProfileChar = null;
   let peerWaitTimer = null;
   let joinTimeoutTimer = null;
   let autoplayUnlockBound = false;
+  let emoteCircleOpen = false;
+  let chatExpanded = false;
 
   // Room & Multiplayer State
   let roomMode = 'TEAMS';
   let roomRole = 'HOST';
   let roomCode = '';
   let myTeam = 'ALPHA';
-  let aiBotsEnabled = false; // Default OFF — only fills empty slots when Host turns ON!
+  let aiBotsEnabled = false;
+
+  const SQUAD_COLORS = ['#38bdf8', '#facc15', '#00e676', '#fb7185'];
+  const chatHistory = [];
+  let friendsDrawerEl = null;
+  let friendsPresenceMap = {};
 
   const ICE_CONFIG = {
     iceServers: [
@@ -27,9 +35,9 @@
     peer: null,
     conns: {},
     peersInfo: {},
-    calls: {},     // Legacy alias
-    inCalls: {},   // Incoming audio calls (recv)
-    outCalls: {},  // Outgoing audio calls (send localStream)
+    calls: {},
+    inCalls: {},
+    outCalls: {},
     localStream: null,
     micOn: false,
     mutedPeers: {},
@@ -57,6 +65,27 @@
 
   function coinBadge(sz) {
     return '<span class="lw-c-coin ' + (sz || '') + '">C</span>';
+  }
+
+  function getMyUID() {
+    const st = window.LW && window.LW.state;
+    if (window.LW && typeof window.LW.getUID === 'function') return String(window.LW.getUID() || '');
+    return st ? String(st.uid || st.id || '') : '';
+  }
+
+  function getMyVaultIDs() {
+    if (window.LW && window.LW.vault && typeof window.LW.vault.getLoadout === 'function') {
+      return window.LW.vault.getLoadout().ids;
+    }
+    const st = window.LW && window.LW.state;
+    return (st && st.equippedVault) || { DRESS: '', SHIRT: 'SHIRT_DEFAULT', PANT: 'PANT_DEFAULT', MASK: 'MASK_NONE', HAIR: 'HAIR_DEFAULT', EMOTE: 'EMOTE_1' };
+  }
+
+  function resolveVaultLoadout(rawVaultIds) {
+    if (window.LW && window.LW.vault && typeof window.LW.vault.getLoadout === 'function') {
+      return window.LW.vault.getLoadout(rawVaultIds);
+    }
+    return { ids: rawVaultIds || {}, visual: {} };
   }
 
   function copyTextSafe(text, title, msg) {
@@ -88,14 +117,55 @@
   }
 
   function cleanupHomeViewer() {
-    if (activeHomeViewer) {
-      try { activeHomeViewer.destroy(); } catch (e) {}
-      activeHomeViewer = null;
+    emoteCircleOpen = false;
+    if (activeHomeSquad) {
+      try { activeHomeSquad.destroy(); } catch (e) {}
+      activeHomeSquad = null;
     }
-    const oldStage = document.getElementById('lw-home-gun3d');
-    if (oldStage && oldStage._lwCleanup3D) {
-      try { oldStage._lwCleanup3D(); } catch (e) {}
+    if (activeProfileChar) {
+      try { activeProfileChar.destroy(); } catch (e) {}
+      activeProfileChar = null;
     }
+    if (window.LW && window.LW.armory && typeof window.LW.armory.cleanup === 'function') {
+      try { window.LW.armory.cleanup(); } catch (e) {}
+    }
+    if (window.LW && window.LW.store && typeof window.LW.store.cleanup === 'function') {
+      try { window.LW.store.cleanup(); } catch (e) {}
+    }
+  }
+
+  function injectLobbyV37CSS() {
+    if (document.getElementById('lw-lobby-v37-css')) return;
+    const s = document.createElement('style');
+    s.id = 'lw-lobby-v37-css';
+    s.textContent = [
+      '.lw-side-actions { position:absolute; left:14px; top:14px; z-index:16; display:flex; flex-direction:column; gap:8px; }',
+      '.lw-side-pill { display:flex; align-items:center; gap:7px; padding:7px 13px; border-radius:8px; border:1.5px solid rgba(56,189,248,0.52); background:linear-gradient(135deg,rgba(12,30,62,0.92),rgba(19,22,52,0.88)); color:#f8fafc; font-family:var(--lw-font-hud); font-size:11px; font-weight:900; letter-spacing:0.8px; cursor:pointer; box-shadow:0 6px 16px rgba(0,0,0,0.45); }',
+      '.lw-side-pill.vault { border-color:rgba(192,132,252,0.72); background:linear-gradient(135deg,rgba(76,29,149,0.86),rgba(15,23,42,0.9)); }',
+      '.lw-side-pill:active { transform:scale(0.95); }',
+      '.lw-home-squad-stage { position:absolute; inset:0; z-index:2; pointer-events:none; }',
+      '.lw-emote-fab { position:absolute; right:26%; bottom:74px; z-index:18; width:40px; height:40px; border-radius:50%; border:1.5px solid #facc15; background:rgba(15,23,42,0.88); color:#fef08a; font-size:19px; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,0.55); }',
+      '.lw-emote-ring { position:absolute; right:calc(26% - 46px); bottom:118px; z-index:20; width:134px; height:134px; border-radius:50%; background:radial-gradient(circle,rgba(15,23,42,0.94),rgba(30,41,59,0.88)); border:2px solid rgba(56,189,248,0.65); box-shadow:0 10px 28px rgba(0,0,0,0.72); display:flex; align-items:center; justify-content:center; }',
+      '.lw-emote-slot { position:absolute; width:44px; height:44px; border-radius:50%; border:1.5px solid #38bdf8; background:rgba(12,28,58,0.96); color:#fff; font-size:19px; display:flex; align-items:center; justify-content:center; cursor:pointer; }',
+      '.lw-emote-slot.locked { opacity:0.45; border-color:#64748b; }',
+      '.lw-emote-slot.s0 { top:6px; left:50%; transform:translateX(-50%); }',
+      '.lw-emote-slot.s1 { right:6px; top:50%; transform:translateY(-50%); }',
+      '.lw-emote-slot.s2 { bottom:6px; left:50%; transform:translateX(-50%); }',
+      '.lw-emote-slot.s3 { left:6px; top:50%; transform:translateY(-50%); }',
+      '.lw-sq-chat-box { position:absolute; left:14px; bottom:56px; z-index:16; width:min(255px,40vw); display:flex; flex-direction:column; gap:4px; }',
+      '.lw-sq-chat-log { max-height:76px; overflow-y:auto; display:flex; flex-direction:column; gap:2px; padding:4px 8px; border-radius:6px; background:rgba(4,12,28,0.62); border:1px solid rgba(148,163,184,0.22); font-size:10.5px; line-height:1.25; }',
+      '.lw-sq-chat-row { display:flex; gap:5px; align-items:center; }',
+      '.lw-sq-chat-inp { flex:1; min-width:0; background:rgba(4,12,28,0.9); border:1px solid #38bdf8; border-radius:5px; color:#f8fafc; padding:5px 8px; font-size:11px; outline:none; user-select:text; -webkit-user-select:text; }',
+      '.lw-profile-grid { flex:1; display:grid; grid-template-columns:0.95fr 1.15fr; gap:14px; min-height:0; padding-top:4px; }',
+      '.lw-profile-stage-card { position:relative; border-radius:10px; border:1px solid rgba(56,189,248,0.34); background:radial-gradient(circle at 50% 42%, rgba(56,189,248,0.18), rgba(6,18,40,0.92)); overflow:hidden; display:flex; flex-direction:column; }',
+      '.lw-profile-bio { width:100%; background:#041028; border:1px solid rgba(148,163,184,0.35); border-radius:6px; color:#f8fafc; font-size:12px; padding:6px 8px; resize:none; height:48px; outline:none; user-select:text; -webkit-user-select:text; }',
+      '.lw-fdrawer-ov { position:fixed; inset:0; z-index:95000; background:rgba(2,8,23,0.45); display:flex; justify-content:flex-start; }',
+      '.lw-fdrawer { width:min(330px,86vw); height:100%; background:linear-gradient(180deg,#081a38,#040e22); border-right:1.5px solid rgba(56,189,248,0.48); box-shadow:12px 0 36px rgba(0,0,0,0.72); display:flex; flex-direction:column; padding:12px; gap:8px; animation:lwSlideInL 0.18s ease-out; }',
+      '@keyframes lwSlideInL { from { transform:translateX(-100%); } to { transform:translateX(0); } }',
+      '.lw-online-dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }',
+      '.lw-inv-pop { position:fixed; top:14px; right:14px; z-index:99500; width:min(310px,88vw); background:linear-gradient(145deg,#0c2248,#07132a); border:2px solid #facc15; border-radius:10px; padding:12px; box-shadow:0 12px 32px rgba(0,0,0,0.75); }'
+    ].join('\n');
+    document.head.appendChild(s);
   }
 
   function getRankHexSVG(color) {
@@ -109,7 +179,7 @@
 
   function getPaletteIconSVG() {
     return (
-      '<svg viewBox="0 0 24 24" width="28" height="28" fill="#38bdf8">' +
+      '<svg viewBox="0 0 24 24" width="24" height="24" fill="#38bdf8">' +
       '<path d="M12 2C6.49 2 2 6.03 2 11c0 3.31 2.69 6 6 6h1.5c.83 0 1.5.67 1.5 1.5 0 .39-.15.74-.39 1-.23.27-.38.61-.38 1 0 .83.67 1.5 1.5 1.5H12c5.51 0 10-4.03 10-9S17.51 2 12 2zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>'
     );
   }
@@ -149,16 +219,74 @@
     const st = window.LW.state;
     return {
       id: net.peer ? net.peer.id : st.id,
-      uid: window.LW.getUID ? window.LW.getUID() : (st.uid || st.id),
+      uid: getMyUID(),
       name: st.name,
       role: roomRole,
       team: myTeam,
       micOn: !!net.micOn,
-      weapon: st.equippedWeapon,
-      finish: window.LW.getGunFinish(st.equippedWeapon),
+      weapon: st.equippedWeapon || 'spark9',
+      finish: window.LW.getGunFinish(st.equippedWeapon || 'spark9'),
       card: st.equippedCard,
-      effect: st.equippedEffect
+      effect: st.equippedEffect,
+      vault: getMyVaultIDs()
     };
+  }
+
+  function getSquadMembersFor3D() {
+    const me = getMyProfile();
+    const list = [{
+      id: String(me.id || 'self'),
+      name: me.name,
+      isHost: roomRole === 'HOST',
+      isSelf: true,
+      color: SQUAD_COLORS[0],
+      loadout: resolveVaultLoadout(me.vault)
+    }];
+    const pids = Object.keys(net.peersInfo);
+    for (let i = 0; i < pids.length && list.length < 4; i++) {
+      const pid = pids[i];
+      const p = net.peersInfo[pid] || {};
+      list.push({
+        id: String(pid),
+        name: p.name || 'PLAYER',
+        isHost: p.role === 'HOST',
+        isSelf: false,
+        color: SQUAD_COLORS[list.length % SQUAD_COLORS.length],
+        loadout: resolveVaultLoadout(p.vault)
+      });
+    }
+    return list;
+  }
+
+  function syncHomeSquad3D() {
+    if (activeHomeSquad && typeof activeHomeSquad.setSquad === 'function') {
+      activeHomeSquad.setSquad(getSquadMembersFor3D());
+    }
+  }
+
+  function pushChatLine(name, text, colorIdx) {
+    const clean = String(text || '').trim().slice(0, 90);
+    if (!clean) return;
+    chatHistory.push({
+      name: String(name || 'PLAYER').slice(0, 14),
+      text: clean,
+      color: SQUAD_COLORS[(Number(colorIdx) || 0) % SQUAD_COLORS.length]
+    });
+    if (chatHistory.length > 24) chatHistory.shift();
+    renderChatLogOnly();
+  }
+
+  function renderChatLogOnly() {
+    const logEl = document.getElementById('lw-sq-chat-log');
+    if (!logEl) return;
+    if (!chatHistory.length) {
+      logEl.innerHTML = '<div style="color:#94a3b8;font-size:10px;">Squad Chat तैयार है...</div>';
+      return;
+    }
+    logEl.innerHTML = chatHistory.slice(-12).map(function (m) {
+      return '<div><b style="color:' + m.color + ';">' + esc(m.name) + ':</b> <span style="color:#f1f5f9;">' + esc(m.text) + '</span></div>';
+    }).join('');
+    logEl.scrollTop = logEl.scrollHeight;
   }
 
   function broadcast(obj) {
@@ -171,15 +299,14 @@
   }
 
   function notifyRoster() {
+    syncHomeSquad3D();
     if (typeof net.onRosterChange === 'function') net.onRosterChange();
   }
 
   function resumeAllAudioEls() {
     Object.keys(net.audioEls).forEach(function (pid) {
       const el = net.audioEls[pid];
-      if (el && el.srcObject && el.paused) {
-        el.play().catch(function () {});
-      }
+      if (el && el.srcObject && el.paused) el.play().catch(function () {});
     });
   }
 
@@ -202,14 +329,11 @@
       document.body.appendChild(el);
       net.audioEls[peerId] = el;
     }
-    if (el.srcObject !== stream) {
-      el.srcObject = stream;
-    }
+    if (el.srcObject !== stream) el.srcObject = stream;
     el.muted = !!net.mutedPeers[peerId];
     el.play().catch(function () {});
   }
 
-  // Always opens a fresh outgoing audio call for peerId if localStream is ready and not already sent
   function ensureOutgoingCall(pid) {
     if (!net.micOn || !net.localStream || !net.peer || !pid) return;
     if (net.outCalls[pid] && net.outCalls[pid].open) return;
@@ -219,12 +343,8 @@
         net.outCalls[pid] = call;
         net.calls[pid] = call;
         call.on('stream', function (rs) { attachAudioStream(pid, rs); });
-        call.on('close', function () {
-          if (net.outCalls[pid] === call) delete net.outCalls[pid];
-        });
-        call.on('error', function () {
-          if (net.outCalls[pid] === call) delete net.outCalls[pid];
-        });
+        call.on('close', function () { if (net.outCalls[pid] === call) delete net.outCalls[pid]; });
+        call.on('error', function () { if (net.outCalls[pid] === call) delete net.outCalls[pid]; });
       }
     } catch (e) {}
   }
@@ -244,6 +364,7 @@
     if (net.micOn && net.localStream) {
       net.micOn = false;
       net.localStream.getAudioTracks().forEach(function (tr) { tr.enabled = false; });
+      if (window.LW && window.LW.sfx && typeof window.LW.sfx.setVoiceSafe === 'function') window.LW.sfx.setVoiceSafe(false);
       sfxUI('toggle_off');
       broadcast({ type: 'mic_state', micOn: false });
       notifyRoster();
@@ -253,9 +374,7 @@
     if (!net.localStream) {
       window.LW._inPermissionPrompt = true;
       try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error('No mic');
-        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('No mic');
         net.localStream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           video: false
@@ -271,14 +390,12 @@
 
     net.micOn = true;
     net.localStream.getAudioTracks().forEach(function (tr) { tr.enabled = true; });
+    if (window.LW && window.LW.sfx && typeof window.LW.sfx.setVoiceSafe === 'function') window.LW.sfx.setVoiceSafe(true);
     sfxUI('toggle_on');
 
-    // Send outgoing audio call to ALL connected peers regardless of whether they called us earlier!
     if (net.peer) {
       Object.keys(net.conns).forEach(function (pid) {
-        if (net.conns[pid] && net.conns[pid].open) {
-          ensureOutgoingCall(pid);
-        }
+        if (net.conns[pid] && net.conns[pid].open) ensureOutgoingCall(pid);
       });
     }
     broadcast({ type: 'mic_state', micOn: true });
@@ -289,6 +406,7 @@
 
   function launchMatch(smMode, useAiBots) {
     cleanupHomeViewer();
+    closeFriendsDrawer();
     const isHost = roomRole === 'HOST';
     const botsFlag = !!useAiBots;
     if (smMode === 'ONLINE_AR' && window.LW && window.LW.arena3d) {
@@ -299,16 +417,13 @@
   }
 
   function getRoomMaxSlots(mode) {
-    if (mode === 'TEAMS') return 6;
-    return 4; // FFA & ONLINE_AR (Clash 3D 2v2)
+    return mode === 'TEAMS' ? 6 : 4;
   }
 
   function pickBalancedJoinTeam(existingPeersInfo, mode) {
     if (mode !== 'TEAMS' && mode !== 'ONLINE_AR') return 'ALPHA';
     const cap = mode === 'ONLINE_AR' ? 2 : 3;
-    let a = myTeam === 'ALPHA' ? 0 : 0;
-    let b = 0;
-    // Host is always counted in existingPeersInfo on joiner side
+    let a = 0, b = 0;
     Object.keys(existingPeersInfo).forEach(function (k) {
       if (existingPeersInfo[k] && existingPeersInfo[k].team === 'BRAVO') b++;
       else a++;
@@ -316,6 +431,46 @@
     if (b < cap && b <= a) return 'BRAVO';
     if (a < cap) return 'ALPHA';
     return 'BRAVO';
+  }
+
+  function showIncomingInvitePopup(inv) {
+    if (!inv || !inv.roomCode) return;
+    const old = document.getElementById('lw-inc-invite');
+    if (old) old.remove();
+    sfxUI('tab');
+
+    const pop = document.createElement('div');
+    pop.id = 'lw-inc-invite';
+    pop.className = 'lw-inv-pop';
+    pop.innerHTML =
+      '<div style="font-size:10px;font-weight:900;color:#facc15;letter-spacing:1px;">📲 ROOM INVITE</div>' +
+      '<div class="font-hud" style="font-size:15px;font-weight:900;color:#fff;margin:3px 0;">' + esc(inv.fromName || 'FRIEND') + ' ने बुलाया!</div>' +
+      '<div style="font-size:11px;color:#cbd5e1;font-weight:700;margin-bottom:10px;">मोड: ' + esc(inv.mode || 'TEAMS') + ' • कोड: <b style="color:#38bdf8;">' + esc(inv.roomCode) + '</b></div>' +
+      '<div style="display:flex;gap:8px;">' +
+      '<button class="lw-btn-danger" id="lwinv-rej" style="flex:1;padding:6px;font-size:11px;">REJECT</button>' +
+      '<button class="lw-btn-green" id="lwinv-acc" style="flex:1.2;padding:6px;font-size:11px;">ACCEPT</button>' +
+      '</div>';
+    document.body.appendChild(pop);
+
+    document.getElementById('lwinv-rej').onclick = function () {
+      sfxUI('close');
+      if (inv.source === 'supabase' && window.LW.backend) window.LW.backend.respondRoomInvite(inv.id, false);
+      pop.remove();
+    };
+    document.getElementById('lwinv-acc').onclick = function () {
+      sfxUI('continue');
+      if (inv.source === 'supabase' && window.LW.backend) window.LW.backend.respondRoomInvite(inv.id, true);
+      pop.remove();
+      const m = ['FFA', 'TEAMS', 'ONLINE_AR'].indexOf(inv.mode) !== -1 ? inv.mode : 'TEAMS';
+      verifyAndJoinRoom(m, inv.roomCode, function () { open('SQUAD'); }, function (err) {
+        if (window.LW.ui) window.LW.ui.showAlert(err, 'INVITE');
+      });
+    };
+  }
+
+  // Supabase ब्रिज हुक रजिस्टर करें
+  if (window.LW && window.LW.backend && typeof window.LW.backend.setInviteHandler === 'function') {
+    window.LW.backend.setInviteHandler(showIncomingInvitePopup);
   }
 
   function wireDataConn(conn, joinHooks) {
@@ -330,9 +485,7 @@
         const maxSlots = getRoomMaxSlots(roomMode);
         const curPlayers = 1 + Object.keys(net.peersInfo).length;
         if (curPlayers >= maxSlots) {
-          try {
-            conn.send({ type: 'room_welcome', accepted: false, reason: 'ROOM_FULL', maxSlots: maxSlots });
-          } catch (e) {}
+          try { conn.send({ type: 'room_welcome', accepted: false, reason: 'ROOM_FULL', maxSlots: maxSlots }); } catch (e) {}
           setTimeout(function () { try { conn.close(); } catch (e) {} }, 180);
           return;
         }
@@ -350,10 +503,7 @@
       }
 
       try { conn.send({ type: 'hello', profile: getMyProfile() }); } catch (e) {}
-
-      if (net.micOn && net.localStream) {
-        ensureOutgoingCall(pid);
-      }
+      if (net.micOn && net.localStream) ensureOutgoingCall(pid);
       notifyRoster();
     });
 
@@ -370,10 +520,7 @@
           return;
         }
         aiBotsEnabled = !!data.aiBots;
-        if (data.hostProfile) {
-          net.peersInfo[pid] = data.hostProfile;
-        }
-        // Connect mesh to any other players already inside the room
+        if (data.hostProfile) net.peersInfo[pid] = data.hostProfile;
         if (Array.isArray(data.existingPeers) && net.peer) {
           data.existingPeers.forEach(function (otherId) {
             if (otherId && otherId !== net.peer.id && !net.conns[otherId]) {
@@ -392,9 +539,23 @@
 
       if ((data.type === 'hello' || data.type === 'team_update') && data.profile) {
         net.peersInfo[pid] = data.profile;
-        // Re-check outgoing audio call if our mic is already on
         if (net.micOn && net.localStream) ensureOutgoingCall(pid);
         notifyRoster();
+      } else if (data.type === 'vault_update' && data.vault) {
+        if (net.peersInfo[pid]) {
+          net.peersInfo[pid].vault = data.vault;
+          if (activeHomeSquad) activeHomeSquad.updateMemberLoadout(pid, resolveVaultLoadout(data.vault));
+        }
+      } else if (data.type === 'emote' && data.emoteId) {
+        if (activeHomeSquad) activeHomeSquad.playEmoteFor(pid, data.emoteId);
+        // Clash 3D / दूसरे लिसनर्स को भी पास करें
+        for (let i = 0; i < net.onDataListeners.length; i++) {
+          try { net.onDataListeners[i](pid, data); } catch (e) {}
+        }
+      } else if (data.type === 'squad_chat' && data.text) {
+        pushChatLine(data.name || (net.peersInfo[pid] && net.peersInfo[pid].name) || 'PLAYER', data.text, data.colorIdx || 1);
+      } else if (data.type === 'room_invite' && data.roomCode) {
+        showIncomingInvitePopup({ source: 'peerjs', fromName: data.fromName, roomCode: data.roomCode, mode: data.mode });
       } else if (data.type === 'mic_state') {
         if (net.peersInfo[pid]) {
           net.peersInfo[pid].micOn = !!data.micOn;
@@ -414,15 +575,11 @@
     });
 
     conn.on('error', function () {
-      if (joinHooks && !joinHooks.settled) {
-        joinHooks.reject('रूम से कनेक्शन नहीं हो पाया। कोड दोबारा जाँचें।');
-      }
+      if (joinHooks && !joinHooks.settled) joinHooks.reject('रूम से कनेक्शन नहीं हो पाया। कोड दोबारा जाँचें।');
     });
 
     conn.on('close', function () {
-      if (joinHooks && !joinHooks.settled) {
-        joinHooks.reject('रूम कनेक्शन बंद हो गया या कोड गलत है।');
-      }
+      if (joinHooks && !joinHooks.settled) joinHooks.reject('रूम कनेक्शन बंद हो गया या कोड गलत है।');
       delete net.conns[pid];
       delete net.peersInfo[pid];
       if (net.inCalls[pid]) { try { net.inCalls[pid].close(); } catch (e) {} delete net.inCalls[pid]; }
@@ -442,43 +599,26 @@
     Object.keys(net.outCalls).forEach(function (k) { try { net.outCalls[k].close(); } catch (e) {} });
     Object.keys(net.audioEls).forEach(function (k) { try { net.audioEls[k].remove(); } catch (e) {} });
 
-    net.conns = {};
-    net.inCalls = {};
-    net.outCalls = {};
-    net.calls = {};
-    net.peersInfo = {};
-    net.audioEls = {};
-    net.mutedPeers = {};
+    net.conns = {}; net.inCalls = {}; net.outCalls = {}; net.calls = {};
+    net.peersInfo = {}; net.audioEls = {}; net.mutedPeers = {};
 
-    if (net.peer) {
-      try { net.peer.destroy(); } catch (e) {}
-      net.peer = null;
-    }
-    if (net.localStream) {
-      net.localStream.getTracks().forEach(function (tr) { tr.stop(); });
-      net.localStream = null;
-    }
+    if (net.peer) { try { net.peer.destroy(); } catch (e) {} net.peer = null; }
+    if (net.localStream) { net.localStream.getTracks().forEach(function (tr) { tr.stop(); }); net.localStream = null; }
     net.micOn = false;
     net.statusText = 'OFFLINE';
     net.onRosterChange = null;
+    if (window.LW && window.LW.sfx && typeof window.LW.sfx.setVoiceSafe === 'function') window.LW.sfx.setVoiceSafe(false);
+    syncHomeSquad3D();
   }
 
   function attachCommonPeerCallHandler(peerObj) {
-    peerObj.on('connection', function (conn) {
-      wireDataConn(conn, null);
-    });
+    peerObj.on('connection', function (conn) { wireDataConn(conn, null); });
     peerObj.on('call', function (call) {
-      // Answer incoming call cleanly as receive-only; our outgoing audio travels on net.outCalls
       try { call.answer(); } catch (e) {}
       net.inCalls[call.peer] = call;
       call.on('stream', function (rs) { attachAudioStream(call.peer, rs); });
-      call.on('close', function () {
-        if (net.inCalls[call.peer] === call) delete net.inCalls[call.peer];
-      });
-      // If our mic is already ON, make sure we also send our stream back to this caller
-      if (net.micOn && net.localStream) {
-        ensureOutgoingCall(call.peer);
-      }
+      call.on('close', function () { if (net.inCalls[call.peer] === call) delete net.inCalls[call.peer]; });
+      if (net.micOn && net.localStream) ensureOutgoingCall(call.peer);
     });
   }
 
@@ -487,10 +627,7 @@
       if ((attempt || 0) < 16) {
         net.statusText = 'LOADING NET...';
         notifyRoster();
-        peerWaitTimer = setTimeout(function () {
-          peerWaitTimer = null;
-          createHostRoom(mode, code, (attempt || 0) + 1);
-        }, 250);
+        peerWaitTimer = setTimeout(function () { peerWaitTimer = null; createHostRoom(mode, code, (attempt || 0) + 1); }, 250);
       } else {
         net.statusText = 'LOCAL SOLO';
         notifyRoster();
@@ -504,16 +641,11 @@
 
     try {
       net.peer = new window.Peer(hostPeerId, { config: ICE_CONFIG });
-      net.peer.on('open', function () {
-        net.statusText = 'ROOM READY';
-        notifyRoster();
-      });
+      net.peer.on('open', function () { net.statusText = 'ROOM READY'; notifyRoster(); });
       attachCommonPeerCallHandler(net.peer);
       net.peer.on('error', function (err) {
         if (err && err.type === 'unavailable-id') {
-          // Rare code collision: auto-regenerate fresh code
           const fresh = Math.random().toString(36).substring(2, 6).toUpperCase();
-          roomCode = fresh;
           leaveRoom();
           roomMode = mode; roomRole = 'HOST'; roomCode = fresh; myTeam = 'ALPHA';
           createHostRoom(mode, fresh, 0);
@@ -538,7 +670,6 @@
     createHostRoom(mode, code, 0);
   }
 
-  // Strictly verifies that the Host room actually exists before allowing entry into SQUAD screen!
   function verifyAndJoinRoom(mode, code, onSuccess, onFail) {
     leaveRoom();
     roomMode = mode;
@@ -554,15 +685,13 @@
       accept: function () {
         if (settled) return;
         settled = true;
-        clearTimeout(joinTimeoutTimer);
-        joinTimeoutTimer = null;
+        clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null;
         if (typeof onSuccess === 'function') onSuccess();
       },
       reject: function (reason) {
         if (settled) return;
         settled = true;
-        clearTimeout(joinTimeoutTimer);
-        joinTimeoutTimer = null;
+        clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null;
         leaveRoom();
         if (typeof onFail === 'function') onFail(reason || 'गलत रूम कोड! इस कोड का कोई रूम नहीं मिला।');
       }
@@ -572,10 +701,7 @@
       if (settled) return;
       if (typeof window.Peer === 'undefined') {
         if (tries < 16) {
-          peerWaitTimer = setTimeout(function () {
-            peerWaitTimer = null;
-            attemptConnect(tries + 1);
-          }, 250);
+          peerWaitTimer = setTimeout(function () { peerWaitTimer = null; attemptConnect(tries + 1); }, 250);
         } else {
           hooks.reject('इंटरनेट / मल्टीप्लेयर नेटवर्क लोड नहीं हो पाया।');
         }
@@ -584,7 +710,6 @@
 
       const hostPeerId = 'LWAR2-' + code;
       const myPeerId = 'LWAR2-' + code + '-' + Math.floor(1000 + Math.random() * 8999);
-
       joinTimeoutTimer = setTimeout(function () {
         hooks.reject('रूम नहीं मिला (Timeout)! सही 4-अक्षर का रूम कोड जाँचें।');
       }, 7500);
@@ -592,26 +717,20 @@
       try {
         net.peer = new window.Peer(myPeerId, { config: ICE_CONFIG });
         attachCommonPeerCallHandler(net.peer);
-
         net.peer.on('open', function () {
           if (settled) return;
           const conn = net.peer.connect(hostPeerId, { reliable: true });
           wireDataConn(conn, hooks);
         });
-
         net.peer.on('error', function (err) {
           if (settled) return;
-          if (err && err.type === 'peer-unavailable') {
-            hooks.reject('गलत रूम कोड (' + code + ')! ऐसा कोई रूम अभी खुला नहीं है।');
-          } else {
-            hooks.reject('रूम से जुड़ने में समस्या आई। कोड दोबारा जाँचें।');
-          }
+          if (err && err.type === 'peer-unavailable') hooks.reject('गलत रूम कोड (' + code + ')! ऐसा कोई रूम अभी खुला नहीं है।');
+          else hooks.reject('रूम से जुड़ने में समस्या आई। कोड दोबारा जाँचें।');
         });
       } catch (e) {
         hooks.reject('कनेक्शन शुरू नहीं हो सका।');
       }
     }
-
     attemptConnect(0);
   }
 
@@ -639,60 +758,241 @@
     const inp = document.getElementById('lwjm-inp');
     const errEl = document.getElementById('lwjm-err');
     const goBtn = document.getElementById('lwjm-go');
-    const noBtn = document.getElementById('lwjm-no');
     let joiningNow = false;
-
     setTimeout(function () { inp.focus(); }, 60);
 
     function submit() {
       if (joiningNow) return;
       const code = inp.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-      if (code.length < 4) {
-        sfxUI('locked');
-        errEl.style.color = '#f87171';
-        errEl.textContent = 'पूरा 4 अक्षर का कोड डालें!';
-        return;
-      }
-
-      joiningNow = true;
-      sfxUI('tip');
-      goBtn.disabled = true;
-      goBtn.textContent = 'CHECKING...';
-      errEl.style.color = '#38bdf8';
-      errEl.textContent = 'रूम कोड जाँचा जा रहा है...';
-
-      verifyAndJoinRoom(
-        mode,
-        code,
-        function onOk() {
-          joiningNow = false;
-          sfxUI('continue');
-          if (document.body.contains(wrap)) wrap.remove();
-          open('SQUAD');
-        },
-        function onFail(msg) {
-          joiningNow = false;
-          sfxUI('locked');
-          if (document.body.contains(wrap)) {
-            goBtn.disabled = false;
-            goBtn.textContent = t('join_room');
-            errEl.style.color = '#f87171';
-            errEl.textContent = msg;
-          }
-        }
-      );
+      if (code.length < 4) { sfxUI('locked'); errEl.style.color = '#f87171'; errEl.textContent = 'पूरा 4 अक्षर का कोड डालें!'; return; }
+      joiningNow = true; sfxUI('tip'); goBtn.disabled = true; goBtn.textContent = 'CHECKING...';
+      errEl.style.color = '#38bdf8'; errEl.textContent = 'रूम कोड जाँचा जा रहा है...';
+      verifyAndJoinRoom(mode, code, function () {
+        joiningNow = false; sfxUI('continue');
+        if (document.body.contains(wrap)) wrap.remove();
+        open('SQUAD');
+      }, function (msg) {
+        joiningNow = false; sfxUI('locked');
+        if (document.body.contains(wrap)) { goBtn.disabled = false; goBtn.textContent = t('join_room'); errEl.style.color = '#f87171'; errEl.textContent = msg; }
+      });
     }
 
-    function cancelModal() {
-      if (joiningNow) leaveRoom();
-      sfxUI('close');
-      wrap.remove();
-    }
-
+    function cancelModal() { if (joiningNow) leaveRoom(); sfxUI('close'); wrap.remove(); }
     document.getElementById('lwjm-x').onclick = cancelModal;
-    noBtn.onclick = cancelModal;
+    document.getElementById('lwjm-no').onclick = cancelModal;
     goBtn.onclick = submit;
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+  }
+
+  function closeFriendsDrawer() {
+    if (friendsDrawerEl && friendsDrawerEl.parentNode) friendsDrawerEl.remove();
+    friendsDrawerEl = null;
+  }
+
+  function openFriendsDrawer() {
+    injectLobbyV37CSS();
+    closeFriendsDrawer();
+    sfxUI('tab');
+
+    const st = window.LW.state;
+    const myUid = getMyUID();
+    friendsDrawerEl = document.createElement('div');
+    friendsDrawerEl.className = 'lw-fdrawer-ov';
+
+    function renderDrawer(searchResults, filterTxt) {
+      const friends = Array.isArray(st.friends) ? st.friends : [];
+      const q = String(filterTxt || '').trim().toLowerCase();
+      const shown = friends.filter(function (f) {
+        return !q || String(f.name || '').toLowerCase().indexOf(q) >= 0 || String(f.uid || '').toLowerCase().indexOf(q) >= 0;
+      });
+
+      const listHTML = shown.length
+        ? shown.map(function (f) {
+            const pres = friendsPresenceMap[f.uid];
+            const isOnline = !!(pres && pres.online);
+            return (
+              '<div class="lw-friend-row" style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 8px;background:rgba(15,34,68,0.85);border:1px solid rgba(148,163,184,0.22);border-radius:6px;">' +
+              '<div style="display:flex;align-items:center;gap:7px;min-width:0;">' +
+              '<span class="lw-online-dot" style="background:' + (isOnline ? '#00e676' : '#64748b') + ';box-shadow:' + (isOnline ? '0 0 8px #00e676' : 'none') + ';"></span>' +
+              '<div style="min-width:0;"><div style="font-size:12px;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.name) + '</div>' +
+              '<div style="font-size:9.5px;color:#7dd3fc;font-weight:800;">' + esc(f.uid) + ' • ' + (isOnline ? 'ONLINE' : 'OFFLINE') + '</div></div></div>' +
+              '<div style="display:flex;gap:4px;flex-shrink:0;">' +
+              '<button class="lw-btn-green" data-finv="' + esc(f.uid) + '" style="padding:3px 7px;font-size:9.5px;">+ INVITE</button>' +
+              '<button class="lw-btn-danger" data-frem="' + esc(f.uid) + '" style="padding:3px 6px;font-size:9.5px;">✕</button>' +
+              '</div></div>'
+            );
+          }).join('')
+        : '<div style="text-align:center;color:#94a3b8;font-size:11px;padding:14px;">कोई दोस्त नहीं मिला। नीचे UID से जोड़ें!</div>';
+
+      const cloudHTML = (Array.isArray(searchResults) && searchResults.length)
+        ? '<div style="border-top:1px solid rgba(148,163,184,0.2);padding-top:6px;">' +
+          '<div style="font-size:9.5px;color:#38bdf8;font-weight:900;margin-bottom:4px;">SEARCH RESULTS</div>' +
+          searchResults.map(function (r) {
+            return (
+              '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 7px;background:rgba(14,165,233,0.1);border-radius:5px;margin-bottom:4px;">' +
+              '<div><b style="font-size:11px;color:#fff;">' + esc(r.name) + '</b> <span style="font-size:9px;color:#7dd3fc;">' + esc(r.uid) + '</span></div>' +
+              '<button class="lw-btn-blue" data-fadd-uid="' + esc(r.uid) + '" data-fadd-name="' + esc(r.name) + '" style="padding:2px 7px;font-size:9.5px;">+ ADD</button></div>'
+            );
+          }).join('') + '</div>'
+        : '';
+
+      friendsDrawerEl.innerHTML =
+        '<div class="lw-fdrawer">' +
+        '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+        '    <span class="font-hud" style="font-size:15px;font-weight:900;color:#38bdf8;">FRIENDS (' + friends.length + ')</span>' +
+        '    <button class="lw-btn-danger" id="lwfd-close" style="padding:3px 9px;font-size:11px;">✕</button>' +
+        '  </div>' +
+        '  <input id="lwfd-search" class="lw-text-inp" data-no-fs="1" value="' + esc(filterTxt || '') + '" placeholder="नाम या UID खोजें..." style="padding:6px 8px;font-size:11.5px;" />' +
+        '  <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:5px;">' + listHTML + cloudHTML + '</div>' +
+        '  <div style="border-top:1px solid rgba(148,163,184,0.22);padding-top:7px;display:flex;flex-direction:column;gap:5px;">' +
+        '    <div style="font-size:9px;color:#facc15;font-weight:900;">MY UID: ' + esc(myUid) + '</div>' +
+        '    <div style="display:flex;gap:5px;">' +
+        '      <input id="lwfd-uid" class="lw-text-inp" data-no-fs="1" maxlength="12" placeholder="LA-123456" style="flex:1;text-transform:uppercase;font-size:11px;padding:5px 7px;" />' +
+        '      <input id="lwfd-name" class="lw-text-inp" data-no-fs="1" maxlength="14" placeholder="नाम" style="flex:0.85;font-size:11px;padding:5px 7px;" />' +
+        '      <button class="lw-btn-green" id="lwfd-add" style="padding:5px 9px;font-size:10px;">+</button>' +
+        '    </div>' +
+        '    <div id="lwfd-msg" style="font-size:10px;color:#00e676;min-height:12px;font-weight:800;"></div>' +
+        '  </div>' +
+        '</div>';
+
+      friendsDrawerEl.onclick = function (e) { if (e.target === friendsDrawerEl) { sfxUI('close'); closeFriendsDrawer(); } };
+      document.getElementById('lwfd-close').onclick = function () { sfxUI('close'); closeFriendsDrawer(); };
+
+      const sInp = document.getElementById('lwfd-search');
+      sInp.addEventListener('keydown', async function (e) {
+        if (e.key !== 'Enter') return;
+        const val = sInp.value.trim();
+        let res = [];
+        if (val && window.LW.backend && window.LW.backend.isConfigured()) {
+          res = await window.LW.backend.searchPlayerByQuery(val);
+        }
+        renderDrawer(res, val);
+      });
+
+      document.getElementById('lwfd-add').onclick = function () {
+        const u = document.getElementById('lwfd-uid').value;
+        const n = document.getElementById('lwfd-name').value;
+        const res = window.LW.addFriendLocal(u, n);
+        const mEl = document.getElementById('lwfd-msg');
+        if (res.ok) {
+          sfxUI('claim');
+          if (window.LW.backend && window.LW.backend.isConfigured()) window.LW.backend.sendFriendRequest(u);
+          renderDrawer([], '');
+        } else {
+          sfxUI('locked');
+          mEl.style.color = '#f87171';
+          mEl.textContent = res.reason === 'SELF' ? 'खुद को नहीं जोड़ सकते' : (res.reason === 'EXISTS' ? 'पहले से लिस्ट में है' : 'सही UID लिखें');
+        }
+      };
+
+      friendsDrawerEl.querySelectorAll('[data-fadd-uid]').forEach(function (b) {
+        b.onclick = function () {
+          const r = window.LW.addFriendLocal(this.getAttribute('data-fadd-uid'), this.getAttribute('data-fadd-name'));
+          if (r.ok) { sfxUI('claim'); renderDrawer([], ''); }
+        };
+      });
+
+      friendsDrawerEl.querySelectorAll('[data-frem]').forEach(function (b) {
+        b.onclick = function () {
+          sfxUI('back');
+          window.LW.removeFriendLocal(this.getAttribute('data-frem'));
+          renderDrawer([], sInp.value);
+        };
+      });
+
+      friendsDrawerEl.querySelectorAll('[data-finv]').forEach(async function (b) {
+        b.onclick = async function () {
+          const toUid = this.getAttribute('data-finv');
+          sfxUI('tip');
+          if (!roomCode) {
+            const code = Math.random().toString(36).substring(2, 6).toUpperCase();
+            initHostRoom('TEAMS', code);
+          }
+          // 1) Supabase हुक (जुड़ते ही लाइव चलेगा)
+          if (window.LW.backend && window.LW.backend.isConfigured()) {
+            const sRes = await window.LW.backend.sendRoomInvite({ toUid: toUid, roomCode: roomCode, mode: roomMode });
+            if (sRes && sRes.ok) {
+              const mEl = document.getElementById('lwfd-msg');
+              if (mEl) { mEl.style.color = '#00e676'; mEl.textContent = 'इनवाइट भेजा गया! (' + roomCode + ')'; }
+              return;
+            }
+          }
+          // 2) PeerJS कनेक्टेड हो तो सीधा इनवाइट भेजें + लिंक कॉपी
+          broadcast({ type: 'room_invite', fromName: st.name, roomCode: roomCode, mode: roomMode });
+          const link = buildInviteURL(roomCode, roomMode);
+          copyTextSafe('Laser Arena AR खेलो! Code: ' + roomCode + '\n' + link, 'INVITE READY', 'इनवाइट लिंक कॉपी हो गया! (' + roomCode + ')');
+        };
+      });
+    }
+
+    document.body.appendChild(friendsDrawerEl);
+    renderDrawer([], '');
+
+    // Supabase ऑनलाइन डॉट सिंक
+    if (window.LW.backend && window.LW.backend.isConfigured() && Array.isArray(st.friends) && st.friends.length) {
+      window.LW.backend.syncFriendsPresence(st.friends.map(function (f) { return f.uid; })).then(function (map) {
+        friendsPresenceMap = map || {};
+        if (friendsDrawerEl) renderDrawer([], '');
+      });
+    }
+  }
+
+  function buildSquadChatHTML() {
+    return (
+      '<div class="lw-sq-chat-box" data-no-fs="1">' +
+      '  <div class="lw-sq-chat-log" id="lw-sq-chat-log"></div>' +
+      (chatExpanded
+        ? '  <div class="lw-sq-chat-row">' +
+          '    <input id="lw-sq-chat-inp" class="lw-sq-chat-inp" data-no-fs="1" maxlength="80" placeholder="मैसेज लिखें..." autocomplete="off" />' +
+          '    <button class="lw-btn-blue" id="lw-sq-chat-send" style="padding:5px 9px;font-size:10px;">SEND</button>' +
+          '    <button class="lw-btn-dark" id="lw-sq-chat-tog" style="padding:5px 7px;font-size:10px;">✕</button>' +
+          '  </div>'
+        : '  <button class="lw-btn-dark" id="lw-sq-chat-tog" style="align-self:flex-start;padding:3px 10px;font-size:10px;opacity:0.9;">💬 CHAT</button>') +
+      '</div>'
+    );
+  }
+
+  function bindSquadChatEvents(scope) {
+    renderChatLogOnly();
+    const tog = scope.querySelector('#lw-sq-chat-tog');
+    if (tog) {
+      tog.onclick = function () {
+        sfxUI('tip');
+        chatExpanded = !chatExpanded;
+        open(activeTab);
+      };
+    }
+    const sendBtn = scope.querySelector('#lw-sq-chat-send');
+    const inp = scope.querySelector('#lw-sq-chat-inp');
+    function sendChat() {
+      if (!inp) return;
+      const txt = inp.value.trim();
+      if (!txt) return;
+      sfxUI('tip');
+      const myName = (window.LW.state && window.LW.state.name) || 'PLAYER';
+      pushChatLine(myName, txt, 0);
+      broadcast({ type: 'squad_chat', name: myName, text: txt, colorIdx: (roomRole === 'HOST' ? 0 : 1) });
+      inp.value = '';
+    }
+    if (sendBtn) sendBtn.onclick = sendChat;
+    if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') sendChat(); });
+  }
+
+  function buildEmoteCircleHTML() {
+    if (!emoteCircleOpen) return '';
+    const emotes = (window.LW.vault && typeof window.LW.vault.getEquippedEmotes === 'function')
+      ? window.LW.vault.getEquippedEmotes()
+      : [{ id: 'EMOTE_1', icon: '👋', unlocked: true }, { id: 'EMOTE_2', icon: '🔥', unlocked: false }, { id: 'EMOTE_3', icon: '🏆', unlocked: false }];
+    const slots = [];
+    for (let i = 0; i < 4; i++) {
+      const em = emotes[i];
+      if (!em) {
+        slots.push('<div class="lw-emote-slot s' + i + ' locked" style="font-size:12px;">+</div>');
+      } else {
+        slots.push('<button type="button" class="lw-emote-slot s' + i + (em.unlocked ? '' : ' locked') + '" data-em-play="' + esc(em.id) + '" data-em-unl="' + (em.unlocked ? '1' : '0') + '">' + (em.icon || '🕺') + '</button>');
+      }
+    }
+    return '<div class="lw-emote-ring">' + slots.join('') + '<button type="button" id="lw-em-close" class="lw-btn-danger" style="width:28px;height:28px;border-radius:50%;padding:0;font-size:11px;">✕</button></div>';
   }
 
   function ensureShell() {
@@ -711,10 +1011,9 @@
   function renderTopNav() {
     const st = window.LW.state;
     const rInfo = window.LW.getRankInfo();
-    const isMain = activeTab === 'HOME' || activeTab === 'ARMORY' || activeTab === 'STANDINGS' || activeTab === 'STORE' || activeTab === 'FRIENDS';
+    const isMain = activeTab === 'HOME' || activeTab === 'ARMORY' || activeTab === 'STANDINGS' || activeTab === 'STORE' || activeTab === 'PROFILE';
     const showBack = activeTab !== 'HOME';
     const modeTitle = roomMode === 'ONLINE_AR' ? 'CLASH 3D (2v2)' : (roomMode === 'TEAMS' ? 'TEAMS (3v3)' : 'FREE FOR ALL');
-    const fCount = Array.isArray(st.friends) ? st.friends.length : 0;
 
     return (
       '<div class="lw-top-nav">' +
@@ -728,7 +1027,7 @@
           '<div class="lw-nav-tab ' + (activeTab === 'ARMORY' ? 'active' : '') + '" data-ntab="ARMORY">' + esc(t('armory')) + '</div>' +
           '<div class="lw-nav-tab ' + (activeTab === 'STANDINGS' ? 'active' : '') + '" data-ntab="STANDINGS">' + esc(t('standings')) + '</div>' +
           '<div class="lw-nav-tab ' + (activeTab === 'STORE' ? 'active' : '') + '" data-ntab="STORE"><span class="lw-free-pill">' + esc(t('free')) + '</span>' + esc(t('store')) + '</div>' +
-          '<div class="lw-nav-tab ' + (activeTab === 'FRIENDS' ? 'active' : '') + '" data-ntab="FRIENDS">' + (fCount > 0 ? '<span class="lw-tab-count-pill">' + fCount + '</span>' : '') + 'FRIENDS</div>' +
+          '<div class="lw-nav-tab ' + (activeTab === 'PROFILE' ? 'active' : '') + '" data-ntab="PROFILE">PROFILE</div>' +
           '</div>'
         : '<div class="font-hud" style="font-size:16px;font-weight:900;white-space:nowrap;">' + esc(activeTab === 'MODES' ? t('choose_mode') : modeTitle) + '</div>') +
       '<div class="lw-top-right">' +
@@ -741,50 +1040,75 @@
   function renderHomeBody(body) {
     const st = window.LW.state;
     const W = window.LW.weapons;
-    const w = W.findWeapon(st.equippedWeapon);
-    const finId = window.LW.getGunFinish(w.id);
-    const finObj = W.findFinish(finId);
-    const charmId = window.LW.getGunCharm(w.id);
-    const parts = (st.attachments && st.attachments[w.id]) || {};
+    const w = W.findWeapon(st.equippedWeapon || 'spark9');
+    const finObj = W.findFinish(window.LW.getGunFinish(w.id));
     const rc = W.RARITY_COLORS[finObj.rarity || w.rarity] || '#38bdf8';
     const hasPassAlert = window.LW.pass && window.LW.pass.hasUnclaimed();
     const miniCrate = window.LW.pass ? window.LW.pass.getMiniCrateSVG() : '';
+    const fCount = Array.isArray(st.friends) ? st.friends.length : 0;
 
     body.innerHTML =
-      '<div style="display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;">' +
-      '<div><div class="font-hud" style="font-size:32px;font-weight:900;text-shadow:0 4px 14px rgba(0,0,0,0.65);">' + esc(w.name) + '</div>' +
-      '<div style="font-size:11px;color:#38bdf8;font-weight:800;letter-spacing:1px;">SWIPE GUN TO ROTATE 3D</div></div>' +
+      '<div class="lw-home-squad-stage" id="lw-home-squad3d"></div>' +
+      '<div class="lw-side-actions">' +
+      '  <button type="button" class="lw-side-pill vault" id="lw-btn-vault">👕 VAULT</button>' +
+      '  <button type="button" class="lw-side-pill" id="lw-btn-friends">👥 FRIENDS' + (fCount ? ' (' + fCount + ')' : '') + '</button>' +
       '</div>' +
-      '<div class="lw-gun-stage">' +
-      '<div class="lw-gun-3d" id="lw-home-gun3d" style="width:480px;max-width:78%;height:100%;position:relative;"></div>' +
-      '</div>' +
+      '<button type="button" class="lw-emote-fab" id="lw-emote-fab" title="Emote">😊</button>' +
+      buildEmoteCircleHTML() +
+      buildSquadChatHTML() +
       '<div class="lw-home-pass-badge" id="lw-home-pass">' +
       (hasPassAlert ? '<div class="lw-pass-dot">!</div>' : '') +
-      '<div class="lw-pass-img-frame"><img src="light_pass_badge.png" alt="LIGHT PASS" /></div>' +
+      '<div class="lw-pass-img-frame"><img src="images/light_pass_badge.png" alt="LIGHT PASS" /></div>' +
       '<div class="font-hud" style="font-size:14px;font-weight:900;color:#fff;text-shadow:0 2px 8px #000;margin-top:-4px;">LIGHT PASS</div>' +
       '<div style="font-size:11px;font-weight:800;color:#7dd3fc;letter-spacing:1px;">TIER ' + window.LW.getPassTier() + '</div>' +
       '</div>' +
-      '<div style="display:flex;justify-content:space-between;align-items:flex-end;position:relative;z-index:10;">' +
+      '<div style="margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;position:relative;z-index:12;">' +
       '<div class="lw-skin-trigger" id="lw-home-looks">' +
       getPaletteIconSVG() +
-      '<div><div style="font-size:10px;font-weight:900;color:' + rc + ';letter-spacing:1px;">' + esc(finObj.rarity || w.rarity) + '</div>' +
-      '<div class="font-hud" style="font-size:19px;font-weight:900;line-height:1;">' + esc(finObj.name) + '</div></div>' +
+      '<div><div style="font-size:10px;font-weight:900;color:' + rc + ';letter-spacing:1px;">' + esc(w.name) + '</div>' +
+      '<div class="font-hud" style="font-size:15px;font-weight:900;line-height:1;">' + esc(finObj.name) + '</div></div>' +
       '</div>' +
       '<div style="display:flex;align-items:center;gap:14px;">' +
       (hasPassAlert ? '<div class="lw-crate-mini" id="lw-home-crate">' + miniCrate + '</div>' : '') +
-      '<button class="lw-btn-green" id="lw-home-play" style="min-width:196px;padding:14px 36px;font-size:18px;">' + esc(t('play')) + '</button>' +
+      '<button class="lw-btn-green" id="lw-home-play" style="min-width:190px;padding:13px 34px;font-size:18px;">' + esc(t('play')) + '</button>' +
       '</div></div>';
 
-    const stageEl = document.getElementById('lw-home-gun3d');
-    if (stageEl && window.LW && window.LW.w3d) {
-      activeHomeViewer = window.LW.w3d.mountViewer(stageEl, {
-        weaponId: w.id,
-        finish: finId,
-        parts: parts,
-        charm: charmId,
-        fillPadding: 1.15
-      });
+    const stageEl = document.getElementById('lw-home-squad3d');
+    if (stageEl && window.LW && window.LW.char3d && typeof window.LW.char3d.mountSquad === 'function') {
+      activeHomeSquad = window.LW.char3d.mountSquad(stageEl, { members: getSquadMembersFor3D() });
     }
+
+    document.getElementById('lw-btn-vault').onclick = function () {
+      sfxUI('tab');
+      if (window.LW.vault && typeof window.LW.vault.openModal === 'function') window.LW.vault.openModal();
+    };
+    document.getElementById('lw-btn-friends').onclick = openFriendsDrawer;
+    document.getElementById('lw-emote-fab').onclick = function () {
+      sfxUI('tip');
+      emoteCircleOpen = !emoteCircleOpen;
+      open('HOME');
+    };
+    const emClose = document.getElementById('lw-em-close');
+    if (emClose) emClose.onclick = function () { sfxUI('close'); emoteCircleOpen = false; open('HOME'); };
+    body.querySelectorAll('[data-em-play]').forEach(function (btn) {
+      btn.onclick = function () {
+        const emId = this.getAttribute('data-em-play');
+        const unl = this.getAttribute('data-em-unl') === '1';
+        if (!unl) {
+          sfxUI('locked');
+          if (window.LW.vault) window.LW.vault.openModal('EMOTE');
+          return;
+        }
+        sfxUI('claim');
+        emoteCircleOpen = false;
+        const myId = String(getMyProfile().id || 'self');
+        if (activeHomeSquad) activeHomeSquad.playEmoteFor(myId, emId);
+        broadcast({ type: 'emote', emoteId: emId });
+        open('HOME');
+      };
+    });
+
+    bindSquadChatEvents(body);
 
     document.getElementById('lw-home-pass').onclick = function () {
       cleanupHomeViewer();
@@ -809,128 +1133,100 @@
     };
   }
 
-  function renderFriendsBody(body) {
+  function renderProfileBody(body) {
     const st = window.LW.state;
-    const myUid = window.LW.getUID ? window.LW.getUID() : (st.uid || st.id);
-    const friends = Array.isArray(st.friends) ? st.friends : [];
+    const myUid = getMyUID();
     const rInfo = window.LW.getRankInfo();
     const providerLabel = st.authProvider === 'google' ? 'GOOGLE ID' : 'GUEST ID';
-
-    const friendRowsHTML = friends.length === 0
-      ? '<div style="margin:auto;text-align:center;color:#94a3b8;font-size:12px;font-weight:700;padding:12px;">' +
-        'अभी कोई दोस्त जुड़ा नहीं है।<br/>ऊपर दोस्त का UID डालें या स्क्वाड लॉबी से WhatsApp लिंक भेजें।</div>'
-      : friends.map(function (f) {
-          return (
-            '<div class="lw-friend-row">' +
-            '<div style="min-width:0;">' +
-            '<div style="font-size:13px;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.name) + '</div>' +
-            '<div style="font-size:10px;color:#7dd3fc;font-weight:800;letter-spacing:0.6px;">' + esc(f.uid) + ' • <span style="color:#facc15;">CLOUD PENDING</span></div>' +
-            '</div>' +
-            '<div style="display:flex;gap:6px;flex-shrink:0;">' +
-            '<button class="lw-btn-danger" data-frem="' + esc(f.uid) + '" style="padding:4px 9px;font-size:11px;">✕</button>' +
-            '</div></div>'
-          );
-        }).join('');
+    const bioText = String(st.bio || '');
 
     body.innerHTML =
-      '<div class="lw-friends-wrap">' +
-      '<div class="lw-panel-card">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-      '<span class="font-hud" style="font-size:14px;color:#38bdf8;">मेरी प्रोफ़ाइल</span>' +
-      '<span style="font-size:10px;font-weight:900;padding:2px 8px;background:rgba(56,189,248,0.18);border:1px solid #38bdf8;color:#bae6fd;">' + providerLabel + '</span>' +
-      '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:4px;">' +
-      '<label style="font-size:10px;color:#94a3b8;font-weight:900;">USERNAME (सभी गेस्ट/गूगल के लिए)</label>' +
-      '<div style="display:flex;gap:6px;">' +
-      '<input id="lwf-name-inp" class="lw-text-inp" data-no-fs="1" maxlength="16" value="' + esc(st.name) + '" placeholder="अपना नाम लिखें" />' +
-      '<button class="lw-btn-green" id="lwf-name-save" style="padding:6px 14px;font-size:11px;white-space:nowrap;">SAVE</button>' +
-      '</div></div>' +
-      '<div style="display:flex;flex-direction:column;gap:4px;">' +
-      '<label style="font-size:10px;color:#94a3b8;font-weight:900;">मेरा स्थायी UID (दोस्त जोड़ने के लिए)</label>' +
-      '<div class="lw-uid-box">' +
-      '<span class="font-hud" style="font-size:15px;color:#facc15;letter-spacing:1.5px;">' + esc(myUid) + '</span>' +
-      '<div style="display:flex;gap:5px;">' +
-      '<button class="lw-btn-blue" id="lwf-uid-copy" style="padding:4px 10px;font-size:10px;">COPY</button>' +
-      '<button class="lw-btn-dark" id="lwf-uid-share" style="padding:4px 10px;font-size:10px;">SHARE</button>' +
-      '</div></div></div>' +
-      '<div class="lw-stat-mini-grid">' +
-      '<div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">RANK</div><div class="font-hud" style="font-size:12px;color:' + rInfo.current.color + ';">' + esc(rInfo.current.name) + '</div></div>' +
-      '<div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">WINS</div><div class="font-hud" style="font-size:14px;color:#00e676;">' + st.wins + '</div></div>' +
-      '<div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:14px;color:#38bdf8;">' + st.kills + '</div></div>' +
-      '</div>' +
-      '<div id="lwf-prof-msg" style="font-size:11px;font-weight:800;color:#00e676;min-height:14px;"></div>' +
-      '</div>' +
-      '<div class="lw-panel-card">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-      '<span class="font-hud" style="font-size:14px;color:#00e676;">मेरे दोस्त (' + friends.length + ')</span>' +
-      '<span style="font-size:10px;color:#facc15;font-weight:800;">GUEST ↔ GUEST READY</span>' +
-      '</div>' +
-      '<div style="display:grid;grid-template-columns:1fr 0.9fr auto;gap:6px;">' +
-      '<input id="lwf-add-uid" class="lw-text-inp" data-no-fs="1" maxlength="12" placeholder="UID (जैसे LA-123456)" style="text-transform:uppercase;" />' +
-      '<input id="lwf-add-name" class="lw-text-inp" data-no-fs="1" maxlength="16" placeholder="दोस्त का नाम (वैकल्पिक)" />' +
-      '<button class="lw-btn-green" id="lwf-add-btn" style="padding:6px 14px;font-size:11px;white-space:nowrap;">+ ADD</button>' +
-      '</div>' +
-      '<div id="lwf-add-msg" style="font-size:11px;font-weight:800;color:#38bdf8;min-height:14px;"></div>' +
-      '<div class="lw-friend-list lw-scroll-y">' + friendRowsHTML + '</div>' +
-      '<div style="font-size:10px;color:#94a3b8;font-weight:700;line-height:1.25;">लाइव ऑनलाइन स्टेटस और सीधा इन-गेम इनवाइट <b>Supabase</b> जुड़ने के बाद चालू होंगे। अभी स्क्वाड लॉबी से WhatsApp लिंक भेजकर दोस्तों को तुरंत बुला सकते हैं।</div>' +
-      '</div></div>';
+      '<div class="lw-profile-grid">' +
+      '  <div class="lw-profile-stage-card">' +
+      '    <div id="lw-prof-char3d" style="flex:1;position:relative;min-height:0;"></div>' +
+      '    <div style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(148,163,184,0.18);">' +
+      '      <span style="font-size:10px;font-weight:900;color:#7dd3fc;">SWIPE TO ROTATE 3D</span>' +
+      '      <button class="lw-side-pill vault" id="lwpf-vault" style="padding:5px 10px;font-size:10px;">👕 VAULT</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="lw-panel-card" style="overflow-y:auto;">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '      <span class="font-hud" style="font-size:15px;color:#38bdf8;">PLAYER PROFILE</span>' +
+      '      <span style="font-size:10px;font-weight:900;padding:2px 8px;background:rgba(56,189,248,0.18);border:1px solid #38bdf8;color:#bae6fd;">' + providerLabel + '</span>' +
+      '    </div>' +
+      '    <div style="display:flex;flex-direction:column;gap:4px;">' +
+      '      <label style="font-size:10px;color:#94a3b8;font-weight:900;">CALLSIGN / NAME</label>' +
+      '      <div style="display:flex;gap:6px;">' +
+      '        <input id="lwpf-name-inp" class="lw-text-inp" data-no-fs="1" maxlength="16" value="' + esc(st.name) + '" placeholder="अपना नाम लिखें" />' +
+      '        <button class="lw-btn-green" id="lwpf-name-save" style="padding:6px 14px;font-size:11px;">SAVE</button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div style="display:flex;flex-direction:column;gap:4px;">' +
+      '      <label style="font-size:10px;color:#94a3b8;font-weight:900;">BIO</label>' +
+      '      <div style="display:flex;gap:6px;align-items:stretch;">' +
+      '        <textarea id="lwpf-bio-inp" class="lw-profile-bio" data-no-fs="1" maxlength="80" placeholder="अपना बायो लिखें...">' + esc(bioText) + '</textarea>' +
+      '        <button class="lw-btn-blue" id="lwpf-bio-save" style="padding:6px 12px;font-size:10px;">SAVE</button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="lw-uid-box">' +
+      '      <span class="font-hud" style="font-size:14px;color:#facc15;letter-spacing:1.4px;">UID: ' + esc(myUid) + '</span>' +
+      '      <div style="display:flex;gap:5px;">' +
+      '        <button class="lw-btn-blue" id="lwpf-uid-copy" style="padding:4px 9px;font-size:10px;">COPY</button>' +
+      '        <button class="lw-btn-dark" id="lwpf-uid-share" style="padding:4px 9px;font-size:10px;">SHARE</button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="lw-stat-mini-grid" style="grid-template-columns:repeat(4,1fr);">' +
+      '      <div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">RANK</div><div class="font-hud" style="font-size:11px;color:' + rInfo.current.color + ';">' + esc(rInfo.current.name) + '</div></div>' +
+      '      <div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">WINS</div><div class="font-hud" style="font-size:13px;color:#00e676;">' + st.wins + '</div></div>' +
+      '      <div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:13px;color:#38bdf8;">' + st.kills + '</div></div>' +
+      '      <div class="lw-stat-mini"><div style="font-size:9px;color:#94a3b8;font-weight:900;">BEST W</div><div class="font-hud" style="font-size:13px;color:#facc15;">W' + (st.soloBestWave || 1) + '</div></div>' +
+      '    </div>' +
+      '    <div id="lwpf-msg" style="font-size:11px;font-weight:800;color:#00e676;min-height:14px;"></div>' +
+      '  </div>' +
+      '</div>';
 
-    const profMsg = document.getElementById('lwf-prof-msg');
-    document.getElementById('lwf-name-save').onclick = function () {
-      const inp = document.getElementById('lwf-name-inp');
+    const pStage = document.getElementById('lw-prof-char3d');
+    if (pStage && window.LW && window.LW.char3d && typeof window.LW.char3d.mountPreview === 'function') {
+      activeProfileChar = window.LW.char3d.mountPreview(pStage, {
+        loadout: resolveVaultLoadout(getMyVaultIDs()),
+        rotatable: true
+      });
+    }
+
+    const msgEl = document.getElementById('lwpf-msg');
+    document.getElementById('lwpf-vault').onclick = function () {
+      sfxUI('tab');
+      if (window.LW.vault) window.LW.vault.openModal();
+    };
+    document.getElementById('lwpf-name-save').onclick = function () {
+      const inp = document.getElementById('lwpf-name-inp');
       const res = window.LW.setUsername(inp.value);
       if (res.ok) {
-        sfxUI('claim');
-        inp.value = res.name;
+        sfxUI('claim'); inp.value = res.name;
         broadcast({ type: 'team_update', profile: getMyProfile() });
-        profMsg.style.color = '#00e676';
-        profMsg.textContent = 'नाम सेव हो गया: ' + res.name;
+        msgEl.style.color = '#00e676'; msgEl.textContent = 'नाम सेव हो गया: ' + res.name;
       } else {
-        sfxUI('locked');
-        profMsg.style.color = '#f87171';
-        profMsg.textContent = 'कम से कम 2 अक्षर लिखें।';
+        sfxUI('locked'); msgEl.style.color = '#f87171'; msgEl.textContent = 'कम से कम 2 अक्षर लिखें।';
       }
     };
-
-    document.getElementById('lwf-uid-copy').onclick = function () {
+    document.getElementById('lwpf-bio-save').onclick = function () {
+      const bInp = document.getElementById('lwpf-bio-inp');
+      const val = String(bInp.value || '').trim().slice(0, 80);
+      if (typeof window.LW.setBio === 'function') window.LW.setBio(val);
+      else { st.bio = val; if (window.LW.save) window.LW.save(); }
+      sfxUI('claim');
+      msgEl.style.color = '#00e676'; msgEl.textContent = 'बायो सेव हो गया!';
+    };
+    document.getElementById('lwpf-uid-copy').onclick = function () {
       sfxUI('tip');
       copyTextSafe(myUid, 'MY UID', 'आपका UID कॉपी हो गया: ' + myUid);
     };
-
-    document.getElementById('lwf-uid-share').onclick = function () {
+    document.getElementById('lwpf-uid-share').onclick = function () {
       sfxUI('tip');
-      const txt = 'Laser Arena AR में मुझे फ्रेंड जोड़ो!\nमेरा नाम: ' + st.name + '\nमेरा UID: ' + myUid + '\n' + window.location.origin + window.location.pathname;
-      if (navigator.share) {
-        navigator.share({ title: 'Laser Arena AR UID', text: txt }).catch(function () {});
-      } else {
-        copyTextSafe(txt, 'SHARE UID', 'शेयर मैसेज कॉपी हो गया! WhatsApp पर पेस्ट करके भेजें।');
-      }
+      const txt = 'Laser Arena AR में मुझे फ्रेंड जोड़ो!\nनाम: ' + st.name + '\nUID: ' + myUid + '\n' + window.location.origin + window.location.pathname;
+      if (navigator.share) navigator.share({ title: 'Laser Arena AR UID', text: txt }).catch(function () {});
+      else copyTextSafe(txt, 'SHARE UID', 'शेयर मैसेज कॉपी हो गया! WhatsApp पर भेजें।');
     };
-
-    const addMsg = document.getElementById('lwf-add-msg');
-    document.getElementById('lwf-add-btn').onclick = function () {
-      const uidInp = document.getElementById('lwf-add-uid');
-      const nameInp = document.getElementById('lwf-add-name');
-      const res = window.LW.addFriendLocal(uidInp.value, nameInp.value);
-      if (res.ok) {
-        sfxUI('claim');
-        open('FRIENDS');
-      } else {
-        sfxUI('locked');
-        addMsg.style.color = '#f87171';
-        if (res.reason === 'SELF') addMsg.textContent = 'आप अपना खुद का UID नहीं जोड़ सकते।';
-        else if (res.reason === 'EXISTS') addMsg.textContent = 'यह दोस्त पहले से आपकी लिस्ट में है।';
-        else addMsg.textContent = 'कृपया सही UID डालें (जैसे LA-123456)।';
-      }
-    };
-
-    body.querySelectorAll('[data-frem]').forEach(function (btn) {
-      btn.onclick = function () {
-        sfxUI('back');
-        window.LW.removeFriendLocal(this.getAttribute('data-frem'));
-        open('FRIENDS');
-      };
-    });
   }
 
   function renderModesBody(body) {
@@ -948,7 +1244,6 @@
           '<button class="lw-btn-green" data-rm-create="' + c.id + '" style="width:100%;padding:9px 8px;font-size:12px;">' + esc(t('create_room')) + '</button>' +
           '<button class="lw-btn-dark" data-rm-join="' + c.id + '" style="width:100%;padding:8px 8px;font-size:12px;">' + esc(t('join_room')) + '</button></div>'
         : '';
-
       return (
         '<div class="lw-mode-card ' + c.cls + ' ' + (exp ? 'expanded' : '') + '" data-mode="' + c.id + '">' +
         '<div style="margin:auto 0;display:flex;align-items:center;justify-content:center;">' + getModeArtSVG(c.id) + '</div>' +
@@ -976,23 +1271,19 @@
         renderModesBody(body);
       };
     });
-
     body.querySelectorAll('[data-rm-create]').forEach(function (btn) {
       btn.onclick = function (e) {
         e.stopPropagation();
-        const m = this.getAttribute('data-rm-create');
         sfxUI('continue');
         const code = Math.random().toString(36).substring(2, 6).toUpperCase();
-        initHostRoom(m, code);
+        initHostRoom(this.getAttribute('data-rm-create'), code);
         open('SQUAD');
       };
     });
-
     body.querySelectorAll('[data-rm-join]').forEach(function (btn) {
       btn.onclick = function (e) {
         e.stopPropagation();
-        const m = this.getAttribute('data-rm-join');
-        openJoinCodeModal(m);
+        openJoinCodeModal(this.getAttribute('data-rm-join'));
       };
     });
   }
@@ -1012,12 +1303,11 @@
           : '<button class="lw-btn-dark" data-mute="' + esc(p.peerId) + '" style="padding:1px 5px;font-size:10px;">' + (muted ? '🔇' : (p.micOn ? '🎙️' : '🔊')) + '</button>') +
         '</div>' +
         '<div style="font-size:11px;font-weight:900;text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(p.name) + '</div>' +
-        '<div class="lw-sq-thumb" data-wthumb="' + esc(p.weapon || 'viper') + '" style="width:100%;flex:1;min-height:36px;display:flex;align-items:center;justify-content:center;overflow:hidden;"><div class="lw-thumb-shimmer"></div></div>' +
+        '<div class="lw-sq-thumb" data-wthumb="' + esc(p.weapon || 'spark9') + '" style="width:100%;flex:1;min-height:36px;display:flex;align-items:center;justify-content:center;overflow:hidden;"><div class="lw-thumb-shimmer"></div></div>' +
         '<div style="font-size:8.5px;font-weight:900;color:' + (isBravo ? '#fb7185' : '#facc15') + ';white-space:nowrap;">' + esc(roleTxt) + (isTeamMode ? (' • ' + p.team) : '') + '</div>' +
         '</div>'
       );
     }
-
     return (
       '<div class="lw-slot-empty ' + (aiBotsEnabled ? 'bot-slot' : '') + '">' +
       '<span style="font-size:18px;color:' + (aiBotsEnabled ? '#facc15' : '#38bdf8') + ';">' + (aiBotsEnabled ? '🤖' : '+') + '</span>' +
@@ -1033,12 +1323,9 @@
 
     const peerIds = Object.keys(net.peersInfo);
     const allPlayers = [Object.assign({}, getMyProfile(), { isMe: true })];
-    peerIds.forEach(function (pid) {
-      allPlayers.push(Object.assign({}, net.peersInfo[pid], { peerId: pid, isMe: false }));
-    });
+    peerIds.forEach(function (pid) { allPlayers.push(Object.assign({}, net.peersInfo[pid], { peerId: pid, isMe: false })); });
 
-    let alphaList = [];
-    let bravoList = [];
+    let alphaList = [], bravoList = [];
     if (isTeamMode) {
       allPlayers.forEach(function (p) {
         if (p.team === 'BRAVO' && bravoList.length < teamCap) bravoList.push(p);
@@ -1049,31 +1336,23 @@
 
     let gridHTML = '';
     if (isTeamMode) {
-      const aSlots = [];
-      const bSlots = [];
+      const aSlots = [], bSlots = [];
       for (let i = 0; i < teamCap; i++) aSlots.push(renderSlotCardHTML(alphaList[i], i + 1, false, true));
       for (let j = 0; j < teamCap; j++) bSlots.push(renderSlotCardHTML(bravoList[j], j + 1, true, true));
-
       gridHTML =
         '<div class="lw-squad-split">' +
-        '<div class="lw-team-panel alpha">' +
-        '<div class="lw-team-head" style="color:#38bdf8;"><span>TEAM ALPHA</span><span>' + alphaList.length + '/' + teamCap + '</span></div>' +
+        '<div class="lw-team-panel alpha"><div class="lw-team-head" style="color:#38bdf8;"><span>TEAM ALPHA</span><span>' + alphaList.length + '/' + teamCap + '</span></div>' +
         '<div class="lw-team-slots cols-' + teamCap + '">' + aSlots.join('') + '</div></div>' +
         '<div class="lw-vs-badge">VS</div>' +
-        '<div class="lw-team-panel bravo">' +
-        '<div class="lw-team-head" style="color:#fb7185;"><span>TEAM BRAVO</span><span>' + bravoList.length + '/' + teamCap + '</span></div>' +
-        '<div class="lw-team-slots cols-' + teamCap + '">' + bSlots.join('') + '</div></div>' +
-        '</div>';
+        '<div class="lw-team-panel bravo"><div class="lw-team-head" style="color:#fb7185;"><span>TEAM BRAVO</span><span>' + bravoList.length + '/' + teamCap + '</span></div>' +
+        '<div class="lw-team-slots cols-' + teamCap + '">' + bSlots.join('') + '</div></div></div>';
     } else {
       const fSlots = [];
       for (let k = 0; k < maxSlots; k++) fSlots.push(renderSlotCardHTML(allPlayers[k], k + 1, false, false));
       gridHTML = '<div class="lw-ffa-grid">' + fSlots.join('') + '</div>';
     }
 
-    const ruleSummary = roomMode === 'ONLINE_AR'
-      ? '2v2 • 5 ROUNDS (BO5) • NO RESPAWN'
-      : (roomMode === 'TEAMS' ? '3v3 • 5 MIN • 3s RESPAWN • NO FF' : '4P FFA • 5 MIN • 3s RESPAWN');
-
+    const ruleSummary = roomMode === 'ONLINE_AR' ? '2v2 • 5 ROUNDS (BO5) • NO RESPAWN' : (roomMode === 'TEAMS' ? '3v3 • 5 MIN • 3s RESPAWN • NO FF' : '4P FFA • 5 MIN • 3s RESPAWN');
     const isHost = roomRole === 'HOST';
 
     body.innerHTML =
@@ -1081,6 +1360,7 @@
       '<div style="display:flex;gap:6px;align-items:center;">' +
       '<button class="lw-btn-dark" id="lwsq-code" style="padding:5px 11px;font-size:11px;color:#fef08a;border-color:#facc15;white-space:nowrap;">CODE: ' + esc(roomCode) + ' 📋</button>' +
       '<button class="lw-btn-blue" id="lwsq-invite" style="padding:5px 10px;font-size:10px;white-space:nowrap;">📲 INVITE</button>' +
+      '<button class="lw-btn-dark" id="lwsq-friends" style="padding:5px 9px;font-size:10px;">👥</button>' +
       '</div>' +
       '<div style="font-size:11px;font-weight:900;color:#00e676;white-space:nowrap;">• ' + esc(net.statusText) + ' • ' + allPlayers.length + '/' + maxSlots + '</div>' +
       '<div style="display:flex;gap:6px;align-items:center;">' +
@@ -1088,6 +1368,7 @@
       (isTeamMode ? '<button class="lw-btn-blue" id="lwsq-sw" style="padding:5px 10px;font-size:10px;white-space:nowrap;">' + esc(t('switch_team')) + ' (' + myTeam + ')</button>' : '') +
       '</div></div>' +
       gridHTML +
+      buildSquadChatHTML() +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:10px;">' +
       '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
       '<button class="lw-ai-toggle-btn ' + (aiBotsEnabled ? 'on' : '') + '" id="lwsq-aibots">' +
@@ -1106,39 +1387,26 @@
         const wId = el.getAttribute('data-wthumb');
         window.LW.w3d.getThumbnail(wId).then(function (dataUrl) {
           if (!document.body.contains(el)) return;
-          if (dataUrl) {
-            el.innerHTML = '<img src="' + dataUrl + '" alt="' + esc(wId) + '" style="max-width:100%;max-height:54px;object-fit:contain;" />';
-          } else if (window.LW.weapons) {
-            el.innerHTML = window.LW.weapons.getWeaponSVG(wId);
-          }
+          if (dataUrl) el.innerHTML = '<img src="' + dataUrl + '" alt="' + esc(wId) + '" style="max-width:100%;max-height:54px;object-fit:contain;" />';
+          else if (window.LW.weapons) el.innerHTML = window.LW.weapons.getWeaponSVG(wId);
         });
       });
     }
 
-    net.onRosterChange = function () {
-      if (activeTab === 'SQUAD') renderSquadBody(body);
-    };
+    net.onRosterChange = function () { if (activeTab === 'SQUAD') renderSquadBody(body); };
+    bindSquadChatEvents(body);
 
-    document.getElementById('lwsq-code').onclick = function () {
-      sfxUI('tip');
-      copyTextSafe(roomCode, 'ROOM CODE', 'यह 4-अक्षर का Room Code दोस्तों को भेजें: ' + roomCode);
-    };
-
+    document.getElementById('lwsq-code').onclick = function () { sfxUI('tip'); copyTextSafe(roomCode, 'ROOM CODE', 'यह 4-अक्षर का Room Code दोस्तों को भेजें: ' + roomCode); };
+    document.getElementById('lwsq-friends').onclick = openFriendsDrawer;
     document.getElementById('lwsq-invite').onclick = function () {
       sfxUI('tip');
       const link = buildInviteURL(roomCode, roomMode);
       const label = roomMode === 'ONLINE_AR' ? 'Clash 3D (2v2)' : (roomMode === 'TEAMS' ? 'Teams (3v3)' : 'Free For All');
       const txt = 'Laser Arena AR (' + label + ') में मेरे साथ खेलो!\nRoom Code: ' + roomCode + '\nसीधे जॉइन करने के लिए क्लिक करें:\n' + link;
-      if (navigator.share) {
-        navigator.share({ title: 'Laser Arena AR Invite', text: txt, url: link }).catch(function () {});
-      } else {
-        copyTextSafe(txt, 'INVITE LINK', 'इनवाइट लिंक कॉपी हो गया! WhatsApp पर भेजें:\n' + link);
-      }
+      if (navigator.share) navigator.share({ title: 'Laser Arena AR Invite', text: txt, url: link }).catch(function () {});
+      else copyTextSafe(txt, 'INVITE LINK', 'इनवाइट लिंक कॉपी हो गया! WhatsApp पर भेजें:\n' + link);
     };
-
-    document.getElementById('lwsq-mic').onclick = function () {
-      toggleMic();
-    };
+    document.getElementById('lwsq-mic').onclick = function () { toggleMic(); };
 
     const swBtn = document.getElementById('lwsq-sw');
     if (swBtn) {
@@ -1158,10 +1426,7 @@
     }
 
     document.getElementById('lwsq-aibots').onclick = function () {
-      if (roomRole !== 'HOST') {
-        sfxUI('locked');
-        return;
-      }
+      if (roomRole !== 'HOST') { sfxUI('locked'); return; }
       aiBotsEnabled = !aiBotsEnabled;
       sfxUI(aiBotsEnabled ? 'toggle_on' : 'toggle_off');
       broadcast({ type: 'ai_bots_update', aiBots: aiBotsEnabled });
@@ -1187,37 +1452,26 @@
     const inv = window.LW._pendingInvite;
     window.LW._pendingInvite = null;
     if (window.history && window.history.replaceState) {
-      try {
-        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-      } catch (e) {}
+      try { window.history.replaceState(null, '', window.location.pathname + window.location.hash); } catch (e) {}
     }
     const allowed = ['FFA', 'TEAMS', 'ONLINE_AR'];
     const m = allowed.indexOf(inv.mode) !== -1 ? inv.mode : 'TEAMS';
     if (inv.code && inv.code.length === 4) {
-      verifyAndJoinRoom(
-        m,
-        inv.code,
-        function () { open('SQUAD'); },
-        function (errMsg) {
-          if (window.LW && window.LW.ui) {
-            window.LW.ui.showAlert(errMsg, 'INVITE EXPIRED');
-          }
-          open('HOME');
-        }
-      );
+      verifyAndJoinRoom(m, inv.code, function () { open('SQUAD'); }, function (errMsg) {
+        if (window.LW && window.LW.ui) window.LW.ui.showAlert(errMsg, 'INVITE EXPIRED');
+        open('HOME');
+      });
       return true;
     }
     return false;
   }
 
   function open(tab) {
+    injectLobbyV37CSS();
     cleanupHomeViewer();
 
-    if ((!tab || tab === 'HOME') && consumePendingInvite()) {
-      activeTab = 'MODES';
-    } else {
-      activeTab = tab || 'HOME';
-    }
+    if ((!tab || tab === 'HOME') && consumePendingInvite()) activeTab = 'MODES';
+    else activeTab = tab || 'HOME';
 
     const scr = ensureShell();
     scr.innerHTML = renderTopNav() + '<div class="lw-lobby-body" id="lw-lobby-body"></div>';
@@ -1230,35 +1484,12 @@
         else open('HOME');
       };
     }
-
     const rankHex = document.getElementById('hud-rank-hex');
-    if (rankHex) {
-      rankHex.onclick = function () {
-        cleanupHomeViewer();
-        if (window.LW.ranks) window.LW.ranks.open(function () { open(activeTab); });
-      };
-    }
-
+    if (rankHex) rankHex.onclick = function () { cleanupHomeViewer(); if (window.LW.ranks) window.LW.ranks.open(function () { open(activeTab); }); };
     const coinPlus = document.getElementById('lwn-coin-plus');
-    if (coinPlus) {
-      coinPlus.onclick = function () {
-        cleanupHomeViewer();
-        if (window.LW.wheel) window.LW.wheel.open(function () { open(activeTab); });
-      };
-    }
-
+    if (coinPlus) coinPlus.onclick = function () { cleanupHomeViewer(); if (window.LW.wheel) window.LW.wheel.open(function () { open(activeTab); }); };
     const gearBtn = document.getElementById('lwn-gear');
-    if (gearBtn) {
-      gearBtn.onclick = function () {
-        sfxUI('tab');
-        cleanupHomeViewer();
-        if (window.LW.settings && typeof window.LW.settings.open === 'function') {
-          window.LW.settings.open();
-        } else if (typeof window.switchLobbyTab === 'function') {
-          window.switchLobbyTab('SETTINGS');
-        }
-      };
-    }
+    if (gearBtn) gearBtn.onclick = function () { sfxUI('tab'); cleanupHomeViewer(); if (window.LW.settings) window.LW.settings.open(); };
 
     scr.querySelectorAll('.lw-nav-tab').forEach(function (el) {
       el.onclick = function () {
@@ -1274,24 +1505,31 @@
     else if (activeTab === 'ARMORY' && window.LW.armory) window.LW.armory.renderArmoryInto(body);
     else if (activeTab === 'STANDINGS' && window.LW.standings) window.LW.standings.renderInto(body);
     else if (activeTab === 'STORE' && window.LW.store) window.LW.store.renderInto(body);
-    else if (activeTab === 'FRIENDS') renderFriendsBody(body);
+    else if (activeTab === 'PROFILE') renderProfileBody(body);
     else if (activeTab === 'MODES') renderModesBody(body);
     else if (activeTab === 'SQUAD') renderSquadBody(body);
   }
 
+  // Vault में कपड़ा बदलने पर होम व प्रोफ़ाइल पुतला + PeerJS तुरंत सिंक करें!
+  window.addEventListener('lw:vault-updated', function () {
+    const vIds = getMyVaultIDs();
+    const resolved = resolveVaultLoadout(vIds);
+    const myId = String(getMyProfile().id || 'self');
+    if (activeHomeSquad) activeHomeSquad.updateMemberLoadout(myId, resolved);
+    if (activeProfileChar) activeProfileChar.updateLoadout(resolved);
+    broadcast({ type: 'vault_update', vault: vIds });
+  });
+
+  window.addEventListener('lw:coins-updated', function (ev) {
+    const c = ev && ev.detail ? ev.detail.coins : (window.LW.state ? window.LW.state.coins : '');
+    const el = document.getElementById('hud-coins');
+    if (el && c !== '') el.textContent = String(c);
+  });
+
   window.switchLobbyTab = function (tab) {
-    if (tab === 'RANKS' && window.LW.ranks) {
-      cleanupHomeViewer();
-      window.LW.ranks.open(function () { open('HOME'); });
-      return;
-    }
-    if (tab === 'SETTINGS') {
-      cleanupHomeViewer();
-      if (window.LW && window.LW.settings && typeof window.LW.settings.open === 'function') {
-        window.LW.settings.open();
-      }
-      return;
-    }
+    if (tab === 'FRIENDS') { openFriendsDrawer(); return; }
+    if (tab === 'RANKS' && window.LW.ranks) { cleanupHomeViewer(); window.LW.ranks.open(function () { open('HOME'); }); return; }
+    if (tab === 'SETTINGS') { cleanupHomeViewer(); if (window.LW.settings) window.LW.settings.open(); return; }
     open(tab || 'HOME');
   };
 
@@ -1306,9 +1544,10 @@
   });
   window.LW.lobby = {
     open: open,
+    openFriendsDrawer: openFriendsDrawer,
+    closeFriendsDrawer: closeFriendsDrawer,
+    showIncomingInvitePopup: showIncomingInvitePopup,
     cleanupHomeViewer: cleanupHomeViewer,
-    getRoomInfo: function () {
-      return { mode: roomMode, role: roomRole, code: roomCode, team: myTeam, aiBots: aiBotsEnabled };
-    }
+    getRoomInfo: function () { return { mode: roomMode, role: roomRole, code: roomCode, team: myTeam, aiBots: aiBotsEnabled }; }
   };
 })();

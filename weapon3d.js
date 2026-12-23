@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.6 (Async-Safe TextureLoader, Auto Broken-Image GLB Recovery for Kodiak, DRACOLoader /gltf/, Safe Dispose) */
+/* weapon3d.js - Laser Arena AR v3.7 (models/ Paths, KODIAK Removed, 3D Bounding Sphere Fit + near=0.02, Finish Thumbnails & Safe Dispose) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -156,7 +156,7 @@
       throw new Error('HTML page returned (check path/404)');
     }
     if (/^\s*\{/.test(headStr)) {
-      return; // JSON glTF fallback
+      return;
     }
     throw new Error('Invalid GLB header (' + buf.byteLength + ' B): ' + url);
   }
@@ -175,7 +175,7 @@
     return raw;
   }
 
-  // Forces Three.js r128 GLTFParser to use TextureLoader for the ENTIRE async parse lifecycle
+  // पूरे async parse के दौरान TextureLoader सुरक्षित रखें
   function parseWithTextureLoader(buf, basePath, url) {
     return new Promise(function (resolve, reject) {
       const loader = getGLTFLoader();
@@ -201,18 +201,15 @@
     });
   }
 
-  // Clean GLB v2 sanitizer: preserves full 3D mesh/bones/animations if embedded texture fails/OOMs on Android
+  // टूटे टेक्सचर/OOM वाले GLB से सिर्फ़ इमेज हटाकर मेश, बोन और एनिमेशन बचाए रखें
   function stripBrokenGLBImages(buf) {
     try {
       if (typeof TextDecoder === 'undefined' || typeof TextEncoder === 'undefined') return null;
       if (!buf || buf.byteLength < 20) return null;
 
       const view = new DataView(buf);
-      const magic = view.getUint32(0, true);
-      if (magic !== 0x46546C67) return null;
-
-      const version = view.getUint32(4, true);
-      if (version !== 2) return null;
+      if (view.getUint32(0, true) !== 0x46546C67) return null;
+      if (view.getUint32(4, true) !== 2) return null;
 
       const jsonLen = view.getUint32(12, true);
       const jsonType = view.getUint32(16, true);
@@ -323,7 +320,6 @@
         return gltf;
       } catch (parseErr) {
         const msg = parseErr && parseErr.message ? String(parseErr.message) : '';
-        // Retry with stripped images for ANY texture/decode/WebP/KTX2/OOM error (skip only meshopt/draco)
         if (!/meshopt|dracoloader missing/i.test(msg)) {
           console.warn('[w3d] GLB texture/parse retry with gunmetal fallback:', url, msg);
           const stripped = stripBrokenGLBImages(buf);
@@ -363,11 +359,13 @@
     }
   }
 
+  // सभी 8 गनों का एकीकृत models/ पथ (KODIAK पूरी तरह हटी)
   function getWeaponGLBPath(weaponId) {
-    const id = String(weaponId || 'viper').toLowerCase();
+    const id = String(weaponId || 'spark9').toLowerCase();
+    const mapped = (window.LW && window.LW.weapons && window.LW.weapons.MODEL_PATHS && window.LW.weapons.MODEL_PATHS[id]) || null;
     return {
-      primary: './' + id + '.glb',
-      fallback: id === 'kodiak' ? './Kodiak.glb' : null
+      primary: mapped || ('models/' + id + '.glb'),
+      fallback: null
     };
   }
 
@@ -797,21 +795,27 @@
     };
   }
 
+  // 3D Bounding Sphere + camera.near = 0.02 — घूमते समय मॉडल किसी भी कोण से नहीं कटेगा
   function fitCameraToObject(camera, obj, padding) {
     const THREE = window.THREE;
     obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
+    if (box.isEmpty()) return;
+
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const center = sphere.center;
+    const radius = Math.max(0.15, sphere.radius);
 
     const vFov = THREE.MathUtils.degToRad(camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (camera.aspect || 1));
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.25, camera.aspect || 1));
+    const minHalfFov = Math.min(vFov, hFov) * 0.5;
+    const dist = (radius / Math.sin(minHalfFov)) * (padding || 1.04);
 
-    const distH = (size.y * 0.5) / Math.tan(vFov / 2);
-    const distW = (size.x * 0.5) / Math.tan(hFov / 2);
-    const dist = Math.max(distH, distW) * (padding || 1.18) + (size.z * 0.35);
+    camera.near = 0.02;
+    camera.far = Math.max(60, dist + radius * 4);
+    camera.updateProjectionMatrix();
 
-    camera.position.set(center.x, center.y, Math.max(1.25, dist));
+    camera.position.set(center.x, center.y, center.z + Math.max(radius + 0.25, dist));
     camera.lookAt(center);
   }
 
@@ -838,7 +842,7 @@
     let resizeObs = null;
     const activeBeams = [];
 
-    let curWeaponId = o.weaponId || 'viper';
+    let curWeaponId = o.weaponId || 'spark9';
     let curFinish = o.finish || 'FACTORY';
     let curParts = o.parts || {};
     let curCharm = o.charm || null;
@@ -869,7 +873,7 @@
       const THREE = window.THREE;
       if (!renderer) {
         scene = new THREE.Scene();
-        camera = new THREE.PerspectiveCamera(36, 1.6, 0.08, 60);
+        camera = new THREE.PerspectiveCamera(36, 1.6, 0.02, 60);
 
         try {
           renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
@@ -914,7 +918,7 @@
 
         if (typeof ResizeObserver !== 'undefined') {
           resizeObs = new ResizeObserver(function () {
-            if (updateSize() && activeRig) fitCameraToObject(camera, pivot, o.fillPadding || 1.18);
+            if (updateSize() && activeRig) fitCameraToObject(camera, pivot, o.fillPadding || 1.04);
           });
           resizeObs.observe(containerEl);
         }
@@ -973,7 +977,7 @@
         requestAnimationFrame(function () {
           if (!isAlive || !activeRig) return;
           updateSize();
-          fitCameraToObject(camera, pivot, o.fillPadding || 1.18);
+          fitCameraToObject(camera, pivot, o.fillPadding || 1.04);
           if (loaderEl) loaderEl.style.display = 'none';
           if (typeof o.onReady === 'function') o.onReady();
         });
@@ -985,6 +989,7 @@
             'MODEL LOAD FAILED<br><span style="font-size:9px;color:#cbd5e1;font-family:sans-serif;">' +
             reason + '</span></div>';
         }
+        if (typeof o.onError === 'function') o.onError(err);
       }
     }
 
@@ -1084,26 +1089,26 @@
     const scene = new THREE.Scene();
     const envRT = createStudioEnvironment(thumbRenderer, scene, 1.02);
     addStudioLights(scene, 1.0);
-    const camera = new THREE.PerspectiveCamera(34, 280 / 160, 0.1, 40);
+    const camera = new THREE.PerspectiveCamera(34, 280 / 160, 0.02, 40);
 
     while (thumbQueue.length > 0) {
       const task = thumbQueue.shift();
-      if (thumbCache[task.weaponId]) {
-        task.resolve(thumbCache[task.weaponId]);
+      if (thumbCache[task.cacheKey]) {
+        task.resolve(thumbCache[task.cacheKey]);
         continue;
       }
       try {
-        const rig = await buildWeaponRig(task.weaponId, { finish: 'FACTORY', targetLength: 2.1 });
+        const rig = await buildWeaponRig(task.weaponId, { finish: task.finishId, targetLength: 2.1 });
         const piv = new THREE.Group();
         piv.rotation.y = -Math.PI / 2.25;
         piv.rotation.x = 0.06;
         piv.add(rig.group);
         scene.add(piv);
 
-        fitCameraToObject(camera, piv, 1.15);
+        fitCameraToObject(camera, piv, 1.04);
         thumbRenderer.render(scene, camera);
         const dataUrl = thumbRenderer.domElement.toDataURL('image/png');
-        thumbCache[task.weaponId] = dataUrl;
+        thumbCache[task.cacheKey] = dataUrl;
 
         scene.remove(piv);
         rig.dispose();
@@ -1121,11 +1126,13 @@
     thumbWorkerActive = false;
   }
 
-  function getThumbnail(weaponId) {
-    const id = String(weaponId || 'viper').toLowerCase();
-    if (thumbCache[id]) return Promise.resolve(thumbCache[id]);
+  function getThumbnail(weaponId, finishId) {
+    const id = String(weaponId || 'spark9').toLowerCase();
+    const fin = String(finishId || 'FACTORY').toUpperCase();
+    const cacheKey = id + '__' + fin;
+    if (thumbCache[cacheKey]) return Promise.resolve(thumbCache[cacheKey]);
     return new Promise(function (resolve) {
-      thumbQueue.push({ weaponId: id, resolve: resolve });
+      thumbQueue.push({ weaponId: id, finishId: fin, cacheKey: cacheKey, resolve: resolve });
       processThumbQueue();
     });
   }
