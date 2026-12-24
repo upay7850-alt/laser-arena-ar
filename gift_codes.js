@@ -1,24 +1,9 @@
-/* gift_codes.js - Laser Arena AR v3.9.6 (ADDED: BONUS6000 Active Once Per Account/Device, Retired BONUS3000 -> active:false; 7 Active Guns, 5 PBR Skins, 8 Charms & Safe Grant Check Preserved) */
+/* gift_codes.js - Laser Arena AR v4.0.0 (Server-Verified Anti-Cheat Gift Codes via Supabase claim_gift_code RPC + Immediate Cloud Save) */
 (function () {
   const DEVICE_CLAIM_KEY = 'lw_gift_device_claims_v1';
   const VAULT_TYPES = { DRESS: 'OUTFIT', SHIRT: 'SHIRT', PANT: 'PANT', MASK: 'MASK', HAIR: 'HAIR', EMOTE: 'EMOTE' };
 
-  /* =====================================================================
-     यहाँ नए GIFT CODES जोड़ें या बदलें (Edit only this list on GitHub!)
-     type के विकल्प:
-       'COINS'     -> val में टोकन संख्या लिखें (जैसे 1000)
-       'WEAPON'    -> val: 'spark9' | 'magno8' | 'blitz5' | 'kronos' | 'voltex' | 'breaker' | 'swarm40'
-       'SKIN'      -> val: 'CARBON_WEAVE' | 'GUNMETAL_GOLD' | 'TACTICAL_SPLINTER' | 'OBSIDIAN_EMBER'
-       'TRACER'    -> val: 'COBALT' | 'TEAL' | 'SIGNAL' | 'VIOLET' | 'EMERALD' | 'SEAFOAM' | 'CRIMSON' | 'SUNSET' | 'PRISM_PULSE'
-       'CHARM'     -> val: 'DOG_TAG' | 'HEX_NUT' | 'DICE' | 'SHELL' | 'STAR' | 'VOLT_BOLT' | 'DRONE_PROP' | 'CROWN'
-       'GADGET'    -> val: 'grenade' | 'flashbang' | 'smoke'
-       'CARD'      -> val: 'STATIC' | 'FIELD_DAY' | 'GRID' | 'DRONE_SWARM' | 'ROYAL_GOLD' | 'LOW_TIDE' | 'BOARDWALK' | 'TRAILHEAD' | 'SWITCHBACK' | 'CONTOUR' | 'HORIZON'
-       'EFFECT'    -> val: 'SHOCKWAVE' | 'SCANLINE' | 'SOLAR_FLARE' | 'GOLDEN_AURA' | 'STATIC_BURST' | 'ANIME_SLASH' | 'VOID_VORTEX'
-       'EMOTE'     -> val: 'EMOTE_1' | 'EMOTE_2' | 'EMOTE_3'
-       'GOLD_PASS' -> val: true (Light Pass Gold अनलॉक करने के लिए)
-     uidOnly: '' (खाली रखें तो सब क्लेम कर सकते हैं, या किसी खास खिलाड़ी का UID जैसे 'LA-123456' लिखें)
-     active:  true (चालू) | false (बंद)
-     ===================================================================== */
+  /* स्थानीय संदर्भ सूची (मुख्य वेरिफिकेशन Supabase की gift_codes टेबल व claim_gift_code RPC से होती है) */
   const GIFT_CODES = {
     'BONUS6000': { type: 'COINS',  val: 6000,             label: '6000 Golden C Tokens',   active: true,  uidOnly: '' },
     'BONUS3000': { type: 'COINS',  val: 3000,             label: '3000 Golden C Tokens',   active: false, uidOnly: '' },
@@ -68,15 +53,10 @@
     } catch (e) {}
   }
 
-  function redeem(rawCode) {
+  async function redeem(rawCode) {
     const code = normalizeCode(rawCode);
     if (!code) {
       return { ok: false, title: 'GIFT CODE', msg: 'कृपया पहले सही Gift Code डालें!' };
-    }
-
-    const entry = GIFT_CODES[code];
-    if (!entry || !entry.active) {
-      return { ok: false, title: 'INVALID CODE', msg: 'यह Gift Code गलत है या बंद हो चुका है।' };
     }
 
     const LW = window.LW;
@@ -84,38 +64,89 @@
       return { ok: false, title: 'ERROR', msg: 'गेम डेटा लोड नहीं हुआ, कृपया दोबारा कोशिश करें।' };
     }
 
-    if (entry.uidOnly) {
+    const localMeta = GIFT_CODES[code] || null;
+    if (localMeta && localMeta.uidOnly) {
       const myUid = String(typeof LW.getUID === 'function' ? LW.getUID() : (LW.state.uid || LW.state.id || '')).trim().toUpperCase();
-      if (myUid !== String(entry.uidOnly).trim().toUpperCase()) {
-        return { ok: false, title: 'RESTRICTED', msg: 'यह Gift Code केवल खास UID (' + entry.uidOnly + ') के लिए है।' };
+      if (myUid !== String(localMeta.uidOnly).trim().toUpperCase()) {
+        return { ok: false, title: 'RESTRICTED', msg: 'यह Gift Code केवल खास UID (' + localMeta.uidOnly + ') के लिए है।' };
       }
     }
 
-    if (!Array.isArray(LW.state.claimedGifts)) {
-      LW.state.claimedGifts = [];
+    const B = LW.backend;
+    if (B && typeof B.isConfigured === 'function' && B.isConfigured()) {
+      if (typeof B.isSignedIn === 'function' && !B.isSignedIn()) {
+        return {
+          ok: false,
+          title: 'GOOGLE LOGIN REQUIRED',
+          msg: 'Gift Code क्लेम करने के लिए पहले Settings → ACCOUNT से Google लॉगिन करें!'
+        };
+      }
+
+      const rpcRes = await B.claimGiftCode(code);
+      if (!rpcRes || !rpcRes.ok) {
+        const reason = rpcRes && rpcRes.reason ? rpcRes.reason : 'INVALID_CODE';
+        if (reason === 'AUTH_REQUIRED') {
+          return { ok: false, title: 'LOGIN REQUIRED', msg: 'कृपया पहले Google से लॉगिन करें!' };
+        }
+        if (reason === 'ALREADY_CLAIMED') {
+          if (!Array.isArray(LW.state.claimedGifts)) LW.state.claimedGifts = [];
+          if (LW.state.claimedGifts.indexOf(code) === -1) {
+            LW.state.claimedGifts.push(code);
+            if (typeof LW.save === 'function') LW.save(true);
+          }
+          return { ok: false, title: 'ALREADY CLAIMED', msg: 'आप यह Gift Code अपने इस Google खाते पर पहले ही क्लेम कर चुके हैं!' };
+        }
+        if (reason === 'EXPIRED') {
+          return { ok: false, title: 'EXPIRED CODE', msg: 'यह Gift Code बंद हो चुका है।' };
+        }
+        if (reason === 'NETWORK') {
+          return { ok: false, title: 'NETWORK ERROR', msg: 'सर्वर से संपर्क नहीं हो पाया, इंटरनेट जांचकर दोबारा कोशिश करें।' };
+        }
+        return { ok: false, title: 'INVALID CODE', msg: 'यह Gift Code गलत है या उपलब्ध नहीं है।' };
+      }
+
+      const rawType = String(rpcRes.reward_type || (localMeta && localMeta.type) || '').trim().toUpperCase();
+      const type = rawType === 'FINISH' ? 'SKIN' : rawType;
+      const val = (rpcRes.reward_val !== undefined && rpcRes.reward_val !== null)
+        ? (type === 'COINS' ? Number(rpcRes.reward_val) : String(rpcRes.reward_val))
+        : (localMeta && localMeta.val);
+      const lbl = rpcRes.label || (localMeta && localMeta.label) || String(val);
+
+      return applyRewardAndSave(LW, code, type, val, lbl, true);
     }
 
+    // ऑफ़लाइन फ़ॉलबैक (केवल जब बैकएंड कॉन्फ़िगर न हो)
+    if (!localMeta || !localMeta.active) {
+      return { ok: false, title: 'INVALID CODE', msg: 'यह Gift Code गलत है या बंद हो चुका है।' };
+    }
+
+    if (!Array.isArray(LW.state.claimedGifts)) LW.state.claimedGifts = [];
     const devClaims = getDeviceClaims();
     if (LW.state.claimedGifts.indexOf(code) !== -1 || devClaims.indexOf(code) !== -1) {
       return { ok: false, title: 'ALREADY CLAIMED', msg: 'आप यह Gift Code पहले ही क्लेम कर चुके हैं!' };
     }
 
-    const type = String(entry.type || '').trim().toUpperCase();
-    const lbl = entry.label || entry.val;
+    const type = String(localMeta.type || '').trim().toUpperCase();
+    const lbl = localMeta.label || localMeta.val;
+    return applyRewardAndSave(LW, code, type, localMeta.val, lbl, false);
+  }
+
+  async function applyRewardAndSave(LW, code, type, val, lbl, pushCloudNow) {
+    if (!Array.isArray(LW.state.claimedGifts)) LW.state.claimedGifts = [];
     let grantRes = { ok: true, duplicate: false, bonusCoins: 0 };
 
     if (VAULT_TYPES[type]) {
-      if (LW.vault && typeof LW.vault.isUnlocked === 'function' && LW.vault.isUnlocked(type, entry.val)) {
+      if (LW.vault && typeof LW.vault.isUnlocked === 'function' && LW.vault.isUnlocked(type, val)) {
         grantRes = { ok: true, duplicate: true, bonusCoins: 100 };
         addBonusCoins(LW, 100);
       } else if (LW.vault && typeof LW.vault.unlockItem === 'function') {
-        const unlockedOk = LW.vault.unlockItem(type, entry.val);
+        const unlockedOk = LW.vault.unlockItem(type, val);
         grantRes = { ok: unlockedOk !== false, duplicate: false, bonusCoins: 0 };
         try {
-          window.dispatchEvent(new CustomEvent('lw:vault-updated', { detail: { category: type, id: entry.val } }));
+          window.dispatchEvent(new CustomEvent('lw:vault-updated', { detail: { category: type, id: val } }));
         } catch (e) {}
       } else if (typeof LW.grantReward === 'function') {
-        grantRes = LW.grantReward({ type: type, id: entry.val, val: entry.val }) || { ok: false };
+        grantRes = LW.grantReward({ type: type, id: val, val: val }) || { ok: false };
       }
     } else if (type === 'GOLD_PASS') {
       if (LW.state.pass && LW.state.pass.isGold) {
@@ -128,24 +159,27 @@
         if (LW.state.pass) LW.state.pass.isGold = true;
       }
     } else if (typeof LW.grantReward === 'function') {
-      grantRes = LW.grantReward({ type: type, val: entry.val, id: entry.val }) || { ok: false };
+      grantRes = LW.grantReward({ type: type, val: val, id: val }) || { ok: false };
     } else if (type === 'COINS') {
-      addBonusCoins(LW, Number(entry.val) || 0);
+      addBonusCoins(LW, Number(val) || 0);
     }
 
-    // Never mark a code claimed if grantReward failed (e.g., invalid/retired ID)
     if (grantRes && grantRes.ok === false) {
       return { ok: false, title: 'REWARD ERROR', msg: 'यह इनाम अभी उपलब्ध नहीं है, कृपया बाद में प्रयास करें।' };
     }
 
-    LW.state.claimedGifts.push(code);
+    if (LW.state.claimedGifts.indexOf(code) === -1) LW.state.claimedGifts.push(code);
     saveDeviceClaim(code);
-    if (typeof LW.save === 'function') LW.save();
+
+    if (typeof LW.save === 'function') LW.save(true);
+    if (pushCloudNow && LW.backend && typeof LW.backend.pushCloudStateNow === 'function' && typeof LW.exportState === 'function') {
+      await LW.backend.pushCloudStateNow(LW.exportState());
+    }
     if (type === 'COINS' || grantRes.duplicate) emitCoinUpdate(LW);
 
     let destMsg = '';
     if (type === 'COINS') {
-      destMsg = '+' + entry.val + ' Golden C टोकन आपके बैलेंस में जुड़ गए!';
+      destMsg = '+' + val + ' Golden C टोकन आपके बैलेंस में जुड़ गए!';
     } else if (grantRes.duplicate) {
       destMsg = lbl + ' पहले से मौजूद था, इसलिए +' + (grantRes.bonusCoins || 100) + ' C बोनस मिल गए!';
     } else if (VAULT_TYPES[type]) {
@@ -176,7 +210,7 @@
       title: 'GIFT CLAIMED!',
       msg: destMsg,
       type: type,
-      val: entry.val
+      val: val
     };
   }
 

@@ -1,4 +1,4 @@
-/* onboarding_v2.js - Laser Arena AR v3.9.3 (Splash, Login, 15-Lang Picker, Safety Cards & Camera-Only Permission Flow; Unused Location Removed) */
+/* onboarding_v2.js - Laser Arena AR v4.0.0 (Live Supabase Google OAuth Splash Sync, Async Google Sign-In, Logout Landing Screen & Camera-Only Permission Flow) */
 (function () {
   function t(key, vars) {
     if (window.LW && window.LW.i18n && typeof window.LW.i18n.t === 'function') {
@@ -308,12 +308,16 @@
   }
 
   function renderSplash() {
+    const B = window.LW && window.LW.backend;
+    const returningOAuth = !!(B && typeof B.isOAuthReturning === 'function' && B.isOAuthReturning());
+    const statusLabel = returningOAuth ? 'SYNCING GOOGLE ACCOUNT...' : 'LOADING ARENA...';
+
     const el = ensureRoot();
     el.innerHTML =
       '<div class="lw-screen active lw-splash-screen" style="z-index:35;">' +
       '<div class="lw-splash-vignette"></div>' +
       '<div class="lw-splash-footer">' +
-      '<div class="font-hud" style="font-size:12px;font-weight:900;color:#7dd3fc;letter-spacing:2px;text-shadow:0 2px 8px #000;">LOADING ARENA...</div>' +
+      '<div class="font-hud" style="font-size:12px;font-weight:900;color:#7dd3fc;letter-spacing:2px;text-shadow:0 2px 8px #000;">' + statusLabel + '</div>' +
       '<div class="lw-splash-bar"><div class="lw-splash-fill" id="lw-sp-fill"></div></div>' +
       '</div></div>';
 
@@ -326,14 +330,29 @@
       if (bar) bar.style.width = '100%';
     }, 60);
 
-    setTimeout(function () {
+    const minDelay = new Promise(function (resolve) {
+      setTimeout(resolve, returningOAuth ? 750 : 1350);
+    });
+
+    const backendWait = (B && typeof B.whenReady === 'function')
+      ? Promise.race([
+          B.whenReady().catch(function () { return false; }),
+          new Promise(function (resolve) { setTimeout(resolve, 6500); })
+        ])
+      : Promise.resolve(false);
+
+    Promise.all([minDelay, backendWait]).then(function () {
       const st = window.LW && window.LW.state;
-      if (st && st.onboarded) {
+      const signedIn = !!(B && typeof B.isSignedIn === 'function' && B.isSignedIn());
+
+      if (signedIn || (st && st.onboarded)) {
         finishToLobby();
+      } else if (returningOAuth) {
+        renderLoginScreen();
       } else {
         renderLanguageScreen();
       }
-    }, 1350);
+    });
   }
 
   function renderLanguageScreen() {
@@ -493,25 +512,48 @@
       '<div class="font-hud" style="font-size:32px;font-weight:900;letter-spacing:1.5px;text-align:center;">LASER ARENA <span style="color:#00e676;">AR</span></div>' +
       '<button class="lw-google-btn" id="lw-btn-google">' +
       '<svg width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.6h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>' +
-      '<span>' + esc(t('continue_google')) + '</span>' +
+      '<span id="lw-google-lbl">' + esc(t('continue_google')) + '</span>' +
       '</button>' +
       '<div id="lw-btn-guest" style="color:#f1f5f9;font-size:15px;font-weight:800;cursor:pointer;padding:6px 14px;text-decoration:underline;">' + esc(t('play_guest')) + '</div>' +
       '</div></div>';
 
-    document.getElementById('lw-btn-google').onclick = function () {
-      if (window.LW && window.LW.backend) {
-        const res = window.LW.backend.signInWithGoogle();
-        if (res && res.ok) {
-          sfxUI('continue');
-          return;
-        }
+    const gBtn = document.getElementById('lw-btn-google');
+    const gLbl = document.getElementById('lw-google-lbl');
+    gBtn.onclick = async function () {
+      const B = window.LW && window.LW.backend;
+      if (!B || (typeof B.isConfigured === 'function' && !B.isConfigured())) {
+        sfxUI('locked');
+        showAlert(t('google_soon'), 'GOOGLE LOGIN');
+        return;
       }
+      sfxUI('continue');
+      gBtn.disabled = true;
+      gBtn.style.opacity = '0.75';
+      if (gLbl) gLbl.textContent = 'CONNECTING GOOGLE...';
+      try {
+        const res = await B.signInWithGoogle();
+        if (res && res.ok) return;
+      } catch (e) {}
+      gBtn.disabled = false;
+      gBtn.style.opacity = '1';
+      if (gLbl) gLbl.textContent = t('continue_google');
       sfxUI('locked');
-      showAlert(t('google_soon'), 'GOOGLE LOGIN');
+      showAlert('Google लॉगिन शुरू नहीं हो सका। कृपया इंटरनेट जांचकर दोबारा प्रयास करें।', 'GOOGLE LOGIN');
     };
+
     document.getElementById('lw-btn-guest').onclick = function () {
       sfxUI('continue');
-      checkExistingPermissions().then(renderGameAccess);
+      checkExistingPermissions().then(function () {
+        if (camGranted) {
+          if (window.LW && window.LW.state) {
+            window.LW.state.onboarded = true;
+            if (typeof window.LW.save === 'function') window.LW.save();
+          }
+          finishToLobby();
+        } else {
+          renderGameAccess();
+        }
+      });
     };
   }
 
@@ -694,6 +736,7 @@
   window.LW.onboarding = {
     start: renderSplash,
     openLanguageScreen: renderLanguageScreen,
+    openLoginScreen: renderLoginScreen,
     openLanguagePicker: openLanguagePicker,
     openPlaySafeModal: openPlaySafeModal,
     getShakaHandSVG: getShakaHandSVG,

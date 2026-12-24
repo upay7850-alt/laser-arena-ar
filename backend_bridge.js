@@ -1,12 +1,8 @@
-/* backend_bridge.js - Laser Arena AR v3.9.0 (Friend Requests Inbox, Exact UID Lookup, Supabase-Ready Hooks, Local Pending Fallback & Play Billing Bridge) */
+/* backend_bridge.js - Laser Arena AR v4.0.0 (Live Supabase Auth + Google OAuth, Publishable Key Safe, Two-Way Cloud Save, Friends/Requests/Invites Realtime & Anti-Cheat Gift Code RPC) */
 (function () {
-  // =========================================================================
-  // FUTURE SETUP: जब Supabase जोड़ना हो तो बस नीचे URL और ANON KEY पेस्ट करें।
-  // तब तक गेम बिना किसी नेटवर्क एरर के 100% लोकल + PeerJS लाइव पर चलेगा।
-  // =========================================================================
   const BACKEND_CONFIG = {
-    SUPABASE_URL: '',       // उदाहरण: 'https://your-project-id.supabase.co'
-    SUPABASE_ANON_KEY: '',  // उदाहरण: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+    SUPABASE_URL: 'https://wigwqrzhbphbmydvvlnn.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_2lvuDovyequ10Ka0sXezJA_rV53b1rs',
     PROFILE_TABLE: 'player_profiles',
     LEADERBOARD_TABLE: 'leaderboard_scores',
     FRIENDS_TABLE: 'player_friends',
@@ -15,71 +11,21 @@
     PLAY_BILLING_SERVICE: 'https://play.google.com/billing'
   };
 
-  /*
-    RECOMMENDED SUPABASE SQL SCHEMA (Run once in Supabase SQL Editor later):
-    -----------------------------------------------------------------------
-    create table if not exists player_profiles (
-      user_id uuid primary key references auth.users(id) on delete cascade,
-      uid text unique,
-      callsign text,
-      weapon text default 'spark9',
-      state_json jsonb not null,
-      online_at timestamptz default now(),
-      updated_at timestamptz default now()
-    );
-    create table if not exists leaderboard_scores (
-      user_id uuid primary key references auth.users(id) on delete cascade,
-      name text not null,
-      weapon text default 'spark9',
-      finish text default 'FACTORY',
-      flag text default '🇮🇳',
-      solo_wave int default 1,
-      wins int default 0,
-      updated_at timestamptz default now()
-    );
-    create table if not exists player_friends (
-      id bigserial primary key,
-      owner_uid text not null,
-      friend_uid text not null,
-      status text default 'accepted',
-      created_at timestamptz default now(),
-      unique (owner_uid, friend_uid)
-    );
-    create table if not exists friend_requests (
-      id bigserial primary key,
-      from_uid text not null,
-      from_name text not null,
-      from_weapon text default 'spark9',
-      to_uid text not null,
-      status text default 'pending', -- 'pending' | 'accepted' | 'rejected'
-      created_at timestamptz default now(),
-      unique (from_uid, to_uid)
-    );
-    create table if not exists room_invites (
-      id bigserial primary key,
-      from_uid text not null,
-      from_name text not null,
-      to_uid text not null,
-      room_code text not null,
-      mode text default 'PARTY', -- 'PARTY' | 'CLASH3D'
-      status text default 'pending', -- 'pending' | 'accepted' | 'rejected'
-      created_at timestamptz default now()
-    );
-    -- Enable RLS & allow authenticated users to read profiles/leaderboard + manage own rows.
-  */
-
-  const SESSION_KEY = 'lwar_cloud_session_v1';
   const LOCAL_REQ_KEY = 'lwar_friend_requests_v1';
+  const OAUTH_PENDING_KEY = 'lwar_oauth_pending_v1';
   const ONLINE_WINDOW_MS = 90000;
   const INVITE_TTL_MS = 65000;
   const MAX_LOCAL_REQUESTS = 30;
 
+  let sbClient = null;
+  let currentSession = null;
   let pushTimer = null;
   let presenceTimer = null;
   let invitePollTimer = null;
   let friendReqPollTimer = null;
+  let realtimeChannel = null;
   let lastPushedHash = '';
-  let initialized = false;
+  let initPromise = null;
   let inviteHandler = null;
   let friendRequestHandler = null;
   const seenInviteIds = {};
@@ -96,13 +42,36 @@
   function isConfigured() {
     return Boolean(
       BACKEND_CONFIG.SUPABASE_URL &&
-      BACKEND_CONFIG.SUPABASE_ANON_KEY &&
+      BACKEND_CONFIG.SUPABASE_PUBLISHABLE_KEY &&
       BACKEND_CONFIG.SUPABASE_URL.indexOf('http') === 0
     );
   }
 
   function getBase() {
     return BACKEND_CONFIG.SUPABASE_URL.replace(/\/$/, '');
+  }
+
+  function getClient() {
+    if (sbClient) return sbClient;
+    if (!isConfigured()) return null;
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+      try {
+        sbClient = window.supabase.createClient(
+          BACKEND_CONFIG.SUPABASE_URL,
+          BACKEND_CONFIG.SUPABASE_PUBLISHABLE_KEY,
+          {
+            auth: {
+              persistSession: true,
+              autoRefreshToken: true,
+              detectSessionInUrl: true
+            }
+          }
+        );
+      } catch (e) {
+        sbClient = null;
+      }
+    }
+    return sbClient;
   }
 
   function getMyUID() {
@@ -126,24 +95,58 @@
   }
 
   function getSession() {
+    if (currentSession && currentSession.access_token) {
+      return {
+        access_token: currentSession.access_token,
+        user_id: currentSession.user ? currentSession.user.id : null,
+        email: currentSession.user ? currentSession.user.email : null
+      };
+    }
+    return null;
+  }
+
+  function isSignedIn() {
+    return !!(currentSession && currentSession.user && currentSession.user.id);
+  }
+
+  function isOAuthReturning() {
     try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      return parsed && parsed.access_token ? parsed : null;
+      const q = window.location.search || '';
+      const h = window.location.hash || '';
+      if (q.indexOf('code=') !== -1 || h.indexOf('access_token=') !== -1) return true;
+      return localStorage.getItem(OAUTH_PENDING_KEY) === '1';
     } catch (e) {
-      return null;
+      return false;
     }
   }
 
-  function saveSession(sess) {
+  function clearOAuthPendingFlag() {
+    try { localStorage.removeItem(OAUTH_PENDING_KEY); } catch (e) {}
+  }
+
+  function cleanAuthParamsFromUrl() {
     try {
-      if (!sess) localStorage.removeItem(SESSION_KEY);
-      else localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+      const url = new URL(window.location.href);
+      let changed = false;
+      ['code', 'state', 'error', 'error_code', 'error_description'].forEach(function (p) {
+        if (url.searchParams.has(p)) {
+          url.searchParams.delete(p);
+          changed = true;
+        }
+      });
+      if (url.hash && url.hash.indexOf('access_token=') !== -1) {
+        url.hash = '';
+        changed = true;
+      }
+      if (changed && window.history && typeof window.history.replaceState === 'function') {
+        const cleanQs = url.searchParams.toString();
+        const nextUrl = url.pathname + (cleanQs ? ('?' + cleanQs) : '') + (url.hash || '');
+        window.history.replaceState(null, document.title, nextUrl);
+      }
     } catch (e) {}
   }
 
-  // लोकल फ्रेंड रिक्वेस्ट इनबॉक्स (PeerJS लाइव व पेज रिफ्रेश दोनों में सुरक्षित — कभी Friends काउंट में नहीं जुड़ता!)
+  // लोकल फ्रेंड रिक्वेस्ट इनबॉक्स (PeerJS लाइव व ऑफ़लाइन फ़ॉलबैक)
   function readLocalPendingRequests() {
     try {
       const raw = localStorage.getItem(LOCAL_REQ_KEY);
@@ -210,84 +213,70 @@
     return next.length !== prev.length;
   }
 
-  function parseOAuthRedirect() {
-    try {
-      const hash = window.location.hash || '';
-      if (hash.indexOf('access_token=') === -1) return null;
-      const params = new URLSearchParams(hash.replace(/^#/, ''));
-      const token = params.get('access_token');
-      if (!token) return null;
-      const sess = {
-        access_token: token,
-        refresh_token: params.get('refresh_token') || '',
-        expires_at: Date.now() + (Number(params.get('expires_in') || 3600) * 1000)
-      };
-      saveSession(sess);
-      if (window.history && typeof window.history.replaceState === 'function') {
-        window.history.replaceState(null, document.title, window.location.pathname + window.location.search);
-      }
-      return sess;
-    } catch (e) {
-      return null;
-    }
+  function isOnlineTimestamp(isoStr) {
+    if (!isoStr) return false;
+    const t = Date.parse(isoStr);
+    return !isNaN(t) && (Date.now() - t) <= ONLINE_WINDOW_MS;
   }
 
-  function authHeaders(extra) {
-    const sess = getSession();
-    const h = {
-      'apikey': BACKEND_CONFIG.SUPABASE_ANON_KEY,
-      'Content-Type': 'application/json'
-    };
-    h['Authorization'] = 'Bearer ' + ((sess && sess.access_token) ? sess.access_token : BACKEND_CONFIG.SUPABASE_ANON_KEY);
-    if (extra) Object.assign(h, extra);
-    return h;
+  function randomUID6() {
+    const n = Math.floor(100000 + Math.random() * 900000);
+    return 'LA-' + String(n);
   }
 
-  async function fetchCurrentUser() {
-    if (!isConfigured()) return null;
-    const sess = getSession();
-    if (!sess || !sess.access_token) return null;
-    try {
-      const res = await fetch(getBase() + '/auth/v1/user', {
-        method: 'GET',
-        headers: authHeaders()
-      });
-      if (!res.ok) {
-        if (res.status === 401) saveSession(null);
-        return null;
-      }
-      const user = await res.json();
-      if (user && user.id) {
-        sess.user_id = user.id;
-        sess.email = user.email || null;
-        saveSession(sess);
-        return user;
-      }
-      return null;
-    } catch (e) {
-      return null;
-    }
+  function hasMeaningfulGuestProgress(st) {
+    if (!st) return false;
+    if (st.authProvider === 'google') return false;
+    return (
+      (Number(st.coins) || 0) !== 100 ||
+      (Number(st.wins) || 0) > 0 ||
+      (Number(st.kills) || 0) > 0 ||
+      (Array.isArray(st.unlockedWeapons) && st.unlockedWeapons.length > 1) ||
+      (Array.isArray(st.unlockedFinishes) && st.unlockedFinishes.length > 1) ||
+      (Array.isArray(st.claimedGifts) && st.claimedGifts.length > 0) ||
+      (st.pass && ((Number(st.pass.xp) || 0) > 0 || !!st.pass.isGold))
+    );
   }
 
   async function pullCloudProfile() {
-    if (!isConfigured()) return false;
-    const sess = getSession();
-    if (!sess || !sess.user_id) return false;
+    const sb = getClient();
+    if (!sb || !currentSession || !currentSession.user) return false;
+    const user = currentSession.user;
 
     try {
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
-        '?user_id=eq.' + encodeURIComponent(sess.user_id) + '&select=state_json,callsign,uid';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return false;
-      const rows = await res.json();
-      if (Array.isArray(rows) && rows.length > 0 && rows[0].state_json) {
-        const remote = rows[0].state_json;
+      const res = await sb
+        .from(BACKEND_CONFIG.PROFILE_TABLE)
+        .select('uid, callsign, state_json')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (res.error) return false;
+
+      if (res.data && res.data.state_json) {
+        const remote = Object.assign({}, res.data.state_json);
         remote.authProvider = 'google';
-        remote.email = sess.email || remote.email || null;
-        if (rows[0].uid && !remote.uid) remote.uid = rows[0].uid;
+        remote.email = user.email || remote.email || null;
+        remote.onboarded = true;
+        if (res.data.uid) remote.uid = res.data.uid;
         if (window.LW && typeof window.LW.importState === 'function') {
           window.LW.importState(remote);
         }
+        lastPushedHash = JSON.stringify(window.LW.exportState ? window.LW.exportState() : remote);
+        return true;
+      }
+
+      // बिल्कुल नया Google अकाउंट (Supabase में अभी प्रोफ़ाइल नहीं बनी):
+      if (window.LW && window.LW.state) {
+        const st = window.LW.state;
+        const keepGuest = hasMeaningfulGuestProgress(st);
+        if (!keepGuest && user.user_metadata && user.user_metadata.full_name && /^Guest\d+$/i.test(st.name || '')) {
+          st.name = String(user.user_metadata.full_name).replace(/[\r\n\t<>]/g, '').trim().slice(0, 16) || st.name;
+        }
+        st.authProvider = 'google';
+        st.email = user.email || null;
+        st.onboarded = true;
+        if (typeof window.LW.save === 'function') window.LW.save(true);
+        await pushCloudStateNow(window.LW.exportState ? window.LW.exportState() : st);
         return true;
       }
       return false;
@@ -297,79 +286,98 @@
   }
 
   async function pushCloudStateNow(stateObj) {
-    if (!isConfigured() || !stateObj) return false;
-    const sess = getSession();
-    if (!sess || !sess.user_id) return false;
+    const sb = getClient();
+    if (!sb || !stateObj || !currentSession || !currentSession.user) return false;
 
+    const user = currentSession.user;
     const payloadStr = JSON.stringify(stateObj);
     if (payloadStr === lastPushedHash) return true;
 
-    const base = getBase();
-    const myUid = normUid(stateObj.uid || getMyUID());
     const nowIso = new Date().toISOString();
+    let myUid = normUid(stateObj.uid || getMyUID()) || randomUID6();
+    const callsign = String(stateObj.name || 'PLAYER').trim().slice(0, 16) || 'PLAYER';
+    const bio = String(stateObj.bio || 'Ready for Laser Arena AR!').trim().slice(0, 64);
+    const weapon = String(stateObj.equippedWeapon || 'spark9').toLowerCase();
+    const finish = (stateObj.equippedFinishes && stateObj.equippedFinishes[weapon]) || 'FACTORY';
+
+    async function writeProfile(uidToUse) {
+      const copyState = Object.assign({}, stateObj, { uid: uidToUse, authProvider: 'google', email: user.email || stateObj.email || null });
+      return await sb.from(BACKEND_CONFIG.PROFILE_TABLE).upsert({
+        user_id: user.id,
+        uid: uidToUse,
+        callsign: callsign,
+        bio: bio,
+        weapon: weapon,
+        finish: finish,
+        coins: Math.max(0, Math.floor(Number(copyState.coins) || 0)),
+        wins: Math.max(0, Math.floor(Number(copyState.wins) || 0)),
+        kills: Math.max(0, Math.floor(Number(copyState.kills) || 0)),
+        solo_best_wave: Math.max(1, Math.floor(Number(copyState.soloBestWave) || 1)),
+        state_json: copyState,
+        online_at: nowIso,
+        updated_at: nowIso
+      }, { onConflict: 'user_id' });
+    }
 
     try {
-      const profileRes = await fetch(base + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE, {
-        method: 'POST',
-        headers: authHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify({
-          user_id: sess.user_id,
-          uid: myUid || null,
-          callsign: stateObj.name || 'Player',
-          weapon: stateObj.equippedWeapon || 'spark9',
-          state_json: stateObj,
-          online_at: nowIso,
-          updated_at: nowIso
-        })
-      });
-
-      if (profileRes.ok) {
-        lastPushedHash = payloadStr;
+      let profRes = await writeProfile(myUid);
+      if (profRes.error && profRes.error.code === '23505') {
+        myUid = randomUID6();
+        if (window.LW && window.LW.state) {
+          window.LW.state.uid = myUid;
+          if (typeof window.LW.save === 'function') window.LW.save(true);
+        }
+        profRes = await writeProfile(myUid);
       }
 
-      await fetch(base + '/rest/v1/' + BACKEND_CONFIG.LEADERBOARD_TABLE, {
-        method: 'POST',
-        headers: authHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify({
-          user_id: sess.user_id,
-          name: String(stateObj.name || 'PLAYER').toUpperCase().slice(0, 16),
-          weapon: stateObj.equippedWeapon || 'spark9',
-          finish: (stateObj.equippedFinishes && stateObj.equippedFinishes[stateObj.equippedWeapon]) || 'FACTORY',
-          solo_wave: Number(stateObj.soloBestWave || 1),
-          wins: Number(stateObj.wins || 0),
-          updated_at: nowIso
-        })
-      }).catch(function () {});
+      if (!profRes.error) {
+        lastPushedHash = JSON.stringify(window.LW && window.LW.exportState ? window.LW.exportState() : stateObj);
+      }
 
-      return profileRes.ok;
+      await sb.from(BACKEND_CONFIG.LEADERBOARD_TABLE).upsert({
+        user_id: user.id,
+        uid: myUid,
+        name: callsign.toUpperCase().slice(0, 16),
+        bio: bio,
+        weapon: weapon,
+        finish: finish,
+        flag: '🇮🇳',
+        solo_wave: Math.max(1, Math.floor(Number(stateObj.soloBestWave) || 1)),
+        wins: Math.max(0, Math.floor(Number(stateObj.wins) || 0)),
+        kills: Math.max(0, Math.floor(Number(stateObj.kills) || 0)),
+        online_at: nowIso,
+        updated_at: nowIso
+      }, { onConflict: 'user_id' });
+
+      return !profRes.error;
     } catch (e) {
       return false;
     }
   }
 
   function schedulePushState(stateObj) {
-    if (!isConfigured()) return;
-    const sess = getSession();
-    if (!sess || !sess.user_id) return;
-
+    if (!isConfigured() || !isSignedIn()) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(function () {
       pushCloudStateNow(stateObj);
-    }, 1200);
+    }, 1000);
   }
 
   async function fetchLeaderboard(mode) {
-    if (!isConfigured()) return null;
+    const sb = getClient();
+    if (!sb) return null;
     try {
-      const orderCol = mode === 'SOLO' ? 'solo_wave.desc' : 'wins.desc';
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.LEADERBOARD_TABLE +
-        '?select=name,weapon,finish,flag,solo_wave,wins&order=' + orderCol + '&limit=50';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return null;
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return null;
-      return rows.map(function (r) {
+      const col = mode === 'SOLO' ? 'solo_wave' : 'wins';
+      const res = await sb
+        .from(BACKEND_CONFIG.LEADERBOARD_TABLE)
+        .select('uid, name, weapon, finish, flag, solo_wave, wins')
+        .order(col, { ascending: false })
+        .limit(50);
+
+      if (res.error || !Array.isArray(res.data)) return null;
+      return res.data.map(function (r) {
         return {
+          uid: r.uid || '',
           name: r.name || 'PLAYER',
           weapon: r.weapon || 'spark9',
           finish: r.finish || 'FACTORY',
@@ -382,29 +390,15 @@
     }
   }
 
-  // =========================================================================
-  // FRIENDS, EXACT UID PREVIEW LOOKUP, REQUEST INBOX & ROOM INVITES
-  // =========================================================================
-  function isOnlineTimestamp(isoStr) {
-    if (!isoStr) return false;
-    const t = Date.parse(isoStr);
-    return !isNaN(t) && (Date.now() - t) <= ONLINE_WINDOW_MS;
-  }
-
   async function pingPresence() {
-    if (!isConfigured() || document.hidden) return false;
-    const sess = getSession();
-    if (!sess || !sess.user_id) return false;
+    const sb = getClient();
+    if (!sb || !isSignedIn() || document.hidden) return false;
+    const userId = currentSession.user.id;
+    const nowIso = new Date().toISOString();
     try {
-      const res = await fetch(
-        getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE + '?user_id=eq.' + encodeURIComponent(sess.user_id),
-        {
-          method: 'PATCH',
-          headers: authHeaders({ 'Prefer': 'return=minimal' }),
-          body: JSON.stringify({ online_at: new Date().toISOString() })
-        }
-      );
-      return res.ok;
+      const r1 = await sb.from(BACKEND_CONFIG.LEADERBOARD_TABLE).update({ online_at: nowIso }).eq('user_id', userId);
+      await sb.from(BACKEND_CONFIG.PROFILE_TABLE).update({ online_at: nowIso }).eq('user_id', userId);
+      return !r1.error;
     } catch (e) {
       return false;
     }
@@ -413,22 +407,25 @@
   async function lookupPlayerByUid(rawUid) {
     const uid = normUid(rawUid);
     if (!uid) return { found: false, reason: 'INVALID', uid: '' };
-    if (!isConfigured()) return { found: false, reason: 'NOT_CONFIGURED', source: 'local', uid: uid };
+    const sb = getClient();
+    if (!sb) return { found: false, reason: 'NOT_CONFIGURED', source: 'local', uid: uid };
     try {
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
-        '?select=uid,callsign,weapon,online_at&uid=eq.' + encodeURIComponent(uid) + '&limit=1';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return { found: false, reason: 'NETWORK', uid: uid };
-      const rows = await res.json();
-      if (!Array.isArray(rows) || !rows.length) return { found: false, reason: 'NOT_FOUND', uid: uid };
-      const r = rows[0];
+      const res = await sb
+        .from(BACKEND_CONFIG.LEADERBOARD_TABLE)
+        .select('uid, name, bio, weapon, online_at')
+        .eq('uid', uid)
+        .maybeSingle();
+
+      if (res.error) return { found: false, reason: 'NETWORK', uid: uid };
+      if (!res.data) return { found: false, reason: 'NOT_FOUND', uid: uid };
       return {
         found: true,
         source: 'supabase',
-        uid: normUid(r.uid || uid),
-        name: String(r.callsign || 'PLAYER').trim().slice(0, 18),
-        weapon: String(r.weapon || 'spark9').toLowerCase(),
-        online: isOnlineTimestamp(r.online_at)
+        uid: normUid(res.data.uid || uid),
+        name: String(res.data.name || 'PLAYER').trim().slice(0, 18),
+        bio: String(res.data.bio || '').trim().slice(0, 64),
+        weapon: String(res.data.weapon || 'spark9').toLowerCase(),
+        online: isOnlineTimestamp(res.data.online_at)
       };
     } catch (e) {
       return { found: false, reason: 'NETWORK', uid: uid };
@@ -437,20 +434,21 @@
 
   async function searchPlayerByQuery(rawQuery) {
     const q = safeQueryText(rawQuery);
-    if (!q || !isConfigured()) return [];
+    const sb = getClient();
+    if (!q || !sb) return [];
     try {
-      const safe = encodeURIComponent('%' + q + '%');
-      const exact = encodeURIComponent(normUid(q));
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
-        '?select=uid,callsign,weapon,online_at&or=(uid.eq.' + exact + ',callsign.ilike.' + safe + ')&limit=12';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return [];
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return [];
-      return rows.map(function (r) {
+      const exact = normUid(q);
+      const res = await sb
+        .from(BACKEND_CONFIG.LEADERBOARD_TABLE)
+        .select('uid, name, weapon, online_at')
+        .or('uid.eq.' + exact + ',name.ilike.%' + q + '%')
+        .limit(12);
+
+      if (res.error || !Array.isArray(res.data)) return [];
+      return res.data.map(function (r) {
         return {
           uid: normUid(r.uid),
-          name: r.callsign || 'PLAYER',
+          name: r.name || 'PLAYER',
           weapon: r.weapon || 'spark9',
           online: isOnlineTimestamp(r.online_at)
         };
@@ -461,23 +459,24 @@
   }
 
   async function syncFriendsPresence(friendUids) {
-    if (!isConfigured() || !Array.isArray(friendUids) || !friendUids.length) return {};
+    const sb = getClient();
+    if (!sb || !Array.isArray(friendUids) || !friendUids.length) return {};
     try {
       const cleanUids = friendUids.map(normUid).filter(Boolean);
       if (!cleanUids.length) return {};
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.PROFILE_TABLE +
-        '?select=uid,callsign,weapon,online_at&uid=in.(' + cleanUids.join(',') + ')';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return {};
-      const rows = await res.json();
+      const res = await sb
+        .from(BACKEND_CONFIG.LEADERBOARD_TABLE)
+        .select('uid, name, weapon, online_at')
+        .in('uid', cleanUids);
+
       const map = {};
-      if (Array.isArray(rows)) {
-        rows.forEach(function (r) {
+      if (!res.error && Array.isArray(res.data)) {
+        res.data.forEach(function (r) {
           const u = normUid(r.uid);
           if (!u) return;
           map[u] = {
             uid: u,
-            name: r.callsign || 'PLAYER',
+            name: r.name || 'PLAYER',
             weapon: r.weapon || 'spark9',
             online: isOnlineTimestamp(r.online_at)
           };
@@ -490,15 +489,62 @@
   }
 
   async function fetchFriendsList() {
+    const sb = getClient();
     const myUid = getMyUID();
-    if (!isConfigured() || !myUid) return [];
+    if (!sb || !isSignedIn() || !myUid) return [];
     try {
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE +
-        '?select=friend_uid,status&owner_uid=eq.' + encodeURIComponent(myUid) + '&status=eq.accepted';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return [];
-      const rows = await res.json();
-      return Array.isArray(rows) ? rows : [];
+      const res = await sb
+        .from(BACKEND_CONFIG.FRIENDS_TABLE)
+        .select('friend_uid, status')
+        .eq('owner_uid', myUid)
+        .eq('status', 'accepted');
+      if (res.error || !Array.isArray(res.data)) return [];
+      return res.data;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // क्लाउड के स्वीकृत मित्रों को लोकल state.friends के साथ पक्का सिंक करें
+  async function syncFriendsFromCloud() {
+    const sb = getClient();
+    const myUid = getMyUID();
+    if (!sb || !isSignedIn() || !myUid || !window.LW || !window.LW.state) return [];
+
+    try {
+      const rows = await fetchFriendsList();
+      const cloudUids = [];
+      const seen = {};
+      rows.forEach(function (r) {
+        const fu = normUid(r && r.friend_uid);
+        if (fu && fu !== myUid && !seen[fu]) {
+          seen[fu] = true;
+          cloudUids.push(fu);
+        }
+      });
+
+      const infoMap = cloudUids.length ? await syncFriendsPresence(cloudUids) : {};
+      const curLocal = Array.isArray(window.LW.state.friends) ? window.LW.state.friends : [];
+      const localMap = {};
+      curLocal.forEach(function (f) {
+        if (f && f.uid) localMap[normUid(f.uid)] = f;
+      });
+
+      const merged = cloudUids.map(function (fu) {
+        const meta = infoMap[fu];
+        const prev = localMap[fu];
+        return {
+          uid: fu,
+          name: (meta && meta.name) || (prev && prev.name) || ('Player-' + fu.slice(-4)),
+          status: (meta && meta.online) ? 'ONLINE' : 'OFFLINE',
+          addedAt: (prev && prev.addedAt) || Date.now()
+        };
+      });
+
+      window.LW.state.friends = merged;
+      if (typeof window.LW.save === 'function') window.LW.save(true);
+      if (typeof window.LW.emit === 'function') window.LW.emit('friends', merged);
+      return merged;
     } catch (e) {
       return [];
     }
@@ -506,22 +552,25 @@
 
   async function fetchIncomingFriendRequests() {
     const localList = readLocalPendingRequests();
+    const sb = getClient();
     const myUid = getMyUID();
-    if (!isConfigured() || !myUid) return localList;
+    if (!sb || !isSignedIn() || !myUid) return localList;
 
     try {
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE +
-        '?select=id,from_uid,from_name,from_weapon,created_at' +
-        '&to_uid=eq.' + encodeURIComponent(myUid) +
-        '&status=eq.pending&order=created_at.desc&limit=25';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return localList;
-      const rows = await res.json();
+      const res = await sb
+        .from(BACKEND_CONFIG.FRIEND_REQUESTS_TABLE)
+        .select('id, from_uid, from_name, from_weapon, created_at')
+        .eq('to_uid', myUid)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(25);
+
+      if (res.error) return localList;
       const mergedMap = {};
       localList.forEach(function (it) { mergedMap[it.fromUid] = it; });
 
-      if (Array.isArray(rows)) {
-        rows.forEach(function (r) {
+      if (Array.isArray(res.data)) {
+        res.data.forEach(function (r) {
           const fu = normUid(r.from_uid);
           if (!fu || fu === myUid) return;
           const entry = {
@@ -541,111 +590,89 @@
           }
         });
       }
+
       const out = Object.keys(mergedMap).map(function (k) { return mergedMap[k]; });
       out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      window.dispatchEvent(new CustomEvent('lw:friend-requests-updated', { detail: { count: out.length } }));
       return out;
     } catch (e) {
       return localList;
     }
   }
 
-  // हमेशा 'pending' रिक्वेस्ट भेजें (कभी सीधे 'accepted' नहीं!)
   async function sendFriendRequest(targetUid, meta) {
+    const sb = getClient();
     const myUid = getMyUID();
     const to = normUid(targetUid);
     if (!myUid || !to || to === myUid) return { ok: false, reason: 'INVALID' };
-    if (!isConfigured()) return { ok: false, reason: 'NOT_CONFIGURED' };
+    if (!sb || !isSignedIn()) return { ok: false, reason: 'AUTH_REQUIRED' };
 
     const m = meta || {};
     try {
-      const res = await fetch(getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE, {
-        method: 'POST',
-        headers: authHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify({
+      const res = await sb
+        .from(BACKEND_CONFIG.FRIEND_REQUESTS_TABLE)
+        .upsert({
           from_uid: myUid,
           from_name: String(m.fromName || getMyName()).slice(0, 18),
           from_weapon: String(m.fromWeapon || getMyWeapon()).toLowerCase(),
           to_uid: to,
-          status: 'pending'
-        })
-      });
-      return { ok: res.ok, source: 'supabase' };
+          status: 'pending',
+          created_at: new Date().toISOString()
+        }, { onConflict: 'from_uid,to_uid' });
+
+      return { ok: !res.error, source: 'supabase', reason: res.error ? res.error.message : '' };
     } catch (e) {
       return { ok: false, reason: 'NETWORK' };
     }
   }
 
   async function acceptFriendRequest(fromUid) {
+    const sb = getClient();
     const myUid = getMyUID();
     const from = normUid(fromUid);
     removeLocalPendingRequest(from);
     if (!myUid || !from || from === myUid) return { ok: false, reason: 'INVALID' };
-    if (!isConfigured()) return { ok: true, source: 'local' };
+    if (!sb || !isSignedIn()) return { ok: true, source: 'local' };
 
     try {
-      const base = getBase();
-      await fetch(
-        base + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE +
-          '?from_uid=eq.' + encodeURIComponent(from) + '&to_uid=eq.' + encodeURIComponent(myUid),
-        {
-          method: 'PATCH',
-          headers: authHeaders({ 'Prefer': 'return=minimal' }),
-          body: JSON.stringify({ status: 'accepted' })
-        }
-      ).catch(function () {});
-
-      const res = await fetch(base + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE, {
-        method: 'POST',
-        headers: authHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify([
-          { owner_uid: myUid, friend_uid: from, status: 'accepted' },
-          { owner_uid: from, friend_uid: myUid, status: 'accepted' }
-        ])
-      });
-      return { ok: res.ok, source: 'supabase' };
+      const res = await sb.rpc('accept_friend_request_rpc', { p_from_uid: from });
+      await syncFriendsFromCloud();
+      return { ok: !res.error && (!res.data || res.data.ok !== false), source: 'supabase' };
     } catch (e) {
       return { ok: false, reason: 'NETWORK' };
     }
   }
 
   async function rejectFriendRequest(fromUid) {
+    const sb = getClient();
     const myUid = getMyUID();
     const from = normUid(fromUid);
     removeLocalPendingRequest(from);
     if (!from) return { ok: false, reason: 'INVALID' };
-    if (!isConfigured() || !myUid) return { ok: true, source: 'local' };
+    if (!sb || !isSignedIn() || !myUid) return { ok: true, source: 'local' };
 
     try {
-      const res = await fetch(
-        getBase() + '/rest/v1/' + BACKEND_CONFIG.FRIEND_REQUESTS_TABLE +
-          '?from_uid=eq.' + encodeURIComponent(from) + '&to_uid=eq.' + encodeURIComponent(myUid),
-        {
-          method: 'PATCH',
-          headers: authHeaders({ 'Prefer': 'return=minimal' }),
-          body: JSON.stringify({ status: 'rejected' })
-        }
-      );
-      return { ok: res.ok, source: 'supabase' };
+      const res = await sb
+        .from(BACKEND_CONFIG.FRIEND_REQUESTS_TABLE)
+        .update({ status: 'rejected' })
+        .eq('from_uid', from)
+        .eq('to_uid', myUid);
+      return { ok: !res.error, source: 'supabase' };
     } catch (e) {
       return { ok: false, reason: 'NETWORK' };
     }
   }
 
   async function removeFriend(friendUid) {
+    const sb = getClient();
     const myUid = getMyUID();
     const target = normUid(friendUid);
     if (!target) return { ok: false, reason: 'INVALID' };
-    if (!isConfigured() || !myUid) return { ok: true, source: 'local' };
+    if (!sb || !isSignedIn() || !myUid) return { ok: true, source: 'local' };
 
     try {
-      const base = getBase();
-      const q = '?or=(and(owner_uid.eq.' + encodeURIComponent(myUid) + ',friend_uid.eq.' + encodeURIComponent(target) + '),' +
-        'and(owner_uid.eq.' + encodeURIComponent(target) + ',friend_uid.eq.' + encodeURIComponent(myUid) + '))';
-      const res = await fetch(base + '/rest/v1/' + BACKEND_CONFIG.FRIENDS_TABLE + q, {
-        method: 'DELETE',
-        headers: authHeaders({ 'Prefer': 'return=minimal' })
-      });
-      return { ok: res.ok, source: 'supabase' };
+      const res = await sb.rpc('remove_friend_rpc', { p_friend_uid: target });
+      return { ok: !res.error, source: 'supabase' };
     } catch (e) {
       return { ok: false, reason: 'NETWORK' };
     }
@@ -653,81 +680,93 @@
 
   async function sendRoomInvite(payload) {
     const p = payload || {};
+    const sb = getClient();
     const myUid = getMyUID();
     const toUid = normUid(p.toUid);
     const roomCode = normUid(p.roomCode);
-    if (!isConfigured() || !myUid || !toUid || !roomCode) {
+    if (!sb || !isSignedIn() || !myUid || !toUid || !roomCode) {
       return { ok: false, reason: 'NOT_CONFIGURED' };
     }
     try {
-      const res = await fetch(getBase() + '/rest/v1/' + BACKEND_CONFIG.INVITES_TABLE, {
-        method: 'POST',
-        headers: authHeaders({ 'Prefer': 'return=minimal' }),
-        body: JSON.stringify({
-          from_uid: myUid,
-          from_name: getMyName(),
-          to_uid: toUid,
-          room_code: roomCode,
-          mode: String(p.mode || 'PARTY'),
-          status: 'pending'
-        })
+      const res = await sb.from(BACKEND_CONFIG.INVITES_TABLE).insert({
+        from_uid: myUid,
+        from_name: getMyName(),
+        to_uid: toUid,
+        room_code: roomCode,
+        mode: String(p.mode || 'PARTY'),
+        status: 'pending'
       });
-      return { ok: res.ok };
+      return { ok: !res.error };
     } catch (e) {
       return { ok: false, reason: 'NETWORK' };
     }
   }
 
+  function dispatchIncomingInvite(inv) {
+    if (!inv || !inv.id || seenInviteIds[inv.id]) return;
+    seenInviteIds[inv.id] = true;
+    if (typeof inviteHandler === 'function') {
+      try {
+        inviteHandler({
+          id: inv.id,
+          source: 'supabase',
+          fromUid: normUid(inv.from_uid),
+          fromName: inv.from_name,
+          roomCode: normUid(inv.room_code),
+          mode: inv.mode || 'PARTY'
+        });
+      } catch (e) {}
+    }
+  }
+
   async function pollRoomInvites() {
+    const sb = getClient();
     const myUid = getMyUID();
-    if (!isConfigured() || !myUid || document.hidden) return [];
+    if (!sb || !isSignedIn() || !myUid || document.hidden) return [];
     try {
       const sinceIso = new Date(Date.now() - INVITE_TTL_MS).toISOString();
-      const url = getBase() + '/rest/v1/' + BACKEND_CONFIG.INVITES_TABLE +
-        '?select=id,from_uid,from_name,room_code,mode,created_at' +
-        '&to_uid=eq.' + encodeURIComponent(myUid) +
-        '&status=eq.pending&created_at=gte.' + encodeURIComponent(sinceIso) +
-        '&order=created_at.desc&limit=5';
-      const res = await fetch(url, { method: 'GET', headers: authHeaders() });
-      if (!res.ok) return [];
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return [];
-      rows.forEach(function (inv) {
-        if (!inv || seenInviteIds[inv.id]) return;
-        seenInviteIds[inv.id] = true;
-        if (typeof inviteHandler === 'function') {
-          try {
-            inviteHandler({
-              id: inv.id,
-              source: 'supabase',
-              fromUid: normUid(inv.from_uid),
-              fromName: inv.from_name,
-              roomCode: normUid(inv.room_code),
-              mode: inv.mode || 'PARTY'
-            });
-          } catch (e) {}
-        }
-      });
-      return rows;
+      const res = await sb
+        .from(BACKEND_CONFIG.INVITES_TABLE)
+        .select('id, from_uid, from_name, room_code, mode, created_at')
+        .eq('to_uid', myUid)
+        .eq('status', 'pending')
+        .gte('created_at', sinceIso)
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      if (res.error || !Array.isArray(res.data)) return [];
+      res.data.forEach(dispatchIncomingInvite);
+      return res.data;
     } catch (e) {
       return [];
     }
   }
 
   async function respondRoomInvite(inviteId, accepted) {
-    if (!isConfigured() || !inviteId) return false;
+    const sb = getClient();
+    if (!sb || !isSignedIn() || !inviteId) return false;
     try {
-      const res = await fetch(
-        getBase() + '/rest/v1/' + BACKEND_CONFIG.INVITES_TABLE + '?id=eq.' + encodeURIComponent(inviteId),
-        {
-          method: 'PATCH',
-          headers: authHeaders({ 'Prefer': 'return=minimal' }),
-          body: JSON.stringify({ status: accepted ? 'accepted' : 'rejected' })
-        }
-      );
-      return res.ok;
+      const res = await sb
+        .from(BACKEND_CONFIG.INVITES_TABLE)
+        .update({ status: accepted ? 'accepted' : 'rejected' })
+        .eq('id', inviteId);
+      return !res.error;
     } catch (e) {
       return false;
+    }
+  }
+
+  async function claimGiftCode(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!code) return { ok: false, reason: 'INVALID_CODE' };
+    const sb = getClient();
+    if (!sb || !isSignedIn()) return { ok: false, reason: 'AUTH_REQUIRED' };
+    try {
+      const res = await sb.rpc('claim_gift_code', { p_code: code });
+      if (res.error) return { ok: false, reason: 'NETWORK', error: res.error.message };
+      return res.data || { ok: false, reason: 'INVALID_CODE' };
+    } catch (e) {
+      return { ok: false, reason: 'NETWORK' };
     }
   }
 
@@ -739,39 +778,99 @@
     friendRequestHandler = typeof fn === 'function' ? fn : null;
   }
 
+  function stopRealtimeLoops() {
+    clearInterval(presenceTimer); presenceTimer = null;
+    clearInterval(invitePollTimer); invitePollTimer = null;
+    clearInterval(friendReqPollTimer); friendReqPollTimer = null;
+    if (realtimeChannel && sbClient) {
+      try { sbClient.removeChannel(realtimeChannel); } catch (e) {}
+      realtimeChannel = null;
+    }
+  }
+
   function startRealtimeLoops() {
-    clearInterval(presenceTimer);
-    clearInterval(invitePollTimer);
-    clearInterval(friendReqPollTimer);
-    if (!isConfigured()) return;
+    stopRealtimeLoops();
+    const sb = getClient();
+    const myUid = getMyUID();
+    if (!sb || !isSignedIn() || !myUid) return;
+
     presenceTimer = setInterval(pingPresence, 45000);
     invitePollTimer = setInterval(pollRoomInvites, 9000);
     friendReqPollTimer = setInterval(fetchIncomingFriendRequests, 15000);
+
+    try {
+      realtimeChannel = sb.channel('lw-user-' + myUid)
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: BACKEND_CONFIG.FRIEND_REQUESTS_TABLE,
+          filter: 'to_uid=eq.' + myUid
+        }, function () {
+          fetchIncomingFriendRequests();
+        })
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: BACKEND_CONFIG.INVITES_TABLE,
+          filter: 'to_uid=eq.' + myUid
+        }, function (payload) {
+          if (payload && payload.new && payload.new.status === 'pending') {
+            dispatchIncomingInvite(payload.new);
+          }
+        })
+        .subscribe();
+    } catch (e) {}
   }
 
-  function signInWithGoogle() {
-    if (!isConfigured()) return { ok: false, reason: 'NOT_CONFIGURED' };
+  async function signInWithGoogle() {
+    const sb = getClient();
+    const redirectTo = window.location.origin + window.location.pathname;
+    try { localStorage.setItem(OAUTH_PENDING_KEY, '1'); } catch (e) {}
+
+    if (sb && sb.auth) {
+      try {
+        const res = await sb.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: redirectTo,
+            queryParams: { prompt: 'select_account' }
+          }
+        });
+        if (!res.error) return { ok: true };
+      } catch (e) {}
+    }
+
     try {
-      const redirectTo = window.location.origin + window.location.pathname;
       const authUrl = getBase() + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(redirectTo);
       window.location.href = authUrl;
       return { ok: true };
     } catch (e) {
+      clearOAuthPendingFlag();
       return { ok: false, reason: 'ERROR' };
     }
   }
 
-  function signOut() {
-    clearTimeout(pushTimer);
-    clearInterval(presenceTimer);
-    clearInterval(invitePollTimer);
-    clearInterval(friendReqPollTimer);
-    saveSession(null);
-    if (window.LW && window.LW.state) {
+  async function signOut(opts) {
+    const o = opts || {};
+    clearTimeout(pushTimer); pushTimer = null;
+    stopRealtimeLoops();
+    clearOAuthPendingFlag();
+    lastPushedHash = '';
+    currentSession = null;
+
+    const sb = getClient();
+    if (sb && sb.auth) {
+      try { await sb.auth.signOut(); } catch (e) {}
+    }
+
+    if (window.LW && typeof window.LW.resetAccountToGuest === 'function') {
+      window.LW.resetAccountToGuest({ reload: o.reload === true });
+    } else if (window.LW && window.LW.state) {
       window.LW.state.authProvider = 'guest';
       window.LW.state.email = null;
-      if (typeof window.LW.save === 'function') window.LW.save();
+      if (typeof window.LW.save === 'function') window.LW.save(true);
     }
+    return { ok: true };
   }
 
   async function isPlayBillingAvailable() {
@@ -811,33 +910,68 @@
     }
   }
 
-  async function init() {
-    if (initialized) return;
-    initialized = true;
+  async function hydrateSignedInSession(sess) {
+    if (!sess || !sess.user) return false;
+    currentSession = sess;
+    clearOAuthPendingFlag();
+    cleanAuthParamsFromUrl();
 
-    parseOAuthRedirect();
+    await pullCloudProfile();
+    await syncFriendsFromCloud();
+    await pingPresence();
+    await fetchIncomingFriendRequests();
+    startRealtimeLoops();
+    return true;
+  }
 
-    if (window.LW && typeof window.LW.setBackendSync === 'function') {
-      window.LW.setBackendSync({ pushState: schedulePushState });
-    }
+  function init() {
+    if (initPromise) return initPromise;
 
-    if (!isConfigured()) return;
+    initPromise = (async function () {
+      if (window.LW && typeof window.LW.setBackendSync === 'function') {
+        window.LW.setBackendSync({ pushState: schedulePushState });
+      }
+      if (!isConfigured()) return false;
 
-    if (window.LW && window.LW.standings && typeof window.LW.standings.setDataProvider === 'function') {
-      window.LW.standings.setDataProvider(fetchLeaderboard);
-    }
+      if (window.LW && window.LW.standings && typeof window.LW.standings.setDataProvider === 'function') {
+        window.LW.standings.setDataProvider(fetchLeaderboard);
+      }
 
-    const user = await fetchCurrentUser();
-    if (user && window.LW && window.LW.state) {
-      window.LW.state.authProvider = 'google';
-      window.LW.state.email = user.email || null;
-      window.LW.state.onboarded = true;
-      await pullCloudProfile();
-      if (typeof window.LW.save === 'function') window.LW.save();
-      pingPresence();
-      fetchIncomingFriendRequests();
-      startRealtimeLoops();
-    }
+      const sb = getClient();
+      if (!sb) {
+        clearOAuthPendingFlag();
+        return false;
+      }
+
+      try {
+        const res = await sb.auth.getSession();
+        const sess = res && res.data ? res.data.session : null;
+        if (sess && sess.user) {
+          await hydrateSignedInSession(sess);
+        } else {
+          clearOAuthPendingFlag();
+          cleanAuthParamsFromUrl();
+        }
+
+        sb.auth.onAuthStateChange(function (event, sess) {
+          if (event === 'SIGNED_OUT') {
+            currentSession = null;
+            stopRealtimeLoops();
+          } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && sess && sess.user) {
+            currentSession = sess;
+          }
+        });
+      } catch (e) {
+        clearOAuthPendingFlag();
+      }
+      return isSignedIn();
+    })();
+
+    return initPromise;
+  }
+
+  function whenReady() {
+    return initPromise || init();
   }
 
   document.addEventListener('visibilitychange', function () {
@@ -845,7 +979,7 @@
       clearTimeout(pushTimer);
       pushTimer = null;
       pushCloudStateNow(window.LW.exportState());
-    } else if (!document.hidden && isConfigured()) {
+    } else if (!document.hidden && isConfigured() && isSignedIn()) {
       pingPresence();
       pollRoomInvites();
       fetchIncomingFriendRequests();
@@ -856,17 +990,22 @@
   window.LW.backend = {
     CONFIG: BACKEND_CONFIG,
     init: init,
+    whenReady: whenReady,
+    getClient: getClient,
     isConfigured: isConfigured,
+    isSignedIn: isSignedIn,
+    isOAuthReturning: isOAuthReturning,
     getSession: getSession,
     signInWithGoogle: signInWithGoogle,
     signOut: signOut,
     pullCloudProfile: pullCloudProfile,
     pushCloudStateNow: pushCloudStateNow,
     fetchLeaderboard: fetchLeaderboard,
-    // Friends, Exact Lookup, Pending Request Inbox & Invites
+    claimGiftCode: claimGiftCode,
     lookupPlayerByUid: lookupPlayerByUid,
     searchPlayerByQuery: searchPlayerByQuery,
     syncFriendsPresence: syncFriendsPresence,
+    syncFriendsFromCloud: syncFriendsFromCloud,
     fetchFriendsList: fetchFriendsList,
     fetchIncomingFriendRequests: fetchIncomingFriendRequests,
     getLocalPendingRequests: readLocalPendingRequests,
@@ -882,7 +1021,6 @@
     respondRoomInvite: respondRoomInvite,
     setInviteHandler: setInviteHandler,
     pingPresence: pingPresence,
-    // Play Billing
     isPlayBillingAvailable: isPlayBillingAvailable,
     purchasePlayProduct: purchasePlayProduct
   };

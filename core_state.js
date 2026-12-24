@@ -1,4 +1,4 @@
-/* core_state.js - Laser Arena AR v3.9.3 (State v9: EMOTE_1 Wave Salute Free Only, EMOTE_2/EMOTE_3 Paid w/ One-Time v8->v9 Migration, Single Active Gun, 30-Tier Pass, Vault/Emote Sync & Gyro/Touch Key Match) */
+/* core_state.js - Laser Arena AR v4.0.0 (Cloud-Safe Account Import, Clean Guest Reset on SignOut, State v9 Preserved) */
 (function () {
   const STORAGE_KEY = 'lwar2_master_v2';
   const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000;
@@ -31,7 +31,6 @@
     'CROWN'
   ];
 
-  // Exclusive Light Pass Tier 25 animated laser tracer
   const EXCLUSIVE_PASS_TRACER_ID = 'PRISM_PULSE';
   const VALID_EMOTE_IDS = ['EMOTE_1', 'EMOTE_2', 'EMOTE_3', 'EMOTE_4'];
 
@@ -120,14 +119,17 @@
     return VALID_CHARM_IDS.indexOf(key) !== -1 ? key : null;
   }
 
-  function createDefaultState() {
-    let savedName = 'Guest' + randDigits(4);
+  function createDefaultState(opts) {
+    const o = opts || {};
+    let savedName = o.fresh ? ('Guest' + randDigits(4)) : 'Guest' + randDigits(4);
     let savedLang = 'hi';
     let savedUID = null;
     try {
-      savedName = localStorage.getItem('lw_username') || savedName;
+      if (!o.fresh) {
+        savedName = localStorage.getItem('lw_username') || savedName;
+        savedUID = localStorage.getItem('lwar2_uid') || null;
+      }
       savedLang = localStorage.getItem('lwar2_lang') || savedLang;
-      savedUID = localStorage.getItem('lwar2_uid') || null;
     } catch (e) {}
 
     let sound = true;
@@ -150,7 +152,7 @@
     } catch (e) {}
 
     if (oldSettings) {
-      if (oldSettings.username) savedName = String(oldSettings.username).slice(0, 16);
+      if (!o.fresh && oldSettings.username) savedName = String(oldSettings.username).slice(0, 16);
       if (oldSettings.langCode) savedLang = oldSettings.langCode;
       if (typeof oldSettings.sound === 'boolean') sound = oldSettings.sound;
       if (typeof oldSettings.haptics === 'boolean') haptics = oldSettings.haptics;
@@ -187,7 +189,6 @@
       ageGroup: null,
       shareGameData: true,
 
-      // Strict separation: ONLY accepted friends live in state.friends
       friends: [],
       friendRequests: [],
 
@@ -198,7 +199,6 @@
       notifications: notifications,
       bugReports: bugReports,
 
-      // Canonical Clash 3D Gyroscope & Sensitivity keys
       gyroEnabled: gyroEnabled,
       gyroInvertX: gyroInvertX,
       gyroInvertY: gyroInvertY,
@@ -226,7 +226,6 @@
       claimedRankRewards: ['RECRUIT'],
       claimedGifts: [],
 
-      // Strict Single Active Gun rule
       unlockedWeapons: ['spark9'],
       equippedPrimary: null,
       equippedSecondary: 'spark9',
@@ -263,7 +262,6 @@
       unlockedEffects: ['NONE'],
       equippedEffect: 'NONE',
 
-      // Only EMOTE_1 (Wave Salute 👋) is free by default; EMOTE_2 & EMOTE_3 are paid!
       unlockedVault: [
         'DRESS_CLASSIC',
         'SHIRT_DEFAULT',
@@ -555,7 +553,6 @@
       merged.unlockedVault = flat;
     }
 
-    // One-time v8 -> v9 migration: remove force-granted paid emotes so only EMOTE_1 starts free!
     if (oldVer < 9) {
       merged.unlockedVault = merged.unlockedVault.filter(function (id) {
         return id !== 'EMOTE_2' && id !== 'EMOTE_3';
@@ -566,7 +563,6 @@
       if (merged.unlockedVault.indexOf(dv) === -1) merged.unlockedVault.push(dv);
     });
 
-    // Preserve intentionally cleared [] emote toggles across reloads & filter locked emotes
     let resolvedEmotes = null;
     if (Array.isArray(raw.equippedEmotes)) {
       resolvedEmotes = sanitizeActiveEmoteIds(raw.equippedEmotes);
@@ -696,7 +692,6 @@
     return { ok: true, bio: state.bio };
   }
 
-  /* ---- Weapon Equip: Strict Single Active Gun ---- */
   function getEquippedWeapon() {
     syncActiveWeaponSlots(state);
     return state.equippedWeapon;
@@ -733,7 +728,6 @@
     };
   }
 
-  /* ---- Gyroscope & Control Sensitivity ---- */
   function getGyroSettings() {
     syncControlAliases(state);
     return {
@@ -766,7 +760,6 @@
     return snap;
   }
 
-  /* ---- Vault & Independent Multi-Toggle Emotes ---- */
   function getEquippedEmoteIds() {
     const raw = Array.isArray(state.equippedEmotes)
       ? state.equippedEmotes
@@ -883,7 +876,6 @@
     return getVaultLoadout();
   }
 
-  /* ---- Friends & Friend Requests (Strict Separation) ---- */
   function getFriendCount() {
     state.friends = dedupeFriendsList(state.friends, state.uid, state.id);
     return state.friends.length;
@@ -1246,11 +1238,63 @@
 
   function importState(remoteObj) {
     if (!remoteObj || typeof remoteObj !== 'object') return;
-    const clean = sanitizeAndMerge(createDefaultState(), Object.assign({}, state, remoteObj));
+    const def = createDefaultState({ fresh: true });
+    if (!remoteObj.lang && state.lang) def.lang = state.lang;
+    if (!remoteObj.hudLayout && state.hudLayout) def.hudLayout = state.hudLayout;
+
+    const clean = sanitizeAndMerge(def, remoteObj);
+    Object.keys(state).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(clean, k)) delete state[k];
+    });
     Object.keys(clean).forEach(function (k) {
       state[k] = clean[k];
     });
     save(true);
+    emit('profile', { name: state.name, uid: state.uid, bio: state.bio });
+    emit('coins', state.coins);
+    emit('friends', state.friends);
+    emit('weapon', { id: state.equippedWeapon });
+    emit('vault', getVaultLoadout());
+  }
+
+  // साफ़ Logout: खिलाड़ी के भाषा व HUD सेटिंग्स सुरक्षित रखते हुए नया Guest स्टेट बनाए ताकि अगले खाते से डेटा न मिले
+  function resetAccountToGuest(opts) {
+    const o = opts || {};
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem('lwar2_state');
+      localStorage.removeItem('lw_coins');
+      localStorage.removeItem('lw_wins');
+      localStorage.removeItem('lw_username');
+      localStorage.removeItem('lwar2_uid');
+      localStorage.removeItem('lwar_cloud_session_v1');
+      localStorage.removeItem('lwar_friend_requests_v1');
+      localStorage.removeItem('lwar_oauth_pending_v1');
+      localStorage.removeItem('lw_gift_device_claims_v1');
+    } catch (e) {}
+
+    const fresh = createDefaultState({ fresh: true });
+    fresh.onboarded = false;
+    fresh.authProvider = 'guest';
+    fresh.email = null;
+
+    Object.keys(state).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(fresh, k)) delete state[k];
+    });
+    Object.keys(fresh).forEach(function (k) {
+      state[k] = fresh[k];
+    });
+
+    save(true);
+    emit('profile', { name: state.name, uid: state.uid, bio: state.bio });
+    emit('coins', state.coins);
+    emit('friends', state.friends);
+    emit('weapon', { id: state.equippedWeapon });
+    emit('vault', getVaultLoadout());
+
+    if (o.reload) {
+      location.reload();
+    }
   }
 
   function setBackendSync(adapter) {
@@ -1268,6 +1312,8 @@
       localStorage.removeItem('lwar2_uid');
       localStorage.removeItem('lwar_cloud_session_v1');
       localStorage.removeItem('lwar_friend_requests_v1');
+      localStorage.removeItem('lwar_oauth_pending_v1');
+      localStorage.removeItem('lw_gift_device_claims_v1');
     } catch (e) {}
     location.reload();
   }
@@ -1337,6 +1383,7 @@
   window.LW.exportState = exportState;
   window.LW.importState = importState;
   window.LW.setBackendSync = setBackendSync;
+  window.LW.resetAccountToGuest = resetAccountToGuest;
   window.LW.resetAllData = resetAllData;
 
   window.playerState = state;

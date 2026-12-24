@@ -1,6 +1,7 @@
-/* coins_wheel.js - Laser Arena AR v3.9.1 (Synced PBR Skin Slices: CARBON_WEAVE & TACTICAL_SPLINTER, BLITZ-5/VOLTEX, Clean Gift Code Copy & Safe Reward Check) */
+/* coins_wheel.js - Laser Arena AR v4.0.0 (Async Server-Verified Gift Code Redeem w/ Double-Tap Lock, Synced PBR Skin Slices & Safe Reward Check) */
 (function () {
   let isSpinning = false;
+  let redeemingGift = false;
   let currentDeg = 0;
   let timerInt = null;
   let tickTimer = null;
@@ -9,7 +10,6 @@
   const SLICE_COUNT = 7;
   const SLICE_DEG = 360 / SLICE_COUNT;
 
-  // 7 स्लाइस: 3 गोल्डन C टोकन स्लॉट (87%) + 2 SMG गन + 2 v3.9.1 PBR गन स्किन्स (13%)
   const WHEEL_SLICES = [
     { id: 'c10',      label: '10 C',    sub: 'TOKENS', type: 'COINS',  val: 10,                  weight: 36,  bg: '#1e3a8a', accent: '#facc15' },
     { id: 'blitz5',   label: 'BLITZ-5', sub: 'SMG',    type: 'WEAPON', val: 'blitz5',            weight: 3,   bg: '#065f46', accent: '#4ade80' },
@@ -135,6 +135,7 @@
       '.lwcw-gift-inp:focus { border-color:#facc15; box-shadow:0 0 16px rgba(250,204,21,0.55), inset 0 0 10px rgba(250,204,21,0.2); }',
       '.lwcw-gift-inp::placeholder { color:rgba(148,163,184,0.72); font-size:10.5px; letter-spacing:0.7px; }',
       '.lwcw-gift-btn { flex-shrink:0; border:1.5px solid #fde047; border-radius:4px; background:linear-gradient(135deg,#f59e0b 0%,#ec4899 52%,#8b5cf6 100%); color:#ffffff; font-family:Orbitron,Rajdhani,sans-serif; font-style:italic; font-size:11px; font-weight:900; letter-spacing:0.9px; padding:0 13px; cursor:pointer; text-shadow:0 1px 3px rgba(0,0,0,0.65); box-shadow:0 0 14px rgba(236,72,153,0.45); transition:transform 0.1s, filter 0.1s; }',
+      '.lwcw-gift-btn:disabled { opacity:0.65; cursor:wait; }',
       '.lwcw-gift-btn:active { transform:scale(0.94); filter:brightness(1.12); }'
     ].join('\n');
     document.head.appendChild(s);
@@ -243,8 +244,10 @@
     }, 4200);
   }
 
-  function handleRedeemGift() {
+  async function handleRedeemGift() {
+    if (redeemingGift) return;
     const inp = document.getElementById('lwcw-gift-inp');
+    const btn = document.getElementById('lwcw-gift-btn');
     const msgEl = document.getElementById('lwcw-gift-msg');
     if (!inp) return;
 
@@ -257,21 +260,48 @@
       return;
     }
 
-    const res = window.LW.giftCodes.redeem(inp.value);
-    if (res.ok) {
-      sfxUI('wheel_win');
-      inp.value = '';
-      syncCoinCounters();
-      if (msgEl) {
-        msgEl.style.color = '#00e676';
-        msgEl.textContent = '✓ ' + res.msg;
+    redeemingGift = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '...';
+    }
+    if (msgEl) {
+      msgEl.style.color = '#7dd3fc';
+      msgEl.textContent = 'जाँच हो रही है...';
+    }
+
+    try {
+      const res = await window.LW.giftCodes.redeem(inp.value);
+      if (!document.getElementById('lw-cw-root')) return;
+
+      if (res && res.ok) {
+        sfxUI('wheel_win');
+        inp.value = '';
+        syncCoinCounters();
+        if (msgEl) {
+          msgEl.style.color = '#00e676';
+          msgEl.textContent = '✓ ' + res.msg;
+        }
+        window.LW.ui.showAlert(res.msg, res.title || 'GIFT CLAIMED!');
+      } else {
+        sfxUI('locked');
+        const errMsg = (res && res.msg) ? res.msg : 'Gift Code क्लेम नहीं हो सका।';
+        if (msgEl) {
+          msgEl.style.color = '#f87171';
+          msgEl.textContent = '✕ ' + errMsg;
+        }
       }
-      window.LW.ui.showAlert(res.msg, res.title || 'GIFT CLAIMED!');
-    } else {
+    } catch (e) {
       sfxUI('locked');
-      if (msgEl) {
+      if (msgEl && document.getElementById('lw-cw-root')) {
         msgEl.style.color = '#f87171';
-        msgEl.textContent = '✕ ' + res.msg;
+        msgEl.textContent = '✕ सर्वर से संपर्क नहीं हो पाया।';
+      }
+    } finally {
+      redeemingGift = false;
+      if (btn && document.body.contains(btn)) {
+        btn.disabled = false;
+        btn.textContent = 'CLAIM';
       }
     }
   }

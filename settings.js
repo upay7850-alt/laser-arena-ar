@@ -1,4 +1,4 @@
-/* settings.js - Laser Arena AR v3.9.6 (Version Header Updated to V3.9.6; OpenStreetMap Line Removed, Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera Preserved) */
+/* settings.js - Laser Arena AR v4.0.0 (Live Supabase Google Link & Clean Sign Out Reload, V4.0.0 Header, Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera Preserved) */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -432,6 +432,9 @@
     document.getElementById('lws-del-no').onclick = function () { playMenuTap('btn'); closeModalById('lws-del-modal'); };
     document.getElementById('lws-del-yes').onclick = function () {
       playMenuTap('toggle_off');
+      if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') {
+        window.LW.backend.signOut({ reload: false }).catch(function () {});
+      }
       if (window.LW && typeof window.LW.resetAllData === 'function') window.LW.resetAllData();
       else { try { localStorage.clear(); } catch (e) {} location.reload(); }
     };
@@ -443,17 +446,32 @@
     }).join('');
   }
 
+  function isCloudGoogleSignedIn() {
+    const B = window.LW && window.LW.backend;
+    if (B && typeof B.isSignedIn === 'function' && B.isSignedIn()) return true;
+    return !!(window.LW && window.LW.state && window.LW.state.authProvider === 'google');
+  }
+
   function renderPanel() {
-    const isGoogle = window.LW && window.LW.state && window.LW.state.authProvider === 'google';
+    const isGoogle = isCloudGoogleSignedIn();
     const userEmail = window.LW && window.LW.state && window.LW.state.email;
 
     if (activeSubTab === 'ACCOUNT') {
       return [
         '<div class="lws-card"><div><div class="lws-sec-lbl">USERNAME</div><div class="lws-username-val">' + escHtml(st.username) + '</div></div><button class="lws-btn-green" onclick="window._lwsEditName()">EDIT USERNAME</button></div>',
         '<div class="lws-sec-lbl">SESSION</div>',
-        '<div class="lws-card"><div style="color:' + (isGoogle ? '#00e676' : '#f87171') + '; font-size:16px; font-weight:800; letter-spacing:1px;">' + (isGoogle ? ('GOOGLE: ' + escHtml(userEmail || 'LINKED')) : 'GUEST PROFILE') + '</div><button class="lws-btn-dark" onclick="window._lwsSignOut()">SIGN OUT</button></div>',
-        '<div style="font-size:14px; font-weight:700; color:#e2e8f0; margin-top:2px; flex-shrink:0;">Link Google or Play Games to save your progress to cloud.</div>',
-        '<div class="lws-btn-row"><button class="lws-btn-green" onclick="window._lwsLinkGoogle()">LINK GOOGLE</button><button class="lws-btn-dark" onclick="window._lwsBtnTap();window._lwsNotice(\'Apple ID linking coming soon!\')">LINK APPLE</button></div>',
+        '<div class="lws-card"><div style="color:' + (isGoogle ? '#00e676' : '#f87171') + '; font-size:16px; font-weight:800; letter-spacing:1px;">' + (isGoogle ? ('GOOGLE: ' + escHtml(userEmail || 'LINKED')) : 'GUEST PROFILE (LOCAL ONLY)') + '</div>' +
+          (isGoogle
+            ? '<button class="lws-btn-dark" id="lws-signout-btn" style="border-color:#f87171;color:#fca5a5;" onclick="window._lwsSignOut()">SIGN OUT</button>'
+            : '<button class="lws-btn-dark" id="lws-signout-btn" onclick="window._lwsSignOut()">RESET GUEST</button>') +
+        '</div>',
+        '<div style="font-size:14px; font-weight:700; color:#e2e8f0; margin-top:2px; flex-shrink:0;">' + (isGoogle ? 'Your progress, coins, skins and friends are synced with Google Cloud.' : 'Link Google to save your progress to cloud across phones.') + '</div>',
+        '<div class="lws-btn-row">' +
+          (isGoogle
+            ? '<button class="lws-btn-green" style="opacity:0.9;" onclick="window._lwsLinkGoogle()">GOOGLE LINKED ✓</button>'
+            : '<button class="lws-btn-green" id="lws-link-google-btn" onclick="window._lwsLinkGoogle()">LINK GOOGLE</button>') +
+          '<button class="lws-btn-dark" onclick="window._lwsBtnTap();window._lwsNotice(\'Apple ID linking coming soon!\')">LINK APPLE</button>' +
+        '</div>',
         '<div class="lws-sec-lbl">PURCHASES</div>',
         '<div class="lws-card" style="min-height:46px;"><span class="lws-card-sub">Play Store &amp; Supabase purchase sync ready.</span></div>'
       ].join('');
@@ -532,7 +550,7 @@
       return '<button class="lws-nav-btn ' + (activeSubTab === t ? 'active' : '') + '" onclick="window._lwsTab(\'' + t + '\')">' + ICONS[t] + '<span>' + t + '</span></button>';
     }).join('');
     root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.9.6 • LASER ARENA AR • SEASON 1</div></div>',
+      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V4.0.0 • LASER ARENA AR • SEASON 1</div></div>',
       '<div class="lws-main" id="lws-elastic-display"><div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div><div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div></div>'
     ].join('');
     bindSensitivitySliders();
@@ -588,18 +606,53 @@
   window._lwsEditName = function () { playMenuTap('btn'); openEditNameModal(); };
   window._lwsChangeLang = function () { playMenuTap('btn'); openLanguageModal(); };
   window._lwsDeleteAccount = function () { playMenuTap('btn'); openDeleteConfirmModal(); };
-  window._lwsSignOut = function () {
-    playMenuTap('btn');
-    if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') window.LW.backend.signOut();
-    showNotice('Signed out of session.', 'SESSION'); renderFullSettings();
-  };
-  window._lwsLinkGoogle = function () {
-    playMenuTap('btn');
-    if (window.LW && window.LW.backend && typeof window.LW.backend.signInWithGoogle === 'function') {
-      const res = window.LW.backend.signInWithGoogle(); if (res && res.ok) return;
+
+  window._lwsSignOut = async function () {
+    playMenuTap('toggle_off');
+    const btn = document.getElementById('lws-signout-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'SIGNING OUT...';
     }
-    showNotice('Google Account Linking will activate once Supabase keys are added in backend_bridge.js!', 'GOOGLE LINK');
+    if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') {
+      await window.LW.backend.signOut({ reload: true });
+      return;
+    }
+    if (window.LW && typeof window.LW.resetAccountToGuest === 'function') {
+      window.LW.resetAccountToGuest({ reload: true });
+      return;
+    }
+    location.reload();
   };
+
+  window._lwsLinkGoogle = async function () {
+    playMenuTap('btn');
+    if (isCloudGoogleSignedIn()) {
+      const email = (window.LW && window.LW.state && window.LW.state.email) || '';
+      showNotice('आपका Google अकाउंट पहले से जुड़ा है' + (email ? (': ' + email) : '।'), 'GOOGLE LINKED');
+      return;
+    }
+    const B = window.LW && window.LW.backend;
+    if (B && typeof B.signInWithGoogle === 'function' && (!B.isConfigured || B.isConfigured())) {
+      const btn = document.getElementById('lws-link-google-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'CONNECTING...';
+      }
+      try {
+        const res = await B.signInWithGoogle();
+        if (res && res.ok) return;
+      } catch (e) {}
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'LINK GOOGLE';
+      }
+      showNotice('Google से कनेक्ट नहीं हो सका। कृपया इंटरनेट जांचकर दोबारा प्रयास करें।', 'GOOGLE LINK');
+      return;
+    }
+    showNotice('Google Account Linking is unavailable offline.', 'GOOGLE LINK');
+  };
+
   window._lwsPickLang = function (code) {
     st.langCode = code; st.language = getLangLabelByCode(code);
     if (window.LW && window.LW.i18n && typeof window.LW.i18n.setLanguage === 'function') window.LW.i18n.setLanguage(code);

@@ -1,8 +1,9 @@
-/* standings_v2.js - Laser Arena AR v3.9.1 (7 Active Guns, SOLARIS Removed, Top 50 Leaderboard & Reusable 2-Sided Team Match Scoreboard Popup) */
+/* standings_v2.js - Laser Arena AR v4.0.0 (Live Supabase Auto-Fetch Leaderboard, Self-Row Dedupe by UID, 7 Active Guns & Reusable 2-Sided Match Scoreboard Preserved) */
 (function () {
   let standMode = 'SOLO';
-  let customDataProvider = null; // Future Supabase async provider: function(mode) => Promise<Array>
+  let customDataProvider = null;
   let remoteCache = { SOLO: null, SQUADS: null };
+  let remoteFetchedAt = { SOLO: 0, SQUADS: 0 };
   let isRefreshing = false;
 
   const FALLBACK_SOLO = [
@@ -108,7 +109,6 @@
       '.lwst-gun svg { width:100%; max-height:32px; }',
       '.lwst-rank { font-family:var(--lw-font-hud); font-size:15px; font-weight:900; text-align:center; }',
       '.lwst-score { font-family:var(--lw-font-hud); font-size:15px; font-weight:900; text-align:right; color:#ffffff; }',
-      /* Top Drop-Down 2-Sided Team Match Scoreboard Popup */
       '.lwms-overlay { position:fixed; inset:0; z-index:97000; display:flex; align-items:flex-start; justify-content:center; padding-top:clamp(10px,3vh,24px); background:rgba(2,8,23,0.62); backdrop-filter:blur(4px); }',
       '.lwms-panel { width:min(740px,95vw); max-height:84dvh; display:flex; flex-direction:column; gap:8px; background:linear-gradient(160deg,rgba(9,22,48,0.97),rgba(4,12,28,0.98)); border:1.5px solid rgba(56,189,248,0.48); border-radius:10px; padding:10px 14px 12px; box-shadow:0 18px 42px rgba(0,0,0,0.72); animation:lwmsDrop 0.2s cubic-bezier(0.22,1,0.36,1); }',
       '@keyframes lwmsDrop { from { opacity:0; transform:translateY(-18px) scale(0.98); } to { opacity:1; transform:translateY(0) scale(1); } }',
@@ -318,14 +318,34 @@
     }, { isEnd: false });
   }
 
+  function getProvider() {
+    if (typeof customDataProvider === 'function') return customDataProvider;
+    if (window.LW && window.LW.backend && typeof window.LW.backend.fetchLeaderboard === 'function') {
+      return window.LW.backend.fetchLeaderboard;
+    }
+    return null;
+  }
+
   function buildRankedRows() {
     const st = window.LW.state;
-    const base = remoteCache[standMode] || (standMode === 'SOLO' ? FALLBACK_SOLO : FALLBACK_SQUADS);
-    const list = base.map(function (p) { return Object.assign({}, p, { isMe: false }); });
+    const myUid = (window.LW && typeof window.LW.getUID === 'function') ? String(window.LW.getUID()).toUpperCase() : String(st.uid || '').toUpperCase();
+    const hasCloud = Array.isArray(remoteCache[standMode]) && remoteCache[standMode].length > 0;
+    const base = hasCloud ? remoteCache[standMode] : (standMode === 'SOLO' ? FALLBACK_SOLO : FALLBACK_SQUADS);
+
+    const list = [];
+    for (let i = 0; i < base.length; i++) {
+      const p = base[i];
+      if (!p) continue;
+      if (hasCloud && myUid && p.uid && String(p.uid).toUpperCase() === myUid) {
+        continue;
+      }
+      list.push(Object.assign({}, p, { isMe: false }));
+    }
 
     const myScore = standMode === 'SOLO' ? (st.soloBestWave || 1) : (st.wins || 0);
     const meRow = {
-      name: st.name.toUpperCase(),
+      uid: myUid,
+      name: String(st.name || 'PLAYER').toUpperCase(),
       weapon: st.equippedWeapon || 'spark9',
       finish: window.LW.getGunFinish ? window.LW.getGunFinish(st.equippedWeapon) : 'FACTORY',
       flag: '🇮🇳',
@@ -340,14 +360,32 @@
     return list;
   }
 
-  function renderInto(container, preserveScroll) {
+  async function refreshFromCloud(container, mode, preserveScroll) {
+    const provider = getProvider();
+    if (!provider || isRefreshing) return;
+    isRefreshing = true;
+    try {
+      const fetched = await provider(mode);
+      if (Array.isArray(fetched)) {
+        remoteCache[mode] = fetched;
+        remoteFetchedAt[mode] = Date.now();
+      }
+    } catch (e) {}
+    isRefreshing = false;
+    if (container && document.body.contains(container) && standMode === mode) {
+      renderInto(container, preserveScroll, true);
+    }
+  }
+
+  function renderInto(container, preserveScroll, skipAutoFetch) {
     injectCSS();
     const prevScroll = preserveScroll ? container.querySelector('#lwst-scroll') : null;
     const savedScrollY = prevScroll ? prevScroll.scrollTop : 0;
 
     const W = window.LW.weapons;
     const rows = buildRankedRows().slice(0, 50);
-    const subLbl = standMode === 'SOLO' ? (t('best_wave') + '  /  TOP 50') : (t('wins').toUpperCase() + '  /  TOP 50');
+    const hasCloud = Array.isArray(remoteCache[standMode]) && remoteCache[standMode].length > 0;
+    const subLbl = (standMode === 'SOLO' ? t('best_wave') : t('wins').toUpperCase()) + (hasCloud ? '  /  LIVE CLOUD' : '  /  TOP 50');
 
     const rowsHTML = rows.map(function (p, i) {
       const rank = i + 1;
@@ -414,21 +452,16 @@
         setTimeout(function () { me.classList.remove('pulse'); }, 1400);
       }
     };
-    document.getElementById('lwst-ref').onclick = async function () {
+    document.getElementById('lwst-ref').onclick = function () {
       sfxUI('forward');
-      if (customDataProvider) {
-        isRefreshing = true;
-        renderInto(container, true);
-        try {
-          const fetched = await customDataProvider(standMode);
-          if (Array.isArray(fetched)) remoteCache[standMode] = fetched;
-        } catch (e) {}
-        isRefreshing = false;
-      }
-      renderInto(container, true);
+      refreshFromCloud(container, standMode, true);
     };
 
     attachElasticY(scrollEl);
+
+    if (!skipAutoFetch && getProvider() && (Date.now() - (remoteFetchedAt[standMode] || 0) > 30000)) {
+      refreshFromCloud(container, standMode, true);
+    }
   }
 
   function setDataProvider(asyncFn) {

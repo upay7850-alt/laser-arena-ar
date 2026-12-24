@@ -1,4 +1,4 @@
-/* lobby_friends.js - Laser Arena AR v3.9.4 (FIXED: Removed Red X Next to +INVITE, Tappable Friend Card Opens Profile Modal w/ Live Weapon/Status & Safe 2-Step REMOVE FRIEND Button; 5s Auto-Cancel Invite & Requests Inbox Preserved) */
+/* lobby_friends.js - Laser Arena AR v4.0.0 (Live Cloud Friends Sync, Instant Cloud Friend Request w/o PeerJS Wait, Realtime Toast Handler & Safe 2-Step Profile Removal) */
 (function () {
   let drawerEl = null;
   let presenceMap = {};
@@ -224,7 +224,6 @@
     clearInterval(inviteTickTimer); inviteTickTimer = null;
   }
 
-  // Strictly 5-second auto-cancel Squad Invite popup!
   function showIncomingInvite(inv, onAccept) {
     if (!inv || !inv.roomCode) return;
     injectCSS();
@@ -288,7 +287,6 @@
     };
   }
 
-  // Friend Profile Modal w/ safe 2-step REMOVE FRIEND inside (no accidental red X on card!)
   async function openFriendProfileModal(friend, initialOnline, api, onRemoved) {
     if (!friend || !friend.uid) return;
     const old = document.getElementById('lw-friend-prof-modal'); if (old) old.remove();
@@ -334,9 +332,15 @@
       wrap.querySelector('#lwfp-inv').onclick = async function () {
         sfxUI('tip');
         const code = api.initPartyForInvite(), meta = api.getInviteMeta(), me = api.getMyProfile();
-        if (window.LW.backend && window.LW.backend.isConfigured()) {
-          const sr = await window.LW.backend.sendRoomInvite({ toUid: friend.uid, roomCode: code, mode: meta.mode });
-          if (sr && sr.ok) { showToast('इनवाइट भेजा गया! (' + code + ')', '#00e676'); wrap.remove(); return; }
+        const B = window.LW.backend;
+        if (B && B.isConfigured() && (!B.isSignedIn || B.isSignedIn())) {
+          const sr = await B.sendRoomInvite({ toUid: friend.uid, roomCode: code, mode: meta.mode });
+          if (sr && sr.ok) {
+            sendDirectInvite(friend.uid, code, meta.mode, meta.target, api.getSenderPeer(), me.name);
+            showToast('इनवाइट भेजा गया! (' + code + ')', '#00e676');
+            wrap.remove();
+            return;
+          }
         }
         const shareTxt = 'Laser Arena AR टीम में आ जाओ!\nTeam Code: ' + code + '\n' + buildInviteURL(code, meta.mode, meta.target);
         sendDirectInvite(friend.uid, code, meta.mode, meta.target, api.getSenderPeer(), me.name, function (ok, msg) {
@@ -383,7 +387,6 @@
 
     renderProfile();
 
-    // Refresh live weapon/status silently in background while modal is open
     try {
       let info = null;
       if (window.LW.backend && window.LW.backend.isConfigured()) info = await window.LW.backend.lookupPlayerByUid(friend.uid);
@@ -437,20 +440,47 @@
       if (sBtn) sBtn.onclick = async function () {
         sBtn.disabled = true; sBtn.textContent = 'SENDING...';
         let okCloud = false;
-        if (window.LW.backend && window.LW.backend.isConfigured()) {
-          const r = await window.LW.backend.sendFriendRequest(info.uid, { fromName: me.name, fromWeapon: me.weapon });
+        let authNeeded = false;
+        const B = window.LW.backend;
+        if (B && B.isConfigured()) {
+          const r = await B.sendFriendRequest(info.uid, { fromName: me.name, fromWeapon: me.weapon });
           okCloud = !!(r && r.ok);
+          if (r && r.reason === 'AUTH_REQUIRED') authNeeded = true;
+        }
+        if (okCloud) {
+          sendPeerPacket(info.uid, { type: 'friend_request', fromUid: meUid, fromName: me.name, fromWeapon: me.weapon }, api.getSenderPeer());
+          sfxUI('claim');
+          showToast('📩 रिक्वेस्ट भेजी गई: ' + info.name, '#00e676');
+          wrap.remove();
+          if (api.onRefresh) api.onRefresh();
+          return;
         }
         sendPeerPacket(info.uid, { type: 'friend_request', fromUid: meUid, fromName: me.name, fromWeapon: me.weapon }, api.getSenderPeer(), function (okPeer) {
-          sfxUI(okCloud || okPeer ? 'claim' : 'locked');
-          showToast((okCloud || okPeer) ? ('📩 रिक्वेस्ट भेजी गई: ' + info.name) : 'दोस्त ऑफ़लाइन है, दोबारा प्रयास करें', (okCloud || okPeer) ? '#00e676' : '#f87171');
+          sfxUI(okPeer ? 'claim' : 'locked');
+          if (okPeer) {
+            showToast('📩 रिक्वेस्ट भेजी गई: ' + info.name, '#00e676');
+          } else if (authNeeded) {
+            showToast('फ्रेंड रिक्वेस्ट भेजने के लिए Google से लॉगिन करें!', '#facc15');
+          } else {
+            showToast('रिक्वेस्ट नहीं जा सकी, दोबारा प्रयास करें', '#f87171');
+          }
           wrap.remove(); if (api.onRefresh) api.onRefresh();
         });
       };
       const iBtn = bEl.querySelector('#lwup-inv');
-      if (iBtn) iBtn.onclick = function () {
+      if (iBtn) iBtn.onclick = async function () {
         sfxUI('tip');
         const code = api.initPartyForInvite();
+        const B = window.LW.backend;
+        if (B && B.isConfigured() && (!B.isSignedIn || B.isSignedIn())) {
+          const sr = await B.sendRoomInvite({ toUid: info.uid, roomCode: code, mode: 'PARTY' });
+          if (sr && sr.ok) {
+            sendDirectInvite(info.uid, code, 'PARTY', 'HOME', api.getSenderPeer(), me.name);
+            showToast('इनवाइट भेजा गया! (' + code + ')', '#00e676');
+            wrap.remove();
+            return;
+          }
+        }
         sendDirectInvite(info.uid, code, 'PARTY', 'HOME', api.getSenderPeer(), me.name, function (ok, msg) {
           showToast(msg, ok ? '#00e676' : '#facc15');
           if (!ok) copyTextSafe('Laser Arena AR टीम में आ जाओ!\nTeam Code: ' + code + '\n' + buildInviteURL(code, 'PARTY', 'HOME'), 'INVITE LINK', 'टीम कोड कॉपी: ' + code);
@@ -459,8 +489,8 @@
       };
     } else {
       bEl.innerHTML =
-        '<div style="font-size:26px;">🔍</div><div style="font-size:12.5px;color:#fff;font-weight:900;">' + esc(uid) + ' अभी लॉबी में नहीं मिला</div>' +
-        '<div style="font-size:10.5px;color:#94a3b8;font-weight:700;">जब खिलाड़ी गेम खोलकर लॉबी में होगा (या Supabase जुड़ने के बाद), तब डिटेल व Request बटन यहाँ दिखेगा।</div>' +
+        '<div style="font-size:26px;">🔍</div><div style="font-size:12.5px;color:#fff;font-weight:900;">' + esc(uid) + ' नहीं मिला</div>' +
+        '<div style="font-size:10.5px;color:#94a3b8;font-weight:700;">सही LA-xxxxxx UID जांचें (या सुनिश्चित करें कि खिलाड़ी ने कम से कम एक बार Google से लॉगिन किया हो)।</div>' +
         '<button type="button" class="lw-btn-dark" id="lwup-cls2" style="margin-top:6px;padding:7px 18px;font-size:11px;">ठीक है</button>';
       bEl.querySelector('#lwup-cls2').onclick = function () { sfxUI('close'); wrap.remove(); };
     }
@@ -497,6 +527,7 @@
           sendPeerPacket(fu, { type: 'friend_req_accepted', fromUid: me.uid, fromName: me.name }, api.getSenderPeer());
           showToast('✅ ' + fn + ' को दोस्त जोड़ लिया!', '#00e676');
           await render(); if (api.onUpdated) api.onUpdated();
+          refreshDrawerIfOpen();
         };
       });
       wrap.querySelectorAll('[data-rr]').forEach(function (b) {
@@ -577,9 +608,14 @@
           e.stopPropagation();
           const toUid = this.getAttribute('data-finv'), code = api.initPartyForInvite(), meta = api.getInviteMeta(), me = api.getMyProfile();
           const mEl = document.getElementById('lwfd-msg'); sfxUI('tip');
-          if (window.LW.backend && window.LW.backend.isConfigured()) {
-            const sr = await window.LW.backend.sendRoomInvite({ toUid: toUid, roomCode: code, mode: meta.mode });
-            if (sr && sr.ok) { if (mEl) { mEl.style.color = '#00e676'; mEl.textContent = 'इनवाइट भेजा गया! (' + code + ')'; } return; }
+          const B = window.LW.backend;
+          if (B && B.isConfigured() && (!B.isSignedIn || B.isSignedIn())) {
+            const sr = await B.sendRoomInvite({ toUid: toUid, roomCode: code, mode: meta.mode });
+            if (sr && sr.ok) {
+              sendDirectInvite(toUid, code, meta.mode, meta.target, api.getSenderPeer(), me.name);
+              if (mEl) { mEl.style.color = '#00e676'; mEl.textContent = 'इनवाइट भेजा गया! (' + code + ')'; }
+              return;
+            }
           }
           const shareTxt = 'Laser Arena AR टीम में आ जाओ!\nTeam Code: ' + code + '\n' + buildInviteURL(code, meta.mode, meta.target);
           sendDirectInvite(toUid, code, meta.mode, meta.target, api.getSenderPeer(), me.name, function (ok, msg) {
@@ -598,9 +634,27 @@
     document.body.appendChild(drawerEl);
     render([], '');
     refreshPendingRequests();
-    const cf = getCleanFriends();
-    if (window.LW.backend && window.LW.backend.isConfigured() && cf.length) {
-      window.LW.backend.syncFriendsPresence(cf.map(function (f) { return f.uid; })).then(function (map) { presenceMap = map || {}; refreshDrawerIfOpen(); });
+
+    const B = window.LW.backend;
+    if (B && B.isConfigured()) {
+      if (typeof B.syncFriendsFromCloud === 'function' && (!B.isSignedIn || B.isSignedIn())) {
+        B.syncFriendsFromCloud().then(function (synced) {
+          if (Array.isArray(synced)) {
+            synced.forEach(function (f) {
+              presenceMap[f.uid] = { online: f.status === 'ONLINE' || f.status === 'IN_GAME' };
+            });
+            refreshDrawerIfOpen();
+          }
+        });
+      } else {
+        const cf = getCleanFriends();
+        if (cf.length) {
+          B.syncFriendsPresence(cf.map(function (f) { return f.uid; })).then(function (map) {
+            presenceMap = map || {};
+            refreshDrawerIfOpen();
+          });
+        }
+      }
     }
   }
 
@@ -608,9 +662,20 @@
     listenerBound = true;
     window.addEventListener('lw:friend-requests-updated', function () {
       const b = window.LW && window.LW.backend;
-      if (b && b.getLocalPendingRequests) pendingCache = b.getLocalPendingRequests();
+      if (b && b.getLocalPendingRequests && (!b.isSignedIn || !b.isSignedIn())) {
+        pendingCache = b.getLocalPendingRequests();
+      }
       syncDots();
     });
+    if (window.LW && window.LW.backend && typeof window.LW.backend.setFriendRequestHandler === 'function') {
+      window.LW.backend.setFriendRequestHandler(function (req) {
+        refreshPendingRequests();
+        if (req && req.fromName) {
+          sfxUI('tab');
+          showToast('📩 नई फ्रेंड रिक्वेस्ट: ' + req.fromName, '#facc15');
+        }
+      });
+    }
   }
 
   window.LW = window.LW || {};
