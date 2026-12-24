@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.9.3 (Verified Tip-Bore Overrides for SPARK-9/MAGNO-8/VOLTEX, Under-Body Surface-Locked Charms for All 7 Guns, SWARM-40 Forward Lock, Bolder Breaker 3D Bolt & WebGL1-Safe Triplanar Shader) */
+/* weapon3d.js - Laser Arena AR v3.9.4 (FIXED: SPARK-9 Rail-Locked Charm w/ Narrow Slice, VOLTEX Un-Buried Charm, Rotation-Invariant Stable Store/Viewer Camera Fit via normBox, Safe ResizeObserver; Other 5 Charms & Tip-Bore Overrides Preserved) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -28,22 +28,20 @@
     swarm40: true
   };
 
-  // Tight tip-slice & bore Y-band ONLY for the 3 reported guns in LOOKS -> TRACERS
-  // (Prevents recoil rod / ramrod / magazine / tall sights from pulling muzzleAnchor off-bore)
+  // Tight tip-slice & bore Y-band ONLY for the 3 verified guns in LOOKS -> TRACERS
   const MUZZLE_BORE_OVERRIDES = {
     spark9: { tipDepth: 0.045, minYFrac: 0.74, maxYFrac: 0.90, fallbackYFrac: 0.82 },
     magno8: { tipDepth: 0.040, minYFrac: 0.78, maxYFrac: 0.94, fallbackYFrac: 0.85 },
     voltex: { tipDepth: 0.035, minYFrac: 0.58, maxYFrac: 0.84, fallbackYFrac: 0.70 }
   };
 
-  // Under-body mount stations (zFrac: 0 = rear butt/grip -> 1 = front muzzle tip)
-  // Ring sits centered at x=0 and slightly embedded inside exact underside mesh surface!
+  // Under-body mount stations (ONLY spark9 & voltex updated in v3.9.4; other 5 untouched!)
   const CHARM_UNDER_MOUNTS = {
-    spark9:  { zFrac: 0.72, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.56 },
+    spark9:  { zFrac: 0.84, xHalfFrac: 0.42, embed: 0.016, sliceFrac: 0.025, fallbackYFrac: 0.66 },
     magno8:  { zFrac: 0.62, xHalfFrac: 0.42, embed: 0.012, fallbackYFrac: 0.62 },
     blitz5:  { zFrac: 0.78, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.54 },
     kronos:  { zFrac: 0.70, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.54 },
-    voltex:  { zFrac: 0.82, xHalfFrac: 0.38, embed: 0.014, fallbackYFrac: 0.48 },
+    voltex:  { zFrac: 0.80, xHalfFrac: 0.38, embed: 0.005, sliceFrac: 0.025, fallbackYFrac: 0.48 },
     breaker: { zFrac: 0.82, xHalfFrac: 0.42, embed: 0.012, fallbackYFrac: 0.56 },
     swarm40: { zFrac: 0.76, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.22 }
   };
@@ -555,7 +553,7 @@
         m.roughness = Math.min(m.roughness || 0.5, spec.roughness);
         m.envMapIntensity = 1.05;
 
-        m.customProgramCacheKey = function () { return 'lw_pbr_v393_' + fId; };
+        m.customProgramCacheKey = function () { return 'lw_pbr_v394_' + fId; };
         m.onBeforeCompile = function (shader) {
           shader.uniforms.uLwToWrap = { value: meshToWrap };
           shader.uniforms.uLwMin = { value: minVec };
@@ -676,13 +674,15 @@
     return box;
   }
 
-  // Finds exact underside mesh vertex Y near centerline (x=0, z=mountZ) so charm ring sits hooked inside gun body
+  // Finds exact underside mesh vertex Y near centerline (supports narrow sliceFrac so rail mounts never grab trigger guard!)
   function findUnderBodySurfaceY(inner, normBox, normSize, mountCfg) {
     const THREE = window.THREE;
     const vTmp = new THREE.Vector3();
     const targetZ = normBox.min.z + normSize.z * mountCfg.zFrac;
     const halfX = Math.max(0.02, normSize.x * (mountCfg.xHalfFrac || 0.42));
-    const slices = [normSize.z * 0.045, normSize.z * 0.085, normSize.z * 0.13];
+    const slices = mountCfg.sliceFrac
+      ? [normSize.z * mountCfg.sliceFrac, normSize.z * (mountCfg.sliceFrac * 1.6), normSize.z * 0.07]
+      : [normSize.z * 0.045, normSize.z * 0.085, normSize.z * 0.13];
 
     for (let s = 0; s < slices.length; s++) {
       const halfZ = slices[s];
@@ -788,7 +788,6 @@
       gFlip.updateMatrixWorld(true);
     }
 
-    // Verified explicit forward flip for SWARM-40 (untouched — already straight!)
     if (FORCE_FLIP_IDS[idLow]) {
       gFlip.rotation.y += Math.PI;
       gFlip.updateMatrixWorld(true);
@@ -839,7 +838,6 @@
       }
     });
 
-    // Safe wider fallback ONLY if strict override band found 0 vertices
     let muzzleX = tipCnt > 0 ? (tipSumX / tipCnt) : 0;
     let muzzleY = tipCnt > 0 ? (tipSumY / tipCnt) : (normBox.min.y + normSize.y * fallbackYFrac);
     if (boreSpec && tipCnt === 0) {
@@ -868,11 +866,10 @@
     muzzleAnchor.userData._lwIgnoreBounds = true;
     normWrap.add(muzzleAnchor);
 
-    // Under-body surface-locked charm anchor (centered at x=0, ring slightly tucked inside bottom edge)
     const mountCfg = CHARM_UNDER_MOUNTS[idLow] || { zFrac: 0.72, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.50 };
     const surfaceHit = findUnderBodySurfaceY(inner, normBox, normSize, mountCfg);
     const charmX = 0;
-    const charmY = surfaceHit.y + (mountCfg.embed || 0.014);
+    const charmY = surfaceHit.y + (mountCfg.embed !== undefined ? mountCfg.embed : 0.014);
     const charmZ = surfaceHit.z;
 
     return {
@@ -1102,11 +1099,34 @@
 
     return {
       group: std.normWrap,
+      normBox: std.normBox,
       anchors: std.anchors,
       muzzleAnchor: std.muzzleAnchor,
       charmPivot: charmPivot,
       dispose: function () { disposeRigObject(std.normWrap); }
     };
+  }
+
+  // Rotation-invariant camera fit from unrotated normBox (stops shrinking on swipe/tap/rotate!)
+  function fitCameraToBox(camera, normBox, padding) {
+    const THREE = window.THREE;
+    if (!camera || !normBox || normBox.isEmpty() || !THREE) return;
+    const center = normBox.getCenter(new THREE.Vector3());
+    const size = normBox.getSize(new THREE.Vector3());
+    const pad = padding || 1.16;
+    const aspect = Math.max(0.35, camera.aspect || 1.5);
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const halfTanV = Math.max(0.05, Math.tan(vFov * 0.5));
+    const halfTanH = Math.max(0.05, halfTanV * aspect);
+    const distV = (Math.max(0.1, size.y) * 0.5) / halfTanV;
+    const distH = (Math.max(0.1, size.z) * 0.5) / halfTanH;
+    const depthHalf = Math.max(size.x, size.y) * 0.54;
+    const dist = Math.max(distV, distH) * pad + depthHalf;
+    camera.near = 0.02;
+    camera.far = Math.max(60, dist + Math.max(size.x, size.y, size.z) * 4);
+    camera.updateProjectionMatrix();
+    camera.position.set(center.x, center.y, center.z + Math.max(0.6, dist));
+    camera.lookAt(center);
   }
 
   function fitCameraToObject(camera, obj, padding) {
@@ -1159,7 +1179,14 @@
     function refitNow() {
       if (!isAlive || !camera || !pivot || !activeRig) return;
       updateSize();
-      if (lastW > 4 && lastH > 4) { fitCameraToObject(camera, pivot, o.fillPadding || 1.16); needsRefit = false; }
+      if (lastW > 4 && lastH > 4) {
+        if (activeRig.normBox && !activeRig.normBox.isEmpty()) {
+          fitCameraToBox(camera, activeRig.normBox, o.fillPadding || 1.16);
+        } else {
+          fitCameraToObject(camera, pivot, o.fillPadding || 1.16);
+        }
+        needsRefit = false;
+      }
     }
 
     async function loadCurrentWeapon() {
@@ -1202,8 +1229,11 @@
         renderer.domElement.addEventListener('pointerup', endDrag);
         renderer.domElement.addEventListener('pointercancel', endDrag);
 
+        // Only refit when actual container dimensions change (stops tap/scroll zoom-out flicker)
         if (typeof ResizeObserver !== 'undefined') {
-          resizeObs = new ResizeObserver(function () { lastW = 0; lastH = 0; updateSize(); if (activeRig) refitNow(); });
+          resizeObs = new ResizeObserver(function () {
+            if (updateSize() && needsRefit && activeRig) refitNow();
+          });
           resizeObs.observe(containerEl);
         }
 
@@ -1402,7 +1432,9 @@
       try {
         const rig = await buildWeaponRig(task.weaponId, { finish: task.finishId, targetLength: 2.1 });
         const piv = new THREE.Group(); piv.rotation.y = -Math.PI / 2.25; piv.rotation.x = 0.06; piv.add(rig.group); scene.add(piv);
-        fitCameraToObject(camera, piv, 1.12); thumbRenderer.render(scene, camera);
+        if (rig.normBox && !rig.normBox.isEmpty()) fitCameraToBox(camera, rig.normBox, 1.12);
+        else fitCameraToObject(camera, piv, 1.12);
+        thumbRenderer.render(scene, camera);
         const dataUrl = thumbRenderer.domElement.toDataURL('image/png');
         thumbCache[task.cacheKey] = dataUrl; scene.remove(piv); rig.dispose(); task.resolve(dataUrl);
       } catch (err) { task.resolve(null); }
@@ -1434,6 +1466,7 @@
     buildWeaponRig: buildWeaponRig,
     buildCharmMesh: buildCharmMesh,
     computeStrictMeshBounds: computeStrictMeshBounds,
+    fitCameraToBox: fitCameraToBox,
     fitCameraToObject: fitCameraToObject,
     mountViewer: mountViewer,
     mountCharmViewer: mountCharmViewer,

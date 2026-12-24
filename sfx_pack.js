@@ -1,4 +1,4 @@
-/* sfx_pack.js - Laser Arena AR v3.9.3 (Fast Wake Clock Probe, Instant Gesture Self-Heal on Frozen Context, 3s Rebuild Cooldown, Non-Blocking Chrome/Android Unlock, 5-Click Crate Rising Pitch & 8-Gun Audio) */
+/* sfx_pack.js - Laser Arena AR v3.9.4 (FIXED: Instant First-Touch AudioContext Rebuild After Background/Tab Switch, Handles Frozen 'running'/'suspended'/'interrupted' States, 220ms Gesture Verify Fallback, Zero Dropped Tap After Wake; 5-Click Crate & 8-Gun Audio Preserved) */
 (function () {
   let ctx = null;
   let masterGain = null;
@@ -6,6 +6,7 @@
   let bgResumeInFlight = false;
   let resumeTimer = null;
   let wakeProbeTimer = null;
+  let gestureVerifyTimer = null;
   let unlockedOnce = false;
   let voiceSafeMode = false;
   let activeVoices = 0;
@@ -17,12 +18,19 @@
   let lastRebuildAt = 0;
   let lastGestureAt = 0;
 
+  // Wake-from-background tracking so first touch always heals frozen/interrupted audio
+  let needsWakeCheck = false;
+  let wakeClockFrozen = false;
+  let wakeTimeSample = -1;
+  let wentBackgroundAt = 0;
+
   let pendingQueue = [];
 
   const MAX_VOICES = 18;
   const MAX_PENDING = 6;
   const PENDING_TTL_MS = 650;
   const REBUILD_COOLDOWN_MS = 3000;
+  const WAKE_REBUILD_COOLDOWN_MS = 1200;
   const BASE_GAIN = 0.76;
   const VOICE_SAFE_GAIN = 0.62;
 
@@ -59,6 +67,17 @@
     lastClockWall = 0;
     stuckStrikes = 0;
     softResumeTried = false;
+  }
+
+  function markClockHealthy(c) {
+    if (!c || c.state !== 'running') return;
+    lastClockVal = c.currentTime;
+    lastClockWall = Date.now();
+    stuckStrikes = 0;
+    softResumeTried = false;
+    needsWakeCheck = false;
+    wakeClockFrozen = false;
+    wakeTimeSample = -1;
   }
 
   function unlockSilentBuffer(c) {
@@ -109,10 +128,20 @@
     if (!ctx || ctx.state === 'closed') return true;
     if (document.hidden) return false;
     if (!fromGesture && bgResumeInFlight) return false;
-    if (ctx.state !== 'running') return false;
 
     const now = Date.now();
     const cur = ctx.currentTime;
+
+    // Immediate heal on first touch after background/tab switch if frozen or interrupted
+    if (fromGesture && (wakeClockFrozen || ctx.state === 'interrupted')) {
+      if (now - lastRebuildAt >= WAKE_REBUILD_COOLDOWN_MS) return true;
+    }
+
+    if (fromGesture && needsWakeCheck && ctx.state === 'running' && wakeTimeSample >= 0 && cur <= wakeTimeSample) {
+      if (now - wentBackgroundAt >= 200 && now - lastRebuildAt >= WAKE_REBUILD_COOLDOWN_MS) return true;
+    }
+
+    if (ctx.state !== 'running') return false;
 
     if (lastClockVal < 0) {
       lastClockVal = cur;
@@ -120,15 +149,12 @@
       return false;
     }
     if (cur > lastClockVal) {
-      lastClockVal = cur;
-      lastClockWall = now;
-      stuckStrikes = 0;
-      softResumeTried = false;
+      markClockHealthy(ctx);
       return false;
     }
 
-    // Fast gesture self-heal if Chrome left context in zombie 'running' state after app-switch
-    if (fromGesture && (now - lastClockWall >= 550) && (now - lastRebuildAt >= REBUILD_COOLDOWN_MS)) {
+    // Fast gesture self-heal if Chrome left context in zombie 'running' state
+    if (fromGesture && (now - lastClockWall >= 520) && (now - lastRebuildAt >= WAKE_REBUILD_COOLDOWN_MS)) {
       return true;
     }
 
@@ -141,10 +167,8 @@
       softResumeTried = true;
       try {
         ctx.resume().then(function () {
-          if (ctx && ctx.state === 'running') {
-            lastClockVal = ctx.currentTime;
-            lastClockWall = Date.now();
-            stuckStrikes = 0;
+          if (ctx && ctx.state === 'running' && ctx.currentTime > cur) {
+            markClockHealthy(ctx);
           }
         }).catch(function () {});
       } catch (e) {}
@@ -158,15 +182,19 @@
   }
 
   function rebuildContext(force, preservePending) {
-    if (!force && ctx && ctx.state !== 'closed' && Date.now() - lastRebuildAt < REBUILD_COOLDOWN_MS) {
+    const cooldown = preservePending ? WAKE_REBUILD_COOLDOWN_MS : REBUILD_COOLDOWN_MS;
+    if (!force && ctx && ctx.state !== 'closed' && Date.now() - lastRebuildAt < cooldown) {
       return ctx;
     }
 
-    clearTimeout(resumeTimer);
-    resumeTimer = null;
+    clearTimeout(resumeTimer); resumeTimer = null;
+    clearTimeout(gestureVerifyTimer); gestureVerifyTimer = null;
     bgResumeInFlight = false;
     unlockedOnce = false;
     activeVoices = 0;
+    needsWakeCheck = false;
+    wakeClockFrozen = false;
+    wakeTimeSample = -1;
     if (!preservePending) pendingQueue = [];
     resetClockWatch();
     lastRebuildAt = Date.now();
@@ -212,11 +240,14 @@
       ctx.onstatechange = function () {
         if (!ctx) return;
         if (ctx.state === 'running') {
-          lastClockVal = ctx.currentTime;
-          lastClockWall = Date.now();
-          stuckStrikes = 0;
-          softResumeTried = false;
           applyMasterLevel(false);
+          if (ctx.currentTime > 0 || !needsWakeCheck) {
+            lastClockVal = ctx.currentTime;
+            lastClockWall = Date.now();
+            stuckStrikes = 0;
+            softResumeTried = false;
+            wakeClockFrozen = false;
+          }
           flushPending();
         }
       };
@@ -247,10 +278,12 @@
         resumeTimer = null;
         bgResumeInFlight = false;
         if (targetCtx === ctx && targetCtx.state === 'running') {
-          lastClockVal = targetCtx.currentTime;
-          lastClockWall = Date.now();
-          stuckStrikes = 0;
-          softResumeTried = false;
+          if (wakeTimeSample < 0 || targetCtx.currentTime > wakeTimeSample) {
+            markClockHealthy(targetCtx);
+          } else {
+            lastClockVal = targetCtx.currentTime;
+            lastClockWall = Date.now();
+          }
           if (fromGesture && !unlockedOnce) unlockSilentBuffer(targetCtx);
           flushPending();
         }
@@ -258,12 +291,34 @@
         clearTimeout(resumeTimer);
         resumeTimer = null;
         bgResumeInFlight = false;
+        if (fromGesture) wakeClockFrozen = true;
       });
     } catch (e) {
       clearTimeout(resumeTimer);
       resumeTimer = null;
       bgResumeInFlight = false;
+      if (fromGesture) wakeClockFrozen = true;
     }
+  }
+
+  function scheduleGestureVerify(snapCtx, snapTime) {
+    clearTimeout(gestureVerifyTimer);
+    gestureVerifyTimer = setTimeout(function () {
+      gestureVerifyTimer = null;
+      if (document.hidden || !ctx || ctx !== snapCtx || !getPrefs().sound) return;
+      if (ctx.state !== 'running' || ctx.currentTime <= snapTime) {
+        const fresh = rebuildContext(true, true);
+        if (fresh) {
+          safeResume(fresh, true);
+          if (fresh.state === 'running') {
+            unlockSilentBuffer(fresh);
+            flushPending();
+          }
+        }
+      } else {
+        markClockHealthy(ctx);
+      }
+    }, 220);
   }
 
   function ensureContext(fromGesture) {
@@ -271,16 +326,20 @@
       if (!ctx || ctx.state === 'closed') {
         rebuildContext(true, !!fromGesture);
       } else if (shouldHardRebuild(!!fromGesture)) {
-        rebuildContext(false, !!fromGesture);
+        rebuildContext(true, !!fromGesture);
       }
       if (!ctx) return null;
 
       if (ctx.state === 'running') {
         if (fromGesture && !unlockedOnce) unlockSilentBuffer(ctx);
+        if (fromGesture && needsWakeCheck) scheduleGestureVerify(ctx, ctx.currentTime);
         return ctx;
       }
 
+      const snapCtx = ctx;
+      const snapTime = ctx.currentTime;
       safeResume(ctx, !!fromGesture);
+      if (fromGesture) scheduleGestureVerify(snapCtx, snapTime);
       return ctx;
     } catch (e) {
       return null;
@@ -305,8 +364,8 @@
 
   function onGestureUnlock() {
     const now = Date.now();
-    // Never throttle valid gestures while AudioContext is still suspended/not running!
-    if (ctx && ctx.state === 'running' && unlockedOnce && (now - lastGestureAt < 50)) return;
+    // Never throttle valid gestures while waking from background or while context isn't running!
+    if (ctx && ctx.state === 'running' && unlockedOnce && !needsWakeCheck && !wakeClockFrozen && (now - lastGestureAt < 50)) return;
     lastGestureAt = now;
     const c = ensureContext(true);
     if (c && c.state === 'running') flushPending();
@@ -316,9 +375,19 @@
     document.addEventListener(evt, onGestureUnlock, { capture: true, passive: true });
   });
 
+  function onBackground() {
+    wentBackgroundAt = Date.now();
+    needsWakeCheck = true;
+    wakeTimeSample = (ctx && ctx.state !== 'closed') ? ctx.currentTime : -1;
+    clearTimeout(wakeProbeTimer);
+    clearTimeout(gestureVerifyTimer);
+  }
+
   function onWake() {
-    if (document.hidden) return;
-    resetClockWatch();
+    if (document.hidden) {
+      onBackground();
+      return;
+    }
     clearTimeout(wakeProbeTimer);
 
     if (!ctx || ctx.state === 'closed') {
@@ -327,26 +396,30 @@
     }
 
     const tBefore = ctx.currentTime;
+    wakeTimeSample = tBefore;
+    needsWakeCheck = true;
+
     if (ctx.state !== 'running') {
       safeResume(ctx, false);
     }
 
-    // Fast 280ms probe after returning from another app/tab to detect frozen audio clock early
+    // Fast 280ms probe after returning from another app/tab to flag frozen audio for instant first-touch rebuild
     wakeProbeTimer = setTimeout(function () {
       if (document.hidden || !ctx) return;
-      if (ctx.state !== 'running') {
-        safeResume(ctx, false);
-      } else if (ctx.currentTime <= tBefore) {
-        if (typeof ctx.resume === 'function') {
-          try { ctx.resume().catch(function () {}); } catch (e) {}
-        }
+      if (ctx.state !== 'running' || ctx.currentTime <= tBefore) {
+        wakeClockFrozen = true;
         lastClockVal = ctx.currentTime;
         lastClockWall = Date.now() - 600;
+        if (ctx.state !== 'running') safeResume(ctx, false);
+      } else {
+        markClockHealthy(ctx);
       }
     }, 280);
   }
 
   document.addEventListener('visibilitychange', onWake);
+  window.addEventListener('pagehide', onBackground);
+  window.addEventListener('blur', onBackground);
   window.addEventListener('pageshow', onWake);
   window.addEventListener('focus', onWake);
   document.addEventListener('fullscreenchange', onWake);

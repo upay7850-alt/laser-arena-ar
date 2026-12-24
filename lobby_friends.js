@@ -1,4 +1,4 @@
-/* lobby_friends.js - Laser Arena AR v3.9.3 (5-Second Auto-Cancel Squad Invite Popup w/ Live Countdown, Portrait-Safe #app-shell Mount, Accepted Friends Filter, Request Inbox + Red Dot, UID Preview & PeerJS Invites) */
+/* lobby_friends.js - Laser Arena AR v3.9.4 (FIXED: Removed Red X Next to +INVITE, Tappable Friend Card Opens Profile Modal w/ Live Weapon/Status & Safe 2-Step REMOVE FRIEND Button; 5s Auto-Cancel Invite & Requests Inbox Preserved) */
 (function () {
   let drawerEl = null;
   let presenceMap = {};
@@ -71,6 +71,8 @@
       '.lw-team-code-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;background:rgba(15,23,42,0.88);border:1px solid rgba(250,204,21,0.75);color:#fef08a;font-size:10px;font-weight:900;cursor:pointer;letter-spacing:0.6px}',
       '.lw-inv-bar-bg{width:100%;height:3px;background:rgba(148,163,184,0.22);border-radius:99px;overflow:hidden;margin-bottom:8px}',
       '.lw-inv-bar-fill{width:100%;height:100%;background:#facc15;transform-origin:left center;transition:width 5s linear}',
+      '.lw-friend-row[data-fcard]{cursor:pointer;transition:border-color 0.14s,background 0.14s}',
+      '.lw-friend-row[data-fcard]:active{border-color:#38bdf8;background:rgba(14,165,233,0.16)}',
       '.lw-screen.squad-2 #lw-home-play,.lw-screen.squad-3 #lw-home-play{min-width:146px!important;padding:10px 20px!important;font-size:15px!important}',
       '.lw-screen.squad-4 #lw-home-play{min-width:126px!important;padding:9px 14px!important;font-size:14px!important}',
       '.lw-screen.squad-2 .lw-side-actions,.lw-screen.squad-3 .lw-side-actions,.lw-screen.squad-4 .lw-side-actions{transform:scale(0.88);transform-origin:top left}',
@@ -286,6 +288,116 @@
     };
   }
 
+  // Friend Profile Modal w/ safe 2-step REMOVE FRIEND inside (no accidental red X on card!)
+  async function openFriendProfileModal(friend, initialOnline, api, onRemoved) {
+    if (!friend || !friend.uid) return;
+    const old = document.getElementById('lw-friend-prof-modal'); if (old) old.remove();
+    sfxUI('card');
+
+    let confirmRemove = false;
+    let liveName = friend.name || friend.uid;
+    let liveOnline = !!initialOnline;
+    let liveWeapon = '';
+
+    const wrap = document.createElement('div');
+    wrap.id = 'lw-friend-prof-modal';
+    wrap.className = 'lw-modal-overlay';
+    wrap.style.zIndex = '99500';
+    document.body.appendChild(wrap);
+
+    function renderProfile() {
+      const wObj = liveWeapon && window.LW.weapons && window.LW.weapons.findWeapon ? window.LW.weapons.findWeapon(liveWeapon) : null;
+      const wLabel = wObj ? wObj.name : (liveWeapon ? String(liveWeapon).toUpperCase() : 'SPARK-9');
+      wrap.innerHTML =
+        '<div class="lw-modal-box" style="max-width:360px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+        '<span class="font-hud" style="color:#38bdf8;font-size:14px;">FRIEND PROFILE</span>' +
+        '<button type="button" class="lw-btn-danger" id="lwfp-x" style="padding:3px 9px;font-size:11px;">✕</button></div>' +
+        '<div style="width:100%;background:rgba(14,165,233,0.12);border:1px solid rgba(56,189,248,0.4);border-radius:8px;padding:12px;display:flex;align-items:center;gap:12px;margin-bottom:12px;">' +
+        '<div style="width:46px;height:46px;border-radius:50%;background:#041028;border:2px solid ' + (liveOnline ? '#00e676' : '#64748b') + ';display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">🪖</div>' +
+        '<div style="flex:1;min-width:0;">' +
+        '<div class="font-hud" style="font-size:16px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(liveName) + '</div>' +
+        '<div style="font-size:10.5px;color:#7dd3fc;font-weight:800;margin-top:2px;">' + esc(friend.uid) + ' • ' + esc(wLabel) + '</div>' +
+        '<div style="font-size:10px;font-weight:900;margin-top:3px;color:' + (liveOnline ? '#00e676' : '#94a3b8') + ';">' + (liveOnline ? '● ONLINE' : '● OFFLINE') + '</div>' +
+        '</div></div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<button type="button" class="lw-btn-green" id="lwfp-inv" style="width:100%;padding:9px;font-size:12px;">+ INVITE TO SQUAD</button>' +
+        (confirmRemove
+          ? '<div style="display:flex;gap:8px;"><button type="button" class="lw-btn-dark" id="lwfp-rcancel" style="flex:1;padding:8px;font-size:11px;">CANCEL</button>' +
+            '<button type="button" class="lw-btn-danger" id="lwfp-rconf" style="flex:1.2;padding:8px;font-size:11px;">CONFIRM REMOVE?</button></div>'
+          : '<button type="button" class="lw-btn-danger" id="lwfp-rem" style="width:100%;padding:8px;font-size:11px;">REMOVE FRIEND</button>') +
+        '</div></div>';
+
+      wrap.onclick = function (e) { if (e.target === wrap) { sfxUI('close'); wrap.remove(); } };
+      wrap.querySelector('#lwfp-x').onclick = function () { sfxUI('close'); wrap.remove(); };
+
+      wrap.querySelector('#lwfp-inv').onclick = async function () {
+        sfxUI('tip');
+        const code = api.initPartyForInvite(), meta = api.getInviteMeta(), me = api.getMyProfile();
+        if (window.LW.backend && window.LW.backend.isConfigured()) {
+          const sr = await window.LW.backend.sendRoomInvite({ toUid: friend.uid, roomCode: code, mode: meta.mode });
+          if (sr && sr.ok) { showToast('इनवाइट भेजा गया! (' + code + ')', '#00e676'); wrap.remove(); return; }
+        }
+        const shareTxt = 'Laser Arena AR टीम में आ जाओ!\nTeam Code: ' + code + '\n' + buildInviteURL(code, meta.mode, meta.target);
+        sendDirectInvite(friend.uid, code, meta.mode, meta.target, api.getSenderPeer(), me.name, function (ok, msg) {
+          if (ok) {
+            presenceMap[friend.uid] = { online: true };
+            showToast('📲 ' + msg, '#00e676');
+          } else {
+            copyTextSafe(shareTxt, 'INVITE LINK', 'दोस्त ऑफ़लाइन है — लिंक कॉपी हो गया!\nTeam Code: ' + code);
+          }
+        });
+        api.broadcast({ type: 'room_invite', fromName: me.name, roomCode: code, mode: meta.mode });
+        wrap.remove();
+      };
+
+      const remBtn = wrap.querySelector('#lwfp-rem');
+      if (remBtn) {
+        remBtn.onclick = function () {
+          sfxUI('tip');
+          confirmRemove = true;
+          renderProfile();
+        };
+      }
+      const rCancel = wrap.querySelector('#lwfp-rcancel');
+      if (rCancel) {
+        rCancel.onclick = function () {
+          sfxUI('close');
+          confirmRemove = false;
+          renderProfile();
+        };
+      }
+      const rConf = wrap.querySelector('#lwfp-rconf');
+      if (rConf) {
+        rConf.onclick = async function () {
+          sfxUI('back');
+          delete presenceMap[friend.uid];
+          if (typeof window.LW.removeFriendLocal === 'function') window.LW.removeFriendLocal(friend.uid);
+          if (window.LW.backend && window.LW.backend.removeFriend) await window.LW.backend.removeFriend(friend.uid);
+          showToast(liveName + ' को फ्रेंड्स लिस्ट से हटा दिया गया।', '#f87171');
+          wrap.remove();
+          if (typeof onRemoved === 'function') onRemoved();
+        };
+      }
+    }
+
+    renderProfile();
+
+    // Refresh live weapon/status silently in background while modal is open
+    try {
+      let info = null;
+      if (window.LW.backend && window.LW.backend.isConfigured()) info = await window.LW.backend.lookupPlayerByUid(friend.uid);
+      if (!info || !info.found) info = await queryLiveProfile(friend.uid, api.getSenderPeer ? api.getSenderPeer() : null);
+      if (info && info.found && document.body.contains(wrap)) {
+        if (info.name) liveName = info.name;
+        if (info.weapon) liveWeapon = info.weapon;
+        liveOnline = !!info.online;
+        presenceMap[friend.uid] = { online: liveOnline };
+        renderProfile();
+      }
+    } catch (e) {}
+  }
+
   async function openUidPreview(rawUid, api) {
     const uid = normUid(rawUid), meUid = getMyUID();
     const old = document.getElementById('lw-uid-preview-modal'); if (old) old.remove();
@@ -413,7 +525,12 @@
       const shown = friends.filter(function (f) { return !q || f.name.toLowerCase().indexOf(q) >= 0 || f.uid.toLowerCase().indexOf(q) >= 0; });
       const listHTML = shown.length ? shown.map(function (f) {
         const on = !!(presenceMap[f.uid] ? presenceMap[f.uid].online : (f.status === 'ONLINE' || f.status === 'IN_GAME'));
-        return '<div class="lw-friend-row"><div style="display:flex;align-items:center;gap:7px;min-width:0;"><span class="lw-online-dot" style="background:' + (on ? '#00e676' : '#64748b') + ';"></span><div style="min-width:0;"><div style="font-size:12px;font-weight:900;color:#fff;">' + esc(f.name) + '</div><div style="font-size:9.5px;color:#7dd3fc;font-weight:800;">' + esc(f.uid) + ' • ' + (on ? 'ONLINE' : 'OFFLINE') + '</div></div></div><div style="display:flex;gap:4px;"><button class="lw-btn-green" data-finv="' + esc(f.uid) + '" style="padding:3px 7px;font-size:9.5px;">+ INVITE</button><button class="lw-btn-danger" data-frem="' + esc(f.uid) + '" style="padding:3px 6px;font-size:9.5px;">✕</button></div></div>';
+        return '<div class="lw-friend-row" data-fcard="' + esc(f.uid) + '">' +
+          '<div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1;">' +
+          '<span class="lw-online-dot" style="background:' + (on ? '#00e676' : '#64748b') + ';"></span>' +
+          '<div style="min-width:0;"><div style="font-size:12px;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.name) + '</div>' +
+          '<div style="font-size:9.5px;color:#7dd3fc;font-weight:800;">' + esc(f.uid) + ' • ' + (on ? 'ONLINE' : 'OFFLINE') + '</div></div></div>' +
+          '<button type="button" class="lw-btn-green" data-finv="' + esc(f.uid) + '" style="padding:4px 9px;font-size:9.5px;flex-shrink:0;">+ INVITE</button></div>';
       }).join('') : '<div style="text-align:center;color:#94a3b8;font-size:11px;padding:14px;">कोई दोस्त नहीं मिला। नीचे UID डालकर + दबाएँ!</div>';
       const cloudHTML = (Array.isArray(searchRes) && searchRes.length)
         ? '<div style="border-top:1px solid rgba(148,163,184,0.2);padding-top:6px;">' + searchRes.map(function (r) {
@@ -428,7 +545,7 @@
         '<button type="button" class="lw-req-icon-btn" id="lwfd-req-btn">📩 REQUESTS<span class="lw-req-count-pill" id="lwfd-req-count" style="' + (reqCnt > 0 ? 'display:inline-flex;' : 'display:none;') + '">' + reqCnt + '</span><span class="lw-req-dot" id="lwfd-req-dot" style="' + (reqCnt > 0 ? 'display:block;' : 'display:none;') + '"></span></button></div>' +
         '<div style="display:flex;gap:5px;"><input id="lwfd-uid" class="lw-text-inp" data-no-fs="1" maxlength="12" placeholder="LA-123456" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;text-transform:uppercase;font-size:11px;padding:6px 8px;" /><button type="button" class="lw-btn-green" id="lwfd-add" style="padding:5px 12px;font-size:13px;">+</button></div>' +
         '<div id="lwfd-msg" style="font-size:10px;color:#00e676;min-height:12px;font-weight:800;"></div></div></div>';
-      drawerEl._refresh = function () { render([], ''); };
+      drawerEl._refresh = function () { render([], sInp ? sInp.value : ''); };
       drawerEl.onclick = function (e) { if (e.target === drawerEl) { sfxUI('close'); closeDrawer(); } };
       drawerEl.querySelector('#lwfd-close').onclick = function () { sfxUI('close'); closeDrawer(); };
       drawerEl.querySelector('#lwfd-req-btn').onclick = function () { openRequestsPopup(Object.assign({}, api, { onUpdated: function () { render([], ''); } })); };
@@ -444,17 +561,20 @@
       drawerEl.querySelector('#lwfd-add').onclick = lookup;
       uInp.addEventListener('keydown', function (e) { if (e.key === 'Enter') lookup(); });
       drawerEl.querySelectorAll('[data-fv]').forEach(function (b) { b.onclick = function () { openUidPreview(this.getAttribute('data-fv'), Object.assign({}, api, { onRefresh: function () { render([], ''); } })); }; });
-      drawerEl.querySelectorAll('[data-frem]').forEach(function (b) {
-        b.onclick = async function () {
-          const fu = this.getAttribute('data-frem'); sfxUI('back');
-          delete presenceMap[fu];
-          window.LW.removeFriendLocal(fu);
-          if (window.LW.backend && window.LW.backend.removeFriend) await window.LW.backend.removeFriend(fu);
-          render([], sInp.value);
+      drawerEl.querySelectorAll('[data-fcard]').forEach(function (card) {
+        card.onclick = function () {
+          const fu = this.getAttribute('data-fcard');
+          const fObj = shown.find(function (x) { return x.uid === fu; });
+          if (!fObj) return;
+          const on = !!(presenceMap[fObj.uid] ? presenceMap[fObj.uid].online : (fObj.status === 'ONLINE' || fObj.status === 'IN_GAME'));
+          openFriendProfileModal(fObj, on, api, function () {
+            render([], sInp ? sInp.value : '');
+          });
         };
       });
       drawerEl.querySelectorAll('[data-finv]').forEach(function (b) {
-        b.onclick = async function () {
+        b.onclick = async function (e) {
+          e.stopPropagation();
           const toUid = this.getAttribute('data-finv'), code = api.initPartyForInvite(), meta = api.getInviteMeta(), me = api.getMyProfile();
           const mEl = document.getElementById('lwfd-msg'); sfxUI('tip');
           if (window.LW.backend && window.LW.backend.isConfigured()) {
@@ -500,7 +620,7 @@
     syncDots: syncDots, showToast: showToast, copyTextSafe: copyTextSafe, buildInviteURL: buildInviteURL,
     handleStandbyPacket: handleStandbyPacket, sendPeerPacket: sendPeerPacket, queryLiveProfile: queryLiveProfile,
     sendDirectInvite: sendDirectInvite, showIncomingInvite: showIncomingInvite,
-    openUidPreview: openUidPreview, openRequestsPopup: openRequestsPopup,
+    openUidPreview: openUidPreview, openFriendProfileModal: openFriendProfileModal, openRequestsPopup: openRequestsPopup,
     openDrawer: openDrawer, closeDrawer: closeDrawer, refreshDrawerIfOpen: refreshDrawerIfOpen
   };
 })();

@@ -1,4 +1,4 @@
-/* weapons_v2.js - Laser Arena AR v3.9.3 (Screenshot-Tuned AR Try Muzzle Coords for BREAKER/BLITZ-5/SPARK-9 Only, Untouched Other 4 Guns, TDZ-Safe Preloads, 5 PBR Finishes, 8 Charms & Animated Tracer Bolts) */
+/* weapons_v2.js - Laser Arena AR v3.9.4 (FIXED: SWARM-40 AR Try Muzzle Pixel Coords Only -> 65.2/55.2; Other 6 Guns, Preload VER & All Assets Untouched) */
 (function () {
   let svgSeq = 0;
 
@@ -267,7 +267,7 @@
 
   /*
    * 7 ACTIVE WEAPONS (SOLARIS sidelined from Light Pass T25 & active loadout)
-   * - v3.9.3: Updated fpsMuzzleScreenPct ONLY for spark9, blitz5, and breaker from screenshots!
+   * - v3.9.4: Updated fpsMuzzleScreenPct ONLY for swarm40 (63.0/63.0 -> 65.2/55.2); other 6 guns untouched!
    */
   const WEAPONS_DATA = [
     {
@@ -416,7 +416,7 @@
       handling: 95, climb: 0.42, stability: 0.055, autoFire: true,
       rangeLabel: 'CLOSE-MID', storeDesc: 'Bullpup 40-round P90 SMG with ultra-fast RPM.',
       fpsMuzzle: { x: 0.14, y: 0.15, supShiftX: -0.03, supShiftY: -0.04 },
-      fpsMuzzleScreenPct: { xPct: 63.0, yPct: 63.0, supShiftX: -1.6, supShiftY: -1.4 },
+      fpsMuzzleScreenPct: { xPct: 65.2, yPct: 55.2, supShiftX: -1.6, supShiftY: -1.4 },
       fpsAlign: { mode: 'smg', shiftX: 0, scale: 1.0 },
       charmAnchor: { x: 0.02, y: 0.12, z: 0.12 },
       clashRig: {

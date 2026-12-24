@@ -1,9 +1,11 @@
-/* store_v2.js - Laser Arena AR v3.9.3 (Dynamic Non-Empty Vault Filter Tabs Fix, Animated Laser Bolts, Realistic Grenades, Equipped-Gun-Matched Skin Cards + Live 3D Skin/Charm Previews & Synced Coin Event) */
+/* store_v2.js - Laser Arena AR v3.9.4 (FIXED: All-7-Gun 3D Skin Preview Toggle in GUN SKINS & Live 3D Modal, TRY Return to Exact Store Tab/Weapon via prepareOpen & returnTo, Fresh Re-Open Resets to Default First Tab & Scroll Top) */
 (function () {
   let activeModalViewer = null;
   let activeVaultViewer = null;
   let activeItemViewer = null;
   let vaultFilterCat = 'ALL';
+  let skinPreviewGunId = null;
+  let pendingOpenTarget = null;
 
   function t(k) {
     return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k;
@@ -30,6 +32,13 @@
       return window.LW.getEquippedWeapon();
     }
     return (window.LW && window.LW.state && window.LW.state.equippedWeapon) || 'spark9';
+  }
+
+  function prepareOpen(tab, weaponId) {
+    pendingOpenTarget = {
+      tab: tab || 'ALL',
+      weaponId: weaponId ? String(weaponId).toLowerCase() : null
+    };
   }
 
   function cleanupModalViewer() {
@@ -67,9 +76,12 @@
       '.lws2-wrap { flex:1; min-height:0; overflow-y:auto; padding:6px 6px 26px 2px; display:flex; flex-direction:column; gap:16px; }',
       '.lws2-sec-title { font-family:var(--lw-font-hud); font-size:13px; font-weight:900; letter-spacing:1.2px; color:#38bdf8; margin-bottom:8px; display:flex; align-items:center; gap:8px; }',
       '.lws2-sec-title::before { content:""; width:4px; height:14px; background:#00e676; display:inline-block; }',
-      '.lws2-vtabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:8px; padding-bottom:2px; }',
+      '.lws2-vtabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:8px; padding-bottom:2px; -webkit-overflow-scrolling:touch; }',
       '.lws2-vtab { flex:0 0 auto; background:rgba(15,34,68,0.88); border:1px solid rgba(148,163,184,0.28); color:#cbd5e1; font-family:var(--lw-font-hud); font-size:10px; font-weight:900; padding:4px 10px; cursor:pointer; }',
       '.lws2-vtab.active { background:#9333ea; border-color:#d8b4fe; color:#fff; }',
+      '.lws2-gtabs { display:flex; gap:5px; overflow-x:auto; margin-bottom:8px; padding-bottom:2px; -webkit-overflow-scrolling:touch; }',
+      '.lws2-gtab { flex:0 0 auto; background:rgba(15,34,68,0.88); border:1px solid rgba(56,189,248,0.28); color:#cbd5e1; font-family:var(--lw-font-hud); font-size:9.5px; font-weight:900; padding:4px 9px; cursor:pointer; }',
+      '.lws2-gtab.active { background:#0284c7; border-color:#00e676; color:#fff; box-shadow:0 0 8px rgba(0,230,118,0.28); }',
       '.lws2-grid-3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }',
       '.lws2-grid-4 { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }',
       '.lws2-card { background:rgba(13,31,62,0.92); border:1px solid rgba(148,163,184,0.26); padding:9px 10px; display:flex; flex-direction:column; justify-content:space-between; gap:7px; cursor:pointer; min-width:0; clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%); transition:border-color 0.14s, transform 0.12s; }',
@@ -139,7 +151,25 @@
     if (typeof onAfter === 'function') onAfter();
   }
 
+  function hydrateSkinThumbnails(container) {
+    if (!container || !window.LW || !window.LW.w3d || typeof window.LW.w3d.getThumbnail !== 'function') return;
+    container.querySelectorAll('[data-st-skin-thumb]').forEach(function (box) {
+      const fId = box.getAttribute('data-st-skin-thumb');
+      const gId = box.getAttribute('data-st-skin-gun');
+      if (!fId || !gId) return;
+      window.LW.w3d.getThumbnail(gId, fId).then(function (dataUrl) {
+        if (!dataUrl || !document.body.contains(box)) return;
+        // Guard against stale thumbnail overwrite after quick gun toggle
+        if (box.getAttribute('data-st-skin-gun') !== gId) return;
+        box.innerHTML =
+          '<img src="' + dataUrl + '" alt="' + esc(gId + ' ' + fId) + '" ' +
+          'style="max-width:96%;max-height:94%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 4px 10px rgba(0,0,0,0.5));" />';
+      });
+    });
+  }
+
   function openWeaponPreviewModal(w, onAfterBuy) {
+    if (!w) return;
     sfxUI('card');
     cleanupModalViewer();
     const old = document.getElementById('lw-st-prev-modal');
@@ -198,13 +228,18 @@
     document.getElementById('lwsp-cancel').onclick = cleanupAndClose;
     document.getElementById('lwsp-try').onclick = function () {
       sfxUI('play');
+      const tryTab = vaultFilterCat || 'ALL';
+      const tryGunId = w.id;
       cleanupModalViewer();
       wrap.remove();
       if (window.LW.lobby && typeof window.LW.lobby.cleanupHomeViewer === 'function') {
         window.LW.lobby.cleanupHomeViewer();
       }
       if (window.LW && window.LW.combat && typeof window.LW.combat.start === 'function') {
-        window.LW.combat.start('TRY', { weaponId: w.id });
+        window.LW.combat.start('TRY', {
+          weaponId: tryGunId,
+          returnTo: { screen: 'STORE', tab: tryTab, weaponId: tryGunId }
+        });
       }
     };
     document.getElementById('lwsp-buy').onclick = function () {
@@ -317,28 +352,31 @@
 
     const st = window.LW.state;
     const canBuy = st.coins >= opts.price;
+    const isOwned = !!opts.owned;
 
     const wrap = document.createElement('div');
     wrap.id = 'lw-st-item-modal';
     wrap.className = 'lw-modal-overlay';
     wrap.innerHTML =
-      '<div class="lw-modal-box" style="max-width:480px;width:95%;text-align:center;">' +
+      '<div class="lw-modal-box" style="max-width:500px;width:95%;text-align:center;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
       '<span class="font-hud" style="color:#38bdf8;font-size:17px;font-weight:900;">' + esc(opts.title || 'STORE') + '</span>' +
       '<button class="lw-btn-danger" id="lwim-x" style="padding:4px 12px;">✕</button></div>' +
-      '<div style="display:flex;align-items:center;justify-content:center;padding:8px 0;min-height:92px;">' + opts.previewHTML + '</div>' +
-      '<div class="font-hud" style="font-size:22px;font-weight:900;color:#fff;margin-bottom:6px;">' + esc(opts.name) + '</div>' +
-      '<div style="font-size:13px;color:#cbd5e1;font-weight:700;margin-bottom:16px;">' + esc(opts.desc || '') + '</div>' +
+      '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:6px 0;min-height:92px;">' + opts.previewHTML + '</div>' +
+      '<div class="font-hud" style="font-size:21px;font-weight:900;color:#fff;margin-bottom:4px;">' + esc(opts.name) + '</div>' +
+      '<div style="font-size:12.5px;color:#cbd5e1;font-weight:700;margin-bottom:14px;">' + esc(opts.desc || '') + '</div>' +
       '<div style="display:flex;gap:10px;">' +
-      '<button class="lw-btn-dark" id="lwim-cancel" style="flex:0.8;padding:11px;">' + esc(t('cancel')) + '</button>' +
-      '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwim-buy" style="flex:1.2;padding:11px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
-      coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + opts.price + '</span></button>' +
+      '<button class="lw-btn-dark" id="lwim-cancel" style="flex:0.8;padding:11px;">' + esc(isOwned ? t('close') : t('cancel')) + '</button>' +
+      (isOwned
+        ? '<button class="lw-btn-blue" id="lwim-owned-act" style="flex:1.2;padding:11px;">' + esc(opts.ownedLabel || 'OPEN IN LOOKS') + '</button>'
+        : '<button class="' + (canBuy ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwim-buy" style="flex:1.2;padding:11px;display:flex;align-items:center;justify-content:center;gap:8px;">' +
+          coinBadge('sm') + '<span>' + esc(t('buy')) + ' ' + opts.price + '</span></button>') +
       '</div></div>';
 
     document.body.appendChild(wrap);
 
     if (typeof opts.onMounted === 'function') {
-      try { activeItemViewer = opts.onMounted() || null; } catch (e) {}
+      try { activeItemViewer = opts.onMounted(wrap) || null; } catch (e) {}
     }
 
     function close() {
@@ -348,13 +386,26 @@
     }
     document.getElementById('lwim-x').onclick = close;
     document.getElementById('lwim-cancel').onclick = close;
-    document.getElementById('lwim-buy').onclick = function () {
-      buyItem(opts.rewardObj, opts.price, opts.name, opts.destName, function () {
-        cleanupModalViewer();
-        wrap.remove();
-        if (typeof opts.onSuccess === 'function') opts.onSuccess();
-      });
-    };
+
+    const ownedBtn = document.getElementById('lwim-owned-act');
+    if (ownedBtn) {
+      ownedBtn.onclick = function () {
+        sfxUI('tab');
+        close();
+        if (typeof opts.onOwnedAction === 'function') opts.onOwnedAction();
+      };
+    }
+
+    const buyBtn = document.getElementById('lwim-buy');
+    if (buyBtn) {
+      buyBtn.onclick = function () {
+        buyItem(opts.rewardObj, opts.price, opts.name, opts.destName, function () {
+          cleanupModalViewer();
+          wrap.remove();
+          if (typeof opts.onSuccess === 'function') opts.onSuccess();
+        });
+      };
+    }
   }
 
   function renderInto(container, preserveScroll) {
@@ -367,6 +418,20 @@
     const R = window.LW.ranks;
     const V = window.LW.vault;
     const eqWId = getActiveWeaponId();
+    let autoOpenGunId = null;
+
+    if (!preserveScroll) {
+      if (pendingOpenTarget) {
+        vaultFilterCat = pendingOpenTarget.tab || 'ALL';
+        autoOpenGunId = pendingOpenTarget.weaponId || null;
+        pendingOpenTarget = null;
+      } else {
+        vaultFilterCat = 'ALL';
+      }
+      skinPreviewGunId = eqWId;
+    } else if (!skinPreviewGunId) {
+      skinPreviewGunId = eqWId;
+    }
 
     const lockedGuns = W.WEAPONS_DATA.filter(function (w) {
       return !w.free && !w.passOnly && st.unlockedWeapons.indexOf(w.id) === -1;
@@ -388,7 +453,6 @@
         }).join('') + '</div>'
       : '<div style="background:rgba(16,185,129,0.12);border:1px solid #00e676;padding:12px;text-align:center;font-weight:800;color:#00e676;">ALL STORE GUNS UNLOCKED IN ARMORY ✓</div>';
 
-    // Only show filter tabs for categories that ACTUALLY have store items (prevents empty tabs!)
     let vaultSectionHTML = '';
     if (V && typeof V.getAllStoreItems === 'function') {
       const allVItems = V.getAllStoreItems();
@@ -453,16 +517,26 @@
       );
     }).join('') + '</div>';
 
-    const storeSkins = W.FINISHES_DATA.filter(function (f) { return f.price > 0; });
-    const skinsHTML = '<div class="lws2-grid-2" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">' + storeSkins.map(function (f) {
-      const owned = st.unlockedFinishes.indexOf(f.id) !== -1;
-      return (
-        '<div class="lws2-card" data-sskin="' + f.id + '">' +
-        '<div style="display:flex;justify-content:space-between;font-size:11px;font-weight:900;"><span>' + esc(f.name) + '</span><span style="color:#facc15;">' + esc(f.rarity) + '</span></div>' +
-        '<div style="height:68px;display:flex;align-items:center;justify-content:center;padding:0 6px;">' + W.getWeaponSkinPreviewSVG(eqWId, f.id) + '</div>' +
-        '<div class="lws2-price-bar ' + (owned ? 'owned' : '') + '">' + (owned ? '✓ ' + esc(t('owned')) : coinBadge('sm') + '<span>' + f.price + '</span>') + '</div></div>'
-      );
+    // 7-Gun 3D Skin Preview Toggle Strip
+    const skinGunObj = W.findWeapon(skinPreviewGunId);
+    const gunToggleHTML = '<div class="lws2-gtabs" id="lws2-skin-gtabs">' + W.WEAPONS_DATA.map(function (gw) {
+      return '<button type="button" class="lws2-gtab' + (gw.id === skinPreviewGunId ? ' active' : '') + '" data-ssgun="' + gw.id + '">' + esc(gw.name) + '</button>';
     }).join('') + '</div>';
+
+    const storeSkins = W.FINISHES_DATA.filter(function (f) { return f.price > 0; });
+    const skinsHTML = gunToggleHTML +
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">' + storeSkins.map(function (f) {
+        const owned = st.unlockedFinishes.indexOf(f.id) !== -1;
+        return (
+          '<div class="lws2-card" data-sskin="' + f.id + '">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:900;gap:6px;">' +
+          '<span>' + esc(f.name) + '</span>' +
+          '<span style="display:flex;align-items:center;gap:5px;"><span style="background:rgba(56,189,248,0.18);border:1px solid #38bdf8;color:#7dd3fc;font-size:8.5px;padding:1px 4px;">3D</span><span style="color:#facc15;">' + esc(f.rarity) + '</span></span></div>' +
+          '<div class="lw-store-thumb-box" data-st-skin-thumb="' + f.id + '" data-st-skin-gun="' + esc(skinPreviewGunId) + '" style="height:78px;display:flex;align-items:center;justify-content:center;padding:2px 6px;">' +
+          W.getWeaponSkinPreviewSVG(skinPreviewGunId, f.id) + '</div>' +
+          '<div class="lws2-price-bar ' + (owned ? 'owned' : '') + '">' + (owned ? '✓ ' + esc(t('owned')) : coinBadge('sm') + '<span>' + f.price + '</span>') + '</div></div>'
+        );
+      }).join('') + '</div>';
 
     const charmsHTML = '<div class="lws2-grid-4">' + W.CHARMS_DATA.map(function (c) {
       const owned = st.unlockedCharms.indexOf(c.id) !== -1;
@@ -502,15 +576,15 @@
       vaultSectionHTML +
       '<div><div class="lws2-sec-title">GRENADES &amp; FIELD KIT</div>' + gadgetsHTML + '</div>' +
       '<div><div class="lws2-sec-title">LASER TRACERS</div>' + tracersHTML + '</div>' +
-      '<div><div class="lws2-sec-title">GUN SKINS (PREVIEW ON ' + esc(W.findWeapon(eqWId).name) + ')</div>' + skinsHTML + '</div>' +
+      '<div><div class="lws2-sec-title" id="lws2-skin-title">GUN SKINS (3D PREVIEW • ' + esc(skinGunObj.name) + ')</div>' + skinsHTML + '</div>' +
       '<div><div class="lws2-sec-title">CHARMS (TAP FOR 3D PREVIEW)</div>' + charmsHTML + '</div>' +
       '<div><div class="lws2-sec-title">TAG CARDS (FRAMES)</div>' + cardsHTML + '</div>' +
       '<div><div class="lws2-sec-title">TAG EFFECTS</div>' + fxHTML + '</div>' +
       '</div>';
 
     const scrollEl = document.getElementById('lws2-scroll');
-    if (preserveScroll && scrollEl && savedScrollY > 0) {
-      scrollEl.scrollTop = savedScrollY;
+    if (scrollEl) {
+      scrollEl.scrollTop = preserveScroll ? savedScrollY : 0;
     }
 
     if (window.LW && window.LW.w3d) {
@@ -521,9 +595,31 @@
           box.innerHTML = '<img src="' + dataUrl + '" alt="' + esc(wId) + '" style="max-width:94%;max-height:92%;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,0.45));" />';
         });
       });
+      hydrateSkinThumbnails(container);
     }
 
     function rerender() { renderInto(container, true); }
+
+    container.querySelectorAll('[data-ssgun]').forEach(function (btn) {
+      btn.onclick = function () {
+        const nextGun = this.getAttribute('data-ssgun');
+        if (!nextGun || nextGun === skinPreviewGunId) return;
+        sfxUI('tip');
+        skinPreviewGunId = nextGun;
+        const gObj = W.findWeapon(skinPreviewGunId);
+        const titleEl = document.getElementById('lws2-skin-title');
+        if (titleEl && gObj) titleEl.textContent = 'GUN SKINS (3D PREVIEW • ' + gObj.name + ')';
+        container.querySelectorAll('[data-ssgun]').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-ssgun') === skinPreviewGunId);
+        });
+        container.querySelectorAll('[data-st-skin-thumb]').forEach(function (box) {
+          const fId = box.getAttribute('data-st-skin-thumb');
+          box.setAttribute('data-st-skin-gun', skinPreviewGunId);
+          box.innerHTML = W.getWeaponSkinPreviewSVG(skinPreviewGunId, fId);
+        });
+        hydrateSkinThumbnails(container);
+      };
+    });
 
     container.querySelectorAll('[data-svtab]').forEach(function (btn) {
       btn.onclick = function () {
@@ -598,27 +694,55 @@
       el.onclick = function () {
         const f = W.findFinish(this.getAttribute('data-sskin'));
         if (!f || f.id === 'FACTORY') return;
-        if (st.unlockedFinishes.indexOf(f.id) !== -1) {
-          sfxUI('tip');
-          window.LW.ui.showAlert('Already owned! Go to LOOKS → FINISHES to apply.', f.name);
-          return;
-        }
+        let curModalGunId = skinPreviewGunId || eqWId;
+        const alreadyOwned = st.unlockedFinishes.indexOf(f.id) !== -1;
+        const modalGunBar =
+          '<div class="lws2-gtabs" style="width:100%;margin-bottom:0;justify-content:flex-start;">' +
+          W.WEAPONS_DATA.map(function (gw) {
+            return '<button type="button" class="lws2-gtab' + (gw.id === curModalGunId ? ' active' : '') + '" data-imgun="' + gw.id + '">' + esc(gw.name) + '</button>';
+          }).join('') + '</div>';
+
         openItemConfirmModal({
-          title: 'UNLOCK 3D GUN SKIN',
+          title: alreadyOwned ? '3D SKIN PREVIEW (OWNED)' : 'UNLOCK 3D GUN SKIN',
           name: f.name,
-          desc: f.desc + ' (Unlocks for ALL 7 guns!)',
+          desc: f.desc + ' (Unlocks for ALL 7 guns! Swipe to rotate 3D)',
           price: f.price,
-          previewHTML: '<div class="lws2-item-3d" id="lwim-3d-stage">' + W.getWeaponSkinPreviewSVG(eqWId, f.id) + '</div>',
-          onMounted: function () {
+          owned: alreadyOwned,
+          ownedLabel: 'OPEN IN LOOKS',
+          onOwnedAction: function () {
+            if (window.LW.armory && typeof window.LW.armory.openLooks === 'function') {
+              window.LW.armory.openLooks();
+            }
+          },
+          previewHTML:
+            '<div class="lws2-item-3d" id="lwim-3d-stage">' + W.getWeaponSkinPreviewSVG(curModalGunId, f.id) + '</div>' +
+            modalGunBar,
+          onMounted: function (wrapEl) {
             const stEl = document.getElementById('lwim-3d-stage');
-            if (stEl && window.LW.w3d) {
-              return window.LW.w3d.mountViewer(stEl, {
-                weaponId: eqWId,
-                finish: f.id,
-                fillPadding: 1.12
+            const viewer = (stEl && window.LW.w3d)
+              ? window.LW.w3d.mountViewer(stEl, {
+                  weaponId: curModalGunId,
+                  finish: f.id,
+                  fillPadding: 1.12
+                })
+              : null;
+            if (wrapEl) {
+              wrapEl.querySelectorAll('[data-imgun]').forEach(function (gb) {
+                gb.onclick = function () {
+                  const ng = this.getAttribute('data-imgun');
+                  if (!ng || ng === curModalGunId) return;
+                  sfxUI('tip');
+                  curModalGunId = ng;
+                  wrapEl.querySelectorAll('[data-imgun]').forEach(function (x) {
+                    x.classList.toggle('active', x.getAttribute('data-imgun') === curModalGunId);
+                  });
+                  if (viewer && typeof viewer.updateOptions === 'function') {
+                    viewer.updateOptions({ weaponId: curModalGunId, finish: f.id });
+                  }
+                };
               });
             }
-            return null;
+            return viewer;
           },
           rewardObj: { type: 'SKIN', val: f.id },
           destName: 'LOOKS → FINISHES',
@@ -703,11 +827,22 @@
     });
 
     attachElasticY(scrollEl);
+
+    // Reopen exact tried gun's 3D preview popup when returning from TRY
+    if (autoOpenGunId && lockedGuns.some(function (lw) { return lw.id === autoOpenGunId; })) {
+      const targetGun = W.findWeapon(autoOpenGunId);
+      setTimeout(function () {
+        if (document.body.contains(container) && targetGun) {
+          openWeaponPreviewModal(targetGun, rerender);
+        }
+      }, 45);
+    }
   }
 
   window.LW = window.LW || {};
   window.LW.store = {
     renderInto: renderInto,
+    prepareOpen: prepareOpen,
     cleanup: cleanupModalViewer
   };
 })();

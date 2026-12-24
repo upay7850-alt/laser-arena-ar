@@ -1,10 +1,10 @@
-/* sw.js - Laser Arena AR v3.9.3 Service Worker (v3.9.3 Cache Sync, Navigation no-cache, Exact ?v=3.9.0 Image Query Match, SOLARIS Removed & TWA Safe) */
-const CACHE_NAME = 'laser-arena-v3.9.3';
+/* sw.js - Laser Arena AR v3.9.4 Service Worker (v3.9.4 Cache Sync, Navigation no-cache, Exact ?v=3.9.0 Image Query Match, SOLARIS Removed & TWA Safe) */
+const CACHE_NAME = 'laser-arena-v3.9.4';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './manifest.json?v=3.9.3',
+  './manifest.json?v=3.9.4',
   './offline.html',
   './privacy.html',
   './images/icon.png',
@@ -20,29 +20,29 @@ const CORE_ASSETS = [
   './images/breaker_fps.png?v=3.9.0',
   './images/swarm40_fps.png?v=3.9.0',
   './images/spark9_side.jpg?v=3.9.0',
-  './style_v2.css?v=3.9.3',
-  './core_state.js?v=3.9.3',
-  './backend_bridge.js?v=3.9.3',
-  './vault_v2.js?v=3.9.3',
-  './gift_codes.js?v=3.9.3',
-  './sfx_pack.js?v=3.9.3',
-  './translations_v2.js?v=3.9.3',
-  './weapons_v2.js?v=3.9.3',
-  './weapon3d.js?v=3.9.3',
-  './lobby_char3d.js?v=3.9.3',
-  './onboarding_v2.js?v=3.9.3',
-  './ranks_v2.js?v=3.9.3',
-  './light_pass.js?v=3.9.3',
-  './coins_wheel.js?v=3.9.3',
-  './store_v2.js?v=3.9.3',
-  './armory_looks.js?v=3.9.3',
-  './standings_v2.js?v=3.9.3',
-  './lobby_friends.js?v=3.9.3',
-  './lobby_v2.js?v=3.9.3',
-  './combat_v2.js?v=3.9.3',
-  './arena3d_core.js?v=3.9.3',
-  './arena3d.js?v=3.9.3',
-  './settings.js?v=3.9.3'
+  './style_v2.css?v=3.9.4',
+  './core_state.js?v=3.9.4',
+  './backend_bridge.js?v=3.9.4',
+  './vault_v2.js?v=3.9.4',
+  './gift_codes.js?v=3.9.4',
+  './sfx_pack.js?v=3.9.4',
+  './translations_v2.js?v=3.9.4',
+  './weapons_v2.js?v=3.9.4',
+  './weapon3d.js?v=3.9.4',
+  './lobby_char3d.js?v=3.9.4',
+  './onboarding_v2.js?v=3.9.4',
+  './ranks_v2.js?v=3.9.4',
+  './light_pass.js?v=3.9.4',
+  './coins_wheel.js?v=3.9.4',
+  './store_v2.js?v=3.9.4',
+  './armory_looks.js?v=3.9.4',
+  './standings_v2.js?v=3.9.4',
+  './lobby_friends.js?v=3.9.4',
+  './lobby_v2.js?v=3.9.4',
+  './combat_v2.js?v=3.9.4',
+  './arena3d_core.js?v=3.9.4',
+  './arena3d.js?v=3.9.4',
+  './settings.js?v=3.9.4'
 ];
 
 self.addEventListener('install', function (e) {

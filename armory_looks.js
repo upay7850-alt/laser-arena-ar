@@ -1,7 +1,8 @@
-/* armory_looks.js - Laser Arena AR v3.9.3 (Real 3D Skin-Matched Thumbnails in Armory Strip via getThumbnail, Clean Card Sizing, Single Active Gun, Animated Tracer Bolts & 3D Charm Inspect) */
+/* armory_looks.js - Laser Arena AR v3.9.4 (FIXED: Fresh Armory Re-Open on Equipped Gun, TRY Return to Exact Gun/Category via prepareOpen & returnTo, LOOKS Always Resets to FINISHES Tab; 3D Skin-Matched Thumbnails & Single Active Gun Preserved) */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
+  let pendingOpenTarget = null;
   let smithCat = 'OPTIC';
   let looksTab = 'FINISHES';
   let previewFinish = 'FACTORY';
@@ -22,6 +23,19 @@
   }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function coinBadge(sz) { return '<span class="lw-c-coin ' + (sz || '') + '">C</span>'; }
+
+  function prepareOpen(weaponId, cat) {
+    if (weaponId) {
+      const W = window.LW && window.LW.weapons;
+      const w = W ? W.findWeapon(weaponId) : null;
+      pendingOpenTarget = {
+        weaponId: w ? w.id : String(weaponId).toLowerCase(),
+        cat: cat || (w ? w.category : 'PRIMARY')
+      };
+    } else {
+      pendingOpenTarget = null;
+    }
+  }
 
   function cleanupArmoryViewer() {
     clearTimeout(armoryThumbTimer);
@@ -104,7 +118,6 @@
     document.head.appendChild(s);
   }
 
-  // Strict Single Active Gun rule via core_state.js helper
   function equipWeaponToState(wId) {
     if (window.LW && typeof window.LW.equipWeapon === 'function') {
       const res = window.LW.equipWeapon(wId);
@@ -136,9 +149,9 @@
   }
 
   // =========================================================
-  // 1. ARMORY TAB (Real 3D Skin-Matched Thumbnails + Single Active Gun)
+  // 1. ARMORY TAB (Always opens on equipped gun unless returning from TRY)
   // =========================================================
-  function renderArmoryInto(container, preserveStripScroll) {
+  function renderArmoryInto(container, preserveStripScroll, isCatSwitch) {
     injectCSS();
     const prevStrip = preserveStripScroll ? container.querySelector('#lwa-strip-scroll') : null;
     const savedStripX = prevStrip ? prevStrip.scrollLeft : 0;
@@ -148,6 +161,18 @@
     const st = window.LW.state;
     const W = window.LW.weapons;
     const activeEqId = getActiveEquippedId();
+
+    if (!preserveStripScroll && !isCatSwitch) {
+      if (pendingOpenTarget) {
+        armoryCat = pendingOpenTarget.cat || 'PRIMARY';
+        selectedArmoryId = pendingOpenTarget.weaponId || activeEqId;
+        pendingOpenTarget = null;
+      } else {
+        const eqObj = W.findWeapon(activeEqId);
+        armoryCat = (eqObj && eqObj.category) ? eqObj.category : 'PRIMARY';
+        selectedArmoryId = (eqObj && eqObj.id) ? eqObj.id : activeEqId;
+      }
+    }
 
     const ownedGunsInCat = W.WEAPONS_DATA.filter(function (w) {
       return w.category === armoryCat && st.unlockedWeapons.indexOf(w.id) !== -1;
@@ -310,7 +335,6 @@
       });
     }
 
-    // Hydrate bottom weapon strip cards with real 3D rendered PNGs (matched to each gun's applied skin!)
     if (armoryCat !== 'FIELD KIT' && ownedGunsInCat.length > 0) {
       armoryThumbTimer = setTimeout(function () {
         if (document.body.contains(container)) {
@@ -323,7 +347,7 @@
       btn.onclick = function () {
         sfxUI('tab');
         armoryCat = this.getAttribute('data-acat');
-        renderArmoryInto(container, false);
+        renderArmoryInto(container, false, true);
       };
     });
 
@@ -333,7 +357,7 @@
         if (nextId === selectedArmoryId) return;
         sfxUI('tip');
         selectedArmoryId = nextId;
-        renderArmoryInto(container, true);
+        renderArmoryInto(container, true, false);
       };
     });
 
@@ -347,7 +371,7 @@
       eqBtn.onclick = function () {
         if (equipWeaponToState(selectedArmoryId)) {
           sfxUI('claim');
-          renderArmoryInto(container, true);
+          renderArmoryInto(container, true, false);
         } else {
           sfxUI('locked');
         }
@@ -358,8 +382,15 @@
     if (tryBtn) {
       tryBtn.onclick = function () {
         sfxUI('play');
+        const tryId = selectedArmoryId;
+        const tryCat = armoryCat;
         cleanupArmoryViewer();
-        if (window.LW && window.LW.combat) window.LW.combat.start('TRY', { weaponId: selectedArmoryId });
+        if (window.LW && window.LW.combat) {
+          window.LW.combat.start('TRY', {
+            weaponId: tryId,
+            returnTo: { screen: 'ARMORY', weaponId: tryId, cat: tryCat }
+          });
+        }
       };
     }
 
@@ -368,7 +399,7 @@
       smithBtn.onclick = function () {
         sfxUI('tab');
         cleanupArmoryViewer();
-        openGunsmith(selectedArmoryId, function () { renderArmoryInto(container, true); });
+        openGunsmith(selectedArmoryId, function () { renderArmoryInto(container, true, false); });
       };
     }
 
@@ -378,7 +409,7 @@
         sfxUI('claim');
         st.equippedFieldKit = selectedArmoryId;
         window.LW.save();
-        renderArmoryInto(container, true);
+        renderArmoryInto(container, true, false);
       };
     }
 
@@ -391,7 +422,7 @@
           sfxUI('buy');
           st.pickupRateLevel = pkLv + 1;
           window.LW.save();
-          renderArmoryInto(container, true);
+          renderArmoryInto(container, true, false);
         } else {
           sfxUI('locked');
           window.LW.ui.showAlert(t('not_enough_c'));
@@ -708,11 +739,13 @@
   }
 
   // =========================================================
-  // 5. LOOKS (100% 3D, Gun-Matched Finish Cards, Animated Bolts, 8 Stylish Charms)
+  // 5. LOOKS (Always resets to FINISHES tab when reopened!)
   // =========================================================
   function openLooks(onClose) {
     injectCSS();
     cleanupLooksViewer();
+    looksTab = 'FINISHES';
+
     const st = window.LW.state;
     const W = window.LW.weapons;
     const wId = getActiveEquippedId();
@@ -1070,6 +1103,7 @@
 
     document.getElementById('lwl-back').onclick = function () {
       sfxUI('back');
+      looksTab = 'FINISHES';
       cleanupLooksViewer();
       root.remove();
       if (typeof onClose === 'function') onClose();
@@ -1083,9 +1117,11 @@
   window.LW = window.LW || {};
   window.LW.armory = {
     renderArmoryInto: renderArmoryInto,
+    prepareOpen: prepareOpen,
     openGunsmith: openGunsmith,
     openLooks: openLooks,
     cleanup: function () {
+      looksTab = 'FINISHES';
       cleanupArmoryViewer();
       cleanupSmithViewer();
       cleanupLooksViewer();

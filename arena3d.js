@@ -1,4 +1,4 @@
-/* arena3d.js - Laser Arena AR Clash 3D v3.9.3 (360° + Vertical Free-Look Eye Camera Beside Emoji, Emote-Safe Inspection, Auto-Return on Joystick/Sprint/Fire/Aim/Crouch, Pure Procedural Sync w/ arena3d_core v3.9.3 & Gyro/Touch Controls) */
+/* arena3d.js - Laser Arena AR Clash 3D v3.9.4 (FIXED: Instant Standing-to-Fire Pose Sync Before Muzzle Read, Zero Waist Shots, aimHoldUntil Smooth Transition, Calm Floor/Sky Pitch Sync, ADS-Cancels-Sprint, Bot Muzzle Sync, 360° Free-Look & Gyro Controls) */
 (function () {
   const WIN_ROUNDS = 3, ROUND_SECONDS = 90;
   const PLAYER_SPEED = 3.9, SPRINT_SPEED = 5.4, CROUCH_SPEED = 2.4, BOT_SPEED = 2.25;
@@ -207,7 +207,7 @@
         isMe: cfg.isMe, isBot: cfg.isBot, isPistol: prof.cls === 'pistol', slot: slot,
         x: sp.x, z: sp.z, yaw: sp.yaw, pitch: -0.04, targetX: sp.x, targetZ: sp.z, targetYaw: sp.yaw, targetPitch: -0.04,
         hp: 200, maxHp: 200, dmgDealt: 0, kills: 0, alive: true, crouch: false, moving: false, sprinting: false, firing: false,
-        walkPhase: Math.random() * 6, flashTimer: 0, recoilKick: 0, aimPointWorld: null,
+        walkPhase: Math.random() * 6, flashTimer: 0, recoilKick: 0, aimHoldUntil: 0, aimPointWorld: null,
         botCD: 1.1 + Math.random() * 0.9, botStrafe: (gi % 2 === 0 ? 1 : -1), botDirTimer: 1.6 + Math.random() * 1.5, model: model
       };
       units[cfg.id] = u;
@@ -227,12 +227,13 @@
     Object.values(units).forEach(function (u) {
       const sp = C.getSpawnPos(u.team, Math.max(0, u.team === 'ALPHA' ? aL.indexOf(u) : bL.indexOf(u)));
       u.x = sp.x; u.z = sp.z; u.yaw = sp.yaw; u.pitch = -0.04; u.targetX = sp.x; u.targetZ = sp.z; u.targetYaw = sp.yaw; u.targetPitch = -0.04;
-      u.hp = u.maxHp; u.alive = true; u.crouch = false; u.moving = false; u.sprinting = false; u.firing = false; u.recoilKick = 0; u.aimPointWorld = null;
+      u.hp = u.maxHp; u.alive = true; u.crouch = false; u.moving = false; u.sprinting = false; u.firing = false;
+      u.recoilKick = 0; u.aimHoldUntil = 0; u.aimPointWorld = null;
       u.model.root.visible = true; u.model.gunMount.visible = true; u.model.emoteUntil = 0; u.model.procEmote = null;
       u.model.bodyGrp.rotation.x = 0; u.model.bodyGrp.position.y = 0; u.model.hitbox.scale.y = 1; u.model.hitbox.position.y = 0.98;
       u.model.root.position.set(u.x, 0, u.z); u.model.root.rotation.y = u.yaw;
       if (u.model.labelSprite) C.updateNameSpriteHP(u.model.labelSprite, 1);
-      if (u.model.rig) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, false, performance.now(), u.isPistol, u.model);
+      if (u.model.rig) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, false, performance.now(), u.isPistol, u.model, u.pitch);
     });
     const me = units[myId]; if (me) { yaw = me.yaw; pitch = -0.04; recoilPitch = 0; }
     showBanner('ROUND ' + roundNum + ' • FIGHT!', '#00e676', 1400); updateHUD();
@@ -311,6 +312,7 @@
     if (hm) { hm.classList.toggle('head', !!isHead); hm.classList.add('show'); clearTimeout(hm._t); hm._t = setTimeout(function () { if (hm) hm.classList.remove('show'); }, 140); }
   }
 
+  // ===== FIXED: SNAP INTO FIRING POSE BEFORE READING MUZZLE (ZERO WAIST SHOTS!) =====
   function firePlayerShot() {
     const me = units[myId];
     if (!active || paused || roundEnding || !me || !me.alive || isReloading) return;
@@ -318,9 +320,15 @@
     if (freeLookActive) exitFreeLook(true);
     if (isSprinting) { isSprinting = false; me.sprinting = false; syncSprintBtnUI(); return; }
     if (curAmmo <= 0) { startReload(); return; }
+    const now = performance.now();
     curAmmo--; reticleSpread = Math.min(10, reticleSpread + 4.5); updateHUD();
     if (window.LW.sfx) window.LW.sfx.playShot(wStats.id, wStats.suppressed);
-    recoilPitch = Math.min(0.08, recoilPitch + wStats.climb * 0.02); me.recoilKick = 0.28; me.flashTimer = 0.06;
+    recoilPitch = Math.min(0.08, recoilPitch + wStats.climb * 0.02);
+    me.firing = true;
+    me.recoilKick = 0.28;
+    me.flashTimer = 0.06;
+    me.aimHoldUntil = now + 950;
+
     const T = window.THREE, rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(RETICLE_NDC_X, RETICLE_NDC_Y), camera);
     const eBoxes = []; Object.values(units).forEach(function (u) { if (u.alive && u.team !== myTeam) eBoxes.push(u.model.hitbox); });
     const wHits = rc.intersectObjects(coverMeshes, false), eHits = rc.intersectObjects(eBoxes, false);
@@ -328,8 +336,18 @@
     if (wHits.length > 0 && wHits[0].distance > 0.35) { maxW = wHits[0].distance; endP = wHits[0].point.clone(); }
     let hitE = null; if (eHits.length > 0 && eHits[0].distance < maxW && eHits[0].distance > 0.45) { hitE = eHits[0]; endP = hitE.point.clone(); }
     me.aimPointWorld = endP.clone();
+
+    // Update body into raised firing pose IMMEDIATELY in this exact frame so muzzle is NEVER at waist/hip!
+    const C = core();
+    if (me.model && me.model.gunMount) me.model.gunMount.visible = true;
+    if (me.model && me.model.hasModelLoaded && me.model.rig && C && C.applyWorldSpaceCombatPose) {
+      me.model.root.position.set(me.x, 0, me.z);
+      me.model.root.rotation.y = yaw;
+      C.applyWorldSpaceCombatPose(me.model.rig, me.model.root, me.model.bodyGrp, me.walkPhase, me.moving, me.crouch, me.recoilKick, now, me.isPistol, pitch, me.model);
+    }
     me.model.root.updateMatrixWorld(true);
     const mzPos = getGunMuzzleWorldPos(me);
+
     const mzDir = new T.Vector3().subVectors(endP, mzPos), mzDist = mzDir.length();
     if (mzDist > 0.22) { const mw = new T.Raycaster(mzPos, mzDir.normalize(), 0.06, mzDist - 0.08).intersectObjects(coverMeshes, false); if (mw.length > 0 && mw[0].distance < mzDist - 0.14) { endP = mw[0].point.clone(); hitE = null; } }
     if (me.model.muzzleFlash && !wStats.suppressed && !stObj().hideFlashes) { me.model.muzzleFlash.position.copy(me.model.gunMount.worldToLocal(mzPos.clone())); me.model.muzzleFlash.visible = true; }
@@ -392,7 +410,7 @@
   }
   function updateBots(dt) {
     if (!useAiBots || (!isHost && window.LW.net && Object.keys(window.LW.net.peersInfo || {}).length > 0)) return;
-    const T = window.THREE, C = core(), all = Object.values(units);
+    const T = window.THREE, C = core(), all = Object.values(units), now = performance.now();
     all.forEach(function (bot) {
       if (!bot.isBot || !bot.alive || roundEnding) return;
       let near = null, bd = 999; all.forEach(function (u) { if (!u.alive || u.team === bot.team) return; const d = Math.hypot(u.x - bot.x, u.z - bot.z); if (d < bd) { bd = d; near = u; } });
@@ -408,7 +426,12 @@
       if (canSee) {
         bot.botCD -= dt;
         if (bot.botCD <= 0) {
-          bot.botCD = 1.0 + Math.random() * 0.85; bot.flashTimer = 0.06; bot.recoilKick = 0.22; bot.firing = true;
+          bot.botCD = 1.0 + Math.random() * 0.85; bot.flashTimer = 0.06; bot.recoilKick = 0.22; bot.firing = true; bot.aimHoldUntil = now + 900;
+          if (bot.model && bot.model.hasModelLoaded && bot.model.rig && C.applyWorldSpaceCombatPose) {
+            bot.model.root.position.set(bot.x, 0, bot.z); bot.model.root.rotation.y = bot.yaw;
+            C.applyWorldSpaceCombatPose(bot.model.rig, bot.model.root, bot.model.bodyGrp, bot.walkPhase, bot.moving, bot.crouch, bot.recoilKick, now, bot.isPistol, bot.pitch, bot.model);
+          }
+          bot.model.root.updateMatrixWorld(true);
           const mPos = getGunMuzzleWorldPos(bot);
           if (bot.model.muzzleFlash && !stObj().hideFlashes) { bot.model.muzzleFlash.position.copy(bot.model.gunMount.worldToLocal(mPos.clone())); bot.model.muzzleFlash.visible = true; }
           spawnTracerBolt(mPos, new T.Vector3(near.x + (Math.random() - 0.5) * 0.8, 1.2 + (Math.random() - 0.5) * 0.4, near.z + (Math.random() - 0.5) * 0.8), bot.team === 'BRAVO' ? 0xfb7185 : 0x38bdf8);
@@ -418,9 +441,9 @@
     });
   }
 
-  // ===== PURE PROCEDURAL 4-POSE VISUAL LOOP (Synced w/ arena3d_core v3.9.3; mixer runs ONLY for real Mixamo Emotes!) =====
+  // ===== PURE PROCEDURAL 4-POSE VISUAL LOOP (Synced w/ arena3d_core v3.9.4) =====
   function updateUnitVisuals(dt, ts) {
-    ensureScratch(); const C = core();
+    ensureScratch(); const C = core(); const nowMs = performance.now();
     Object.values(units).forEach(function (u) {
       if (!u.model) return;
       if (!u.isMe && !u.isBot) {
@@ -434,14 +457,16 @@
       if (!u.alive) return;
 
       const unitSprint = !!(u.moving && (u.isMe ? isSprinting : u.sprinting));
-      const unitCombat = !!(u.isMe ? (isHoldingFire || isADS || u.recoilKick > 0.04) : (u.firing || u.recoilKick > 0.04));
+      const unitCombat = !!(u.isMe
+        ? (isHoldingFire || isADS || u.recoilKick > 0.04 || nowMs < (u.aimHoldUntil || 0))
+        : (u.firing || u.recoilKick > 0.04 || nowMs < (u.aimHoldUntil || 0)));
       if (u.moving) u.walkPhase += dt * (unitSprint ? 12.0 : 9.2);
-      const playingEmote = !!(u.model.emoteUntil && performance.now() < u.model.emoteUntil);
+      const playingEmote = !!(u.model.emoteUntil && nowMs < u.model.emoteUntil);
 
-      // 1) EMOTE: hide gun; Free-Look stays untouched so you can watch from the front!
+      // 1) EMOTE: hide gun; Free-Look stays untouched so you can watch from the front
       if (playingEmote) {
         if (u.model.gunMount) u.model.gunMount.visible = false;
-        if (u.model.procEmote && u.model.rig && C.applyProceduralUnitEmote) C.applyProceduralUnitEmote(u.model.procEmote.kind, (performance.now() - u.model.procEmote.startMs) * 0.001, u.model.rig, u.model.root, u.model.bodyGrp);
+        if (u.model.procEmote && u.model.rig && C.applyProceduralUnitEmote) C.applyProceduralUnitEmote(u.model.procEmote.kind, (nowMs - u.model.procEmote.startMs) * 0.001, u.model.rig, u.model.root, u.model.bodyGrp);
         else if (u.model.mixer) u.model.mixer.update(dt);
         return;
       }
@@ -449,7 +474,7 @@
 
       const bob = u.moving ? Math.abs(Math.sin(u.walkPhase)) * 0.032 : 0;
       u.model.bodyGrp.position.y += (((u.crouch ? -0.34 : 0) + bob) - u.model.bodyGrp.position.y) * Math.min(1, dt * 14);
-      u.model.bodyGrp.rotation.x = u.recoilKick * 0.12;
+      u.model.bodyGrp.rotation.x = u.recoilKick * 0.08;
       u.model.hitbox.scale.y = u.crouch ? 0.72 : 1; u.model.hitbox.position.y = u.crouch ? 0.7 : 0.98;
       const uPitch = u.isMe ? pitch : (u.pitch || -0.04);
 
@@ -460,15 +485,15 @@
         return;
       }
 
-      // 2) STANDING CALM -> Clean Low-Ready (zero T-Pose!)
+      // 2) STANDING CALM -> Clean Low-Ready + subtle floor/sky look bend (gun stays calm)
       if (!u.moving && !unitCombat) {
-        if (u.model.rig && C.applyLowReadyPose) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, u.crouch, ts || 0, u.isPistol, u.model);
+        if (u.model.rig && C.applyLowReadyPose) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, u.crouch, ts || 0, u.isPistol, u.model, uPitch);
       }
-      // 3) SPRINTING -> Smooth Shoulder+Elbow Pistol Sprint (calm left arm) / Tight Rifle Sprint
+      // 3) SPRINTING -> Exact Reference Sprint Pose
       else if (unitSprint && !unitCombat) {
         if (u.model.rig && C.applySprintPose) C.applySprintPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, true, u.crouch, u.isPistol, u.model);
       }
-      // 4) JOYSTICK DRAG / WALK / FIRE / ADS -> Clean Two-Handed Firing Stance for ALL 7 Guns!
+      // 4) JOYSTICK WALK / FIRE / ADS / aimHoldUntil -> Two-Handed Firing Stance for ALL 7 Guns
       else {
         if (u.model.rig && C.applyWorldSpaceCombatPose) {
           C.applyWorldSpaceCombatPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, u.moving, u.crouch, u.recoilKick, ts || 0, u.isPistol, uPitch, u.model);
@@ -623,7 +648,6 @@
     const jz = document.getElementById('lwa3-joy-zone'), jk = document.getElementById('lwa3-joy-knob'), lz = document.getElementById('lwa3-look-zone');
     const eyeBtn = document.getElementById('lwa3-eye');
 
-    // Eye 360° Free-Look Button: Tap to toggle ON/OFF, or drag right on Eye icon to orbit 360° + up/down!
     if (eyeBtn) {
       eyeBtn.addEventListener('pointerdown', function (e) {
         e.preventDefault(); e.stopPropagation();
@@ -654,7 +678,6 @@
           if (freeLookActive) exitFreeLook(false);
           else enterFreeLook(false);
         }
-        // If dragged, DO NOT reset on finger lift — stays where user stopped!
       }
       eyeBtn.addEventListener('pointerup', endEye);
       eyeBtn.addEventListener('pointercancel', endEye);
@@ -713,23 +736,24 @@
 
     document.getElementById('lwa3-score-tap').onclick = function (e) { e.stopPropagation(); muteDrawerOpen = false; renderMuteDrawer(); openLiveScoreboard(); };
     const emRing = document.getElementById('lwa3-emote-ring');
-    // Emote buttons intentionally DO NOT exit Free-Look so player can inspect emotes from the front!
     document.getElementById('lwa3-emote-btn').onclick = function (e) { e.stopPropagation(); sfxUI('tip'); emoteWheelOpen = !emoteWheelOpen; if (emRing) emRing.classList.toggle('open', emoteWheelOpen); };
     const emX = document.getElementById('lwa3-em-x'); if (emX) emX.onclick = function (e) { e.stopPropagation(); sfxUI('close'); emoteWheelOpen = false; if (emRing) emRing.classList.remove('open'); };
-    if (emRing) emRing.querySelectorAll('[data-a3em]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); const id = this.getAttribute('data-a3em'); sfxUI('claim'); emoteWheelOpen = false; emRing.classList.remove('open'); stopHoldingFire(); if (units[myId] && core().playUnitEmote) core().playUnitEmote(units[myId], id, isActiveFn); if (window.LW.net) window.LW.net.broadcast({ type: 'emote', id: myId, emoteId: id }); }; });
+    if (emRing) emRing.querySelectorAll('[data-a3em]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); const id = this.getAttribute('data-a3em'); sfxUI('claim'); emoteWheelOpen = false; emRing.classList.remove('open'); stopHoldingFire(); if (units[myId]) units[myId].aimHoldUntil = 0; if (units[myId] && core().playUnitEmote) core().playUnitEmote(units[myId], id, isActiveFn); if (window.LW.net) window.LW.net.broadcast({ type: 'emote', id: myId, emoteId: id }); }; });
 
     document.getElementById('lwa3-sprint').onclick = function (e) {
       e.stopPropagation();
       if (freeLookActive) exitFreeLook(true);
       if (isCrouching) isCrouching = false;
       const cb = document.getElementById('lwa3-crouch'); if (cb) cb.classList.remove('active');
-      isSprinting = !isSprinting; if (isSprinting) stopHoldingFire();
+      isSprinting = !isSprinting; if (isSprinting) { stopHoldingFire(); if (units[myId]) units[myId].aimHoldUntil = 0; }
       sfxUI('tip'); syncSprintBtnUI();
     };
     document.getElementById('lwa3-aim').onclick = function (e) {
       e.stopPropagation();
       if (freeLookActive) exitFreeLook(true);
-      isADS = !isADS; sfxUI('tip'); this.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)';
+      isADS = !isADS;
+      if (isADS && isSprinting) { isSprinting = false; syncSprintBtnUI(); if (units[myId]) units[myId].sprinting = false; }
+      sfxUI('tip'); this.style.borderColor = isADS ? '#00e676' : 'rgba(255,255,255,0.88)';
     };
     document.getElementById('lwa3-reload').onclick = function (e) { e.stopPropagation(); startReload(); };
     document.getElementById('lwa3-crouch').onclick = function (e) {
@@ -773,15 +797,16 @@
       if (data.type === 'a3d_pos' && units[pid]) {
         const u = units[pid]; u.targetX = data.x; u.targetZ = data.z; u.targetYaw = data.yaw; if (typeof data.pitch === 'number') u.targetPitch = data.pitch;
         u.crouch = !!data.crouch; u.moving = !!data.moving; u.sprinting = !!data.sprinting; u.firing = !!data.firing;
+        if (data.firing) u.aimHoldUntil = performance.now() + 500;
         if (typeof data.dmgDealt === 'number') u.dmgDealt = data.dmgDealt; if (typeof data.kills === 'number') u.kills = data.kills;
         if (typeof data.hp === 'number') { u.hp = data.hp; if (u.model.labelSprite) core().updateNameSpriteHP(u.model.labelSprite, data.hp / u.maxHp); }
       } else if (data.type === 'a3d_shot' && window.THREE) {
-        if (units[pid]) { units[pid].aimPointWorld = new window.THREE.Vector3(data.ex, data.ey, data.ez); units[pid].recoilKick = 0.24; }
+        if (units[pid]) { units[pid].aimPointWorld = new window.THREE.Vector3(data.ex, data.ey, data.ez); units[pid].recoilKick = 0.24; units[pid].aimHoldUntil = performance.now() + 700; }
         spawnTracerBolt(new window.THREE.Vector3(data.sx, data.sy, data.sz), new window.THREE.Vector3(data.ex, data.ey, data.ez), data.color || 0xfb7185); if (window.LW.sfx) window.LW.sfx.playShot(data.weapon || 'kronos', false);
       } else if (data.type === 'a3d_hit' && data.target === myId) applyDamage(myId, data.dmg || 16, units[pid] || null, !!data.head);
       else if (data.type === 'a3d_dead' && units[data.id]) { const v = units[data.id]; if (v.alive) { v.hp = 0; v.alive = false; v.model.bodyGrp.rotation.x = Math.PI / 2; v.model.bodyGrp.position.y = 0.22; if (v.model.labelSprite) core().updateNameSpriteHP(v.model.labelSprite, 0); checkRoundEnd(); } }
       else if (data.type === 'a3d_weapon' && units[data.id]) { units[data.id].weapon = data.weapon; core().attachWeaponRigToUnit(units[data.id], data.weapon, false, isActiveFn); }
-      else if (data.type === 'emote' && data.emoteId) { const u = units[data.id || pid]; if (u && core().playUnitEmote) core().playUnitEmote(u, data.emoteId, isActiveFn); }
+      else if (data.type === 'emote' && data.emoteId) { const u = units[data.id || pid]; if (u) { u.aimHoldUntil = 0; if (core().playUnitEmote) core().playUnitEmote(u, data.emoteId, isActiveFn); } }
       else if (data.type === 'a3d_round_end' && !roundEnding) { alphaWins = Number(data.alphaWins) || alphaWins; bravoWins = Number(data.bravoWins) || bravoWins; roundNum = Number(data.roundNum) || roundNum; triggerRoundEnd(data.winner || 'ALPHA', true); }
     };
     if (window.LW.net.addDataListener) window.LW.net.addDataListener(netHandlerRef); else if (Array.isArray(window.LW.net.onDataListeners)) window.LW.net.onDataListeners.push(netHandlerRef);

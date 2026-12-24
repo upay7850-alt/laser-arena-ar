@@ -1,9 +1,11 @@
-/* combat_v2.js - Laser Arena AR v3.9.3 (Bolder 7px BREAKER Shotgun Laser, Dual-Color PRISM_PULSE Beam, matchTicket Async Race Safety for preloadDroneGLB/initAR3DScene, Boss Material Clone Fix & Spatial Buzz) */
+/* combat_v2.js - Laser Arena AR v3.9.4 (FIXED: TRY Mode Returns to Exact Origin Menu & Weapon via returnTo/onExit, Smart Exit Label in TRY Pause; 7px BREAKER Laser, Dual PRISM_PULSE, matchTicket Race Safety & Spatial Buzz Preserved) */
 (function () {
   let active = false;
   let matchTicket = 0;
   let mode = 'SOLO';
   let isTryMode = false;
+  let tryReturnTarget = null;
+  let tryOnExit = null;
   let isPaused = false;
   let isReloading = false;
   let isADS = false;
@@ -488,7 +490,6 @@
     );
   }
 
-  // Preload models/drone.glb safely (allows retry if previous attempt failed offline)
   function preloadDroneGLB() {
     if (droneTemplate) return Promise.resolve(droneTemplate);
     if (droneLoadPromise) return droneLoadPromise;
@@ -527,7 +528,6 @@
       const clone = droneTemplate.clone(true);
       if (window.LW && window.LW.w3d) window.LW.w3d.brightenModel(clone);
       if (isBoss) {
-        // Clone materials per boss drone so normal drones never turn orange!
         clone.traverse(function (n) {
           if (n.isMesh && n.material) {
             const mats = Array.isArray(n.material) ? n.material : [n.material];
@@ -711,7 +711,6 @@
 
     if (myMode === 'SOLO' || myMode === 'TRY') {
       await preloadDroneGLB();
-      // Guard against exiting/restarting match while drone.glb was downloading
       if (!active || myTicket !== matchTicket || arScene !== myScene || !(mode === 'SOLO' || mode === 'TRY')) return;
       drones.forEach(function (d) {
         if (d.mesh && myScene) myScene.remove(d.mesh);
@@ -1473,6 +1472,9 @@
     isPaused = true; stopHoldingFire(); sfxUI('back');
     const st = window.LW.state;
     const inRoom = hasActiveRoom();
+    const exitLabel = isTryMode
+      ? ((tryReturnTarget && tryReturnTarget.screen === 'STORE') ? 'BACK TO STORE' : ((tryReturnTarget && tryReturnTarget.screen === 'ARMORY') ? 'BACK TO ARMORY' : 'EXIT TRY'))
+      : (inRoom ? 'RETURN TO ROOM' : t('bank_exit'));
     const old = document.getElementById('lw-pause-modal');
     if (old) old.remove();
     const wrap = document.createElement('div');
@@ -1485,7 +1487,7 @@
       '<div style="font-size:12px;color:#cbd5e1;font-weight:700;margin-top:4px;">' + (isTryMode ? 'PRACTICE MODE' : (mode === 'SOLO' ? ('NEXT BONUS • WAVE ' + (wave + 1)) : '5 MIN • 3s RESPAWN')) + '</div></div>' +
       '<div style="display:flex;flex-direction:column;gap:8px;margin-top:18px;">' +
       '<button class="lw-btn-green" id="lwp-resume" style="width:100%;padding:12px;">▶ ' + esc(t('resume')) + '</button>' +
-      '<button class="lw-btn-dark" id="lwp-exit" style="width:100%;color:#f87171;">' + esc(inRoom ? 'RETURN TO ROOM' : t('bank_exit')) + '</button></div></div>' +
+      '<button class="lw-btn-dark" id="lwp-exit" style="width:100%;color:#f87171;">' + esc(exitLabel) + '</button></div></div>' +
       '<div style="display:flex;flex-direction:column;gap:10px;justify-content:center;">' +
       '<button class="lw-btn-dark" id="lwp-rec" style="text-align:left;padding:10px 14px;">T &nbsp; ' + esc(t('recenter_grip')) + '</button>' +
       '<button class="lw-btn-dark" id="lwp-rst" style="text-align:left;padding:10px 14px;">🎯 &nbsp; ' + esc(t('reset_tracking')) + '</button>' +
@@ -1507,6 +1509,7 @@
   function cleanup() {
     matchTicket++;
     active = false; isPaused = false; isHoldingFire = false; isDead = false;
+    tryReturnTarget = null; tryOnExit = null;
     firePtrId = null; muteDrawerOpen = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     clearInterval(fireInterval); clearInterval(clockInt); clearInterval(aiTimer); clearInterval(respawnTimer);
@@ -1543,6 +1546,9 @@
   function finishMatch(won, bankedExit) {
     if (!active) return;
     const prevMode = mode, wasTry = isTryMode, prevBots = aiBotsFlag, fWave = wave, fKills = kills, fCoins = matchCoinsEarned;
+    const savedTryReturn = tryReturnTarget ? Object.assign({}, tryReturnTarget) : null;
+    const savedTryOnExit = tryOnExit;
+    const tryWeaponId = activeWeaponId;
     const inRoom = hasActiveRoom();
     const snapScores = Object.keys(scores).map(function (k) { return Object.assign({}, scores[k]); });
     snapScores.sort(function (a, b) { return b.kills - a.kills || a.deaths - b.deaths; });
@@ -1551,7 +1557,27 @@
     const endPayload = buildScoreboardPayload(won ? 'VICTORY' : (bankedExit ? 'MATCH SAVED' : 'DEFEAT'));
 
     cleanup();
-    if (wasTry) { if (window.LW.lobby) window.LW.lobby.open('HOME'); return; }
+    if (wasTry) {
+      if (typeof savedTryOnExit === 'function') {
+        try { savedTryOnExit(tryWeaponId); return; } catch (e) {}
+      }
+      if (savedTryReturn && savedTryReturn.screen === 'ARMORY' && window.LW.lobby) {
+        if (window.LW.armory && typeof window.LW.armory.prepareOpen === 'function') {
+          window.LW.armory.prepareOpen(savedTryReturn.weaponId || tryWeaponId, savedTryReturn.cat);
+        }
+        window.LW.lobby.open('ARMORY');
+        return;
+      }
+      if (savedTryReturn && savedTryReturn.screen === 'STORE' && window.LW.lobby) {
+        if (window.LW.store && typeof window.LW.store.prepareOpen === 'function') {
+          window.LW.store.prepareOpen(savedTryReturn.tab, savedTryReturn.weaponId || tryWeaponId);
+        }
+        window.LW.lobby.open('STORE');
+        return;
+      }
+      if (window.LW.lobby) window.LW.lobby.open('HOME');
+      return;
+    }
 
     let didWin = !!won, subtitle = '';
     if (prevMode === 'FFA' && !bankedExit) { didWin = myRank === 1; subtitle = 'RANK #' + myRank + ' OF ' + snapScores.length; }
@@ -1594,6 +1620,8 @@
     const lobby = document.getElementById('lw-lobby-v2');
     if (lobby) lobby.classList.remove('active');
     active = true; isTryMode = matchMode === 'TRY'; mode = isTryMode ? 'TRY' : (matchMode || 'SOLO');
+    tryReturnTarget = isTryMode && o.returnTo ? Object.assign({}, o.returnTo) : null;
+    tryOnExit = isTryMode && typeof o.onExit === 'function' ? o.onExit : null;
     isPaused = false; isReloading = false; isADS = false; isDead = false; aiBotsFlag = !!o.aiBots;
 
     const rInfo = window.LW.lobby ? window.LW.lobby.getRoomInfo() : { team: 'ALPHA' };
