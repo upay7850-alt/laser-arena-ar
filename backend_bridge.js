@@ -1,4 +1,4 @@
-/* backend_bridge.js - Laser Arena AR v4.0.0 (Live Supabase Auth + Google OAuth, Publishable Key Safe, Two-Way Cloud Save, Friends/Requests/Invites Realtime & Anti-Cheat Gift Code RPC) */
+/* backend_bridge.js - Laser Arena AR v4.0.3 (Live Supabase Auth + Google OAuth Web & Capacitor 8 Deep-Link PKCE, Publishable Key Safe, Two-Way Cloud Save, Friends/Requests/Invites Realtime & Anti-Cheat Gift Code RPC) */
 (function () {
   const BACKEND_CONFIG = {
     SUPABASE_URL: 'https://wigwqrzhbphbmydvvlnn.supabase.co',
@@ -13,6 +13,7 @@
 
   const LOCAL_REQ_KEY = 'lwar_friend_requests_v1';
   const OAUTH_PENDING_KEY = 'lwar_oauth_pending_v1';
+  const NATIVE_REDIRECT_URI = 'com.laserarena.ar://auth/callback';
   const ONLINE_WINDOW_MS = 90000;
   const INVITE_TTL_MS = 65000;
   const MAX_LOCAL_REQUESTS = 30;
@@ -28,8 +29,41 @@
   let initPromise = null;
   let inviteHandler = null;
   let friendRequestHandler = null;
+  let nativeListenersBound = false;
+  let handlingAuthUrl = false;
+  let lastHandledAuthUrl = '';
   const seenInviteIds = {};
   const seenFriendReqIds = {};
+
+  function isNativeApp() {
+    try {
+      return !!(
+        window.Capacitor &&
+        typeof window.Capacitor.isNativePlatform === 'function' &&
+        window.Capacitor.isNativePlatform()
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function getCapPlugin(name) {
+    try {
+      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function closeNativeBrowserSafe() {
+    const Browser = getCapPlugin('Browser');
+    if (Browser && typeof Browser.close === 'function') {
+      try {
+        const p = Browser.close();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (e) {}
+    }
+  }
 
   function normUid(raw) {
     return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -55,17 +89,24 @@
     if (sbClient) return sbClient;
     if (!isConfigured()) return null;
     if (window.supabase && typeof window.supabase.createClient === 'function') {
+      const native = isNativeApp();
+      const authOpts = native
+        ? {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: false,
+            flowType: 'pkce'
+          }
+        : {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
+          };
       try {
         sbClient = window.supabase.createClient(
           BACKEND_CONFIG.SUPABASE_URL,
           BACKEND_CONFIG.SUPABASE_PUBLISHABLE_KEY,
-          {
-            auth: {
-              persistSession: true,
-              autoRefreshToken: true,
-              detectSessionInUrl: true
-            }
-          }
+          { auth: authOpts }
         );
       } catch (e) {
         sbClient = null;
@@ -125,6 +166,7 @@
   }
 
   function cleanAuthParamsFromUrl() {
+    if (isNativeApp()) return;
     try {
       const url = new URL(window.location.href);
       let changed = false;
@@ -822,11 +864,129 @@
     } catch (e) {}
   }
 
+  async function handleNativeAuthUrl(rawUrl, opts) {
+    const o = opts || {};
+    if (!isNativeApp() || !rawUrl || typeof rawUrl !== 'string') return false;
+    if (rawUrl.indexOf(NATIVE_REDIRECT_URI) !== 0) return false;
+    if (handlingAuthUrl || lastHandledAuthUrl === rawUrl) return false;
+
+    handlingAuthUrl = true;
+    lastHandledAuthUrl = rawUrl;
+    closeNativeBrowserSafe();
+
+    const sb = getClient();
+    if (!sb || !sb.auth) {
+      handlingAuthUrl = false;
+      clearOAuthPendingFlag();
+      return false;
+    }
+
+    try {
+      const parsed = new URL(rawUrl);
+      const hashRaw = parsed.hash ? parsed.hash.replace(/^#/, '') : '';
+      const hashParams = new URLSearchParams(hashRaw);
+
+      if (parsed.searchParams.get('error') || hashParams.get('error')) {
+        clearOAuthPendingFlag();
+        handlingAuthUrl = false;
+        return false;
+      }
+
+      const code = parsed.searchParams.get('code');
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+      let sess = null;
+
+      if (code) {
+        const res = await sb.auth.exchangeCodeForSession(code);
+        if (!res.error && res.data && res.data.session) {
+          sess = res.data.session;
+        }
+      } else if (accessToken && refreshToken) {
+        const res = await sb.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken
+        });
+        if (!res.error && res.data && res.data.session) {
+          sess = res.data.session;
+        }
+      }
+
+      if (sess && sess.user) {
+        await hydrateSignedInSession(sess);
+        handlingAuthUrl = false;
+        if (!o.skipReload) {
+          setTimeout(function () {
+            try { window.location.reload(); } catch (e) {}
+          }, 80);
+        }
+        return true;
+      }
+    } catch (e) {}
+
+    clearOAuthPendingFlag();
+    handlingAuthUrl = false;
+    return false;
+  }
+
+  function registerNativeListeners() {
+    if (!isNativeApp() || nativeListenersBound) return;
+    nativeListenersBound = true;
+
+    const App = getCapPlugin('App');
+    if (App && typeof App.addListener === 'function') {
+      try {
+        App.addListener('appUrlOpen', function (event) {
+          if (event && event.url) {
+            handleNativeAuthUrl(event.url, { skipReload: false });
+          }
+        });
+      } catch (e) {}
+    }
+
+    const Browser = getCapPlugin('Browser');
+    if (Browser && typeof Browser.addListener === 'function') {
+      try {
+        Browser.addListener('browserFinished', function () {
+          setTimeout(function () {
+            if (!handlingAuthUrl && !isSignedIn()) {
+              clearOAuthPendingFlag();
+            }
+          }, 1500);
+        });
+      } catch (e) {}
+    }
+  }
+
   async function signInWithGoogle() {
     const sb = getClient();
-    const redirectTo = window.location.origin + window.location.pathname;
+    const native = isNativeApp();
     try { localStorage.setItem(OAUTH_PENDING_KEY, '1'); } catch (e) {}
 
+    if (native) {
+      registerNativeListeners();
+      const Browser = getCapPlugin('Browser');
+      if (sb && sb.auth && Browser && typeof Browser.open === 'function') {
+        try {
+          const res = await sb.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+              redirectTo: NATIVE_REDIRECT_URI,
+              skipBrowserRedirect: true,
+              queryParams: { prompt: 'select_account' }
+            }
+          });
+          if (!res.error && res.data && res.data.url) {
+            await Browser.open({ url: res.data.url });
+            return { ok: true, nativePending: true };
+          }
+        } catch (e) {}
+      }
+      clearOAuthPendingFlag();
+      return { ok: false, reason: 'NATIVE_OAUTH_FAILED' };
+    }
+
+    const redirectTo = window.location.origin + window.location.pathname;
     if (sb && sb.auth) {
       try {
         const res = await sb.auth.signInWithOAuth({
@@ -943,14 +1103,31 @@
         return false;
       }
 
+      registerNativeListeners();
+
       try {
-        const res = await sb.auth.getSession();
-        const sess = res && res.data ? res.data.session : null;
-        if (sess && sess.user) {
-          await hydrateSignedInSession(sess);
-        } else {
-          clearOAuthPendingFlag();
-          cleanAuthParamsFromUrl();
+        let handledLaunch = false;
+        if (isNativeApp()) {
+          const App = getCapPlugin('App');
+          if (App && typeof App.getLaunchUrl === 'function') {
+            try {
+              const launch = await App.getLaunchUrl();
+              if (launch && launch.url) {
+                handledLaunch = await handleNativeAuthUrl(launch.url, { skipReload: true });
+              }
+            } catch (e) {}
+          }
+        }
+
+        if (!handledLaunch) {
+          const res = await sb.auth.getSession();
+          const sess = res && res.data ? res.data.session : null;
+          if (sess && sess.user) {
+            await hydrateSignedInSession(sess);
+          } else {
+            clearOAuthPendingFlag();
+            cleanAuthParamsFromUrl();
+          }
         }
 
         sb.auth.onAuthStateChange(function (event, sess) {
@@ -993,6 +1170,7 @@
     whenReady: whenReady,
     getClient: getClient,
     isConfigured: isConfigured,
+    isNativeApp: isNativeApp,
     isSignedIn: isSignedIn,
     isOAuthReturning: isOAuthReturning,
     getSession: getSession,
