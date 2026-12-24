@@ -236,7 +236,7 @@ function patchGradle() {
       gradle = gradle.replace(/buildTypes\s*\{/, signingBlock);
     }
 
-    // केवल buildTypes { } के अंदर वाले release { } में ही signingConfig जोड़ें (signingConfigs में नहीं!)
+    // केवल buildTypes { } के अंदर वाले release { } में ही signingConfig जोड़ें
     if (!/signingConfig\s+signingConfigs\.release/.test(gradle)) {
       const btIdx = gradle.search(/buildTypes\s*\{/);
       if (btIdx === -1) {
@@ -260,13 +260,14 @@ function patchGradle() {
 
 function generateIcons() {
   const iconSrc = path.join(WWW_DIR, 'images', 'icon.png');
+  console.log('Generating icons from:', iconSrc);
   if (!fs.existsSync(iconSrc)) {
-    console.log('WARNING: images/icon.png not found, keeping default icons.');
-    return;
+    throw new Error(`Icon source missing: ${iconSrc}`);
   }
 
   const hasPil = spawnSync('python3', ['-c', 'import PIL'], { stdio: 'ignore' }).status === 0;
   if (!hasPil) {
+    console.log('Installing Pillow for icon resizing...');
     let pip = spawnSync('python3', ['-m', 'pip', 'install', '--quiet', '--break-system-packages', 'pillow'], {
       stdio: 'inherit'
     });
@@ -274,102 +275,102 @@ function generateIcons() {
       pip = spawnSync('python3', ['-m', 'pip', 'install', '--quiet', 'pillow'], { stdio: 'inherit' });
     }
     if (pip.status !== 0) {
-      console.log('WARNING: Pillow install failed, keeping default icons.');
-      return;
+      throw new Error('Pillow installation failed');
     }
   }
 
-  const pyScript = `
-import os, glob
-from PIL import Image, ImageDraw
+  const pyScript = [
+    'import os, glob',
+    'from PIL import Image, ImageDraw',
+    '',
+    "src = os.path.join('cap-build', 'www', 'images', 'icon.png')",
+    "res = os.path.join('cap-build', 'android', 'app', 'src', 'main', 'res')",
+    'bg_color = (4, 16, 40, 255)',
+    "icon = Image.open(src).convert('RGBA')",
+    "print('Loaded icon:', src, icon.size)",
+    '',
+    'densities = {',
+    "    'mipmap-mdpi': (48, 108),",
+    "    'mipmap-hdpi': (72, 162),",
+    "    'mipmap-xhdpi': (96, 216),",
+    "    'mipmap-xxhdpi': (144, 324),",
+    "    'mipmap-xxxhdpi': (192, 432),",
+    '}',
+    '',
+    'for folder, (size, fg_size) in densities.items():',
+    '    out_dir = os.path.join(res, folder)',
+    '    os.makedirs(out_dir, exist_ok=True)',
+    '    sq = icon.resize((size, size), Image.Resampling.LANCZOS)',
+    "    sq.save(os.path.join(out_dir, 'ic_launcher.png'))",
+    "    mask = Image.new('L', (size, size), 0)",
+    '    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)',
+    "    rnd = Image.new('RGBA', (size, size), (0, 0, 0, 0))",
+    '    rnd.paste(sq, (0, 0), mask)',
+    "    rnd.save(os.path.join(out_dir, 'ic_launcher_round.png'))",
+    "    fg_canvas = Image.new('RGBA', (fg_size, fg_size), (0, 0, 0, 0))",
+    '    inner = int(fg_size * 0.74)',
+    '    fg_icon = icon.resize((inner, inner), Image.Resampling.LANCZOS)',
+    '    fg_canvas.paste(fg_icon, ((fg_size - inner) // 2, (fg_size - inner) // 2), fg_icon)',
+    "    fg_canvas.save(os.path.join(out_dir, 'ic_launcher_foreground.png'))",
+    '',
+    "values_dir = os.path.join(res, 'values')",
+    'os.makedirs(values_dir, exist_ok=True)',
+    "with open(os.path.join(values_dir, 'ic_launcher_background.xml'), 'w', encoding='utf-8') as f:",
+    "    f.write('<?xml version=\"1.0\" encoding=\"utf-8\"?>\\n<resources>\\n    <color name=\"ic_launcher_background\">#041028</color>\\n</resources>\\n')",
+    '',
+    "anydpi_dir = os.path.join(res, 'mipmap-anydpi-v26')",
+    'os.makedirs(anydpi_dir, exist_ok=True)',
+    'adaptive_xml = (',
+    "    '<?xml version=\"1.0\" encoding=\"utf-8\"?>\\n'",
+    "    '<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\\n'",
+    "    '    <background android:drawable=\"@color/ic_launcher_background\" />\\n'",
+    "    '    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\" />\\n'",
+    "    '</adaptive-icon>\\n'",
+    ')',
+    "for xml_name in ('ic_launcher.xml', 'ic_launcher_round.xml'):",
+    "    with open(os.path.join(anydpi_dir, xml_name), 'w', encoding='utf-8') as f:",
+    '        f.write(adaptive_xml)',
+    '',
+    "ref_texts = ''",
+    "manifest_path = os.path.join('cap-build', 'android', 'app', 'src', 'main', 'AndroidManifest.xml')",
+    'if os.path.exists(manifest_path):',
+    "    with open(manifest_path, 'r', encoding='utf-8', errors='ignore') as mf:",
+    '        ref_texts += mf.read()',
+    "for vf in glob.glob(os.path.join(res, 'values*', '*.xml')):",
+    "    with open(vf, 'r', encoding='utf-8', errors='ignore') as f:",
+    '        ref_texts += f.read()',
+    '',
+    'for old_xml in (',
+    "    os.path.join(res, 'drawable-v24', 'ic_launcher_foreground.xml'),",
+    "    os.path.join(res, 'drawable', 'ic_launcher_foreground.xml'),",
+    "    os.path.join(res, 'drawable', 'ic_launcher_background.xml'),",
+    '):',
+    '    stem = os.path.splitext(os.path.basename(old_xml))[0]',
+    "    if os.path.exists(old_xml) and f'@drawable/{stem}' not in ref_texts:",
+    '        os.remove(old_xml)',
+    "        print('Removed default template drawable:', old_xml)",
+    '',
+    'splash_count = 0',
+    "for sp in glob.glob(os.path.join(res, 'drawable*', 'splash.png')):",
+    '    with Image.open(sp) as old_sp:',
+    '        w, h = old_sp.size',
+    "    canvas = Image.new('RGBA', (w, h), bg_color)",
+    '    logo_size = int(min(w, h) * 0.34)',
+    '    if logo_size > 16:',
+    '        sp_icon = icon.resize((logo_size, logo_size), Image.Resampling.LANCZOS)',
+    '        canvas.paste(sp_icon, ((w - logo_size) // 2, (h - logo_size) // 2), sp_icon)',
+    "    canvas.convert('RGB').save(sp)",
+    '    splash_count += 1',
+    '',
+    "print(f'Generated {len(densities)} mipmap densities, adaptive XML & {splash_count} splash screens cleanly!')"
+  ].join('\n');
 
-src = os.path.join('cap-build', 'www', 'images', 'icon.png')
-res = os.path.join('cap-build', 'android', 'app', 'src', 'main', 'res')
-bg_color = (4, 16, 40, 255)
-icon = Image.open(src).convert('RGBA')
+  const pyPath = path.join(CAP_DIR, 'make_icons.py');
+  fs.writeFileSync(pyPath, pyScript + '\n', 'utf8');
 
-densities = {
-    'mipmap-mdpi': (48, 108),
-    'mipmap-hdpi': (72, 162),
-    'mipmap-xhdpi': (96, 216),
-    'mipmap-xxhdpi': (144, 324),
-    'mipmap-xxxhdpi': (192, 432),
-}
-
-for folder, (size, fg_size) in densities.items():
-    out_dir = os.path.join(res, folder)
-    os.makedirs(out_dir, exist_ok=True)
-
-    sq = icon.resize((size, size), Image.Resampling.LANCZOS)
-    sq.save(os.path.join(out_dir, 'ic_launcher.png'))
-
-    mask = Image.new('L', (size, size), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
-    rnd = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    rnd.paste(sq, (0, 0), mask)
-    rnd.save(os.path.join(out_dir, 'ic_launcher_round.png'))
-
-    fg_canvas = Image.new('RGBA', (fg_size, fg_size), (0, 0, 0, 0))
-    inner = int(fg_size * 0.72)
-    fg_icon = icon.resize((inner, inner), Image.Resampling.LANCZOS)
-    fg_canvas.paste(fg_icon, ((fg_size - inner) // 2, (fg_size - inner) // 2), fg_icon)
-    fg_canvas.save(os.path.join(out_dir, 'ic_launcher_foreground.png'))
-
-values_dir = os.path.join(res, 'values')
-os.makedirs(values_dir, exist_ok=True)
-with open(os.path.join(values_dir, 'ic_launcher_background.xml'), 'w', encoding='utf-8') as f:
-    f.write('<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n    <color name="ic_launcher_background">#041028</color>\\n</resources>\\n')
-
-# Adaptive icon XML को Capacitor के पुराने नीले X वेक्टर से हटाकर असली mipmap/ic_launcher_foreground से जोड़ें
-anydpi_dir = os.path.join(res, 'mipmap-anydpi-v26')
-os.makedirs(anydpi_dir, exist_ok=True)
-adaptive_xml = (
-    '<?xml version="1.0" encoding="utf-8"?>\\n'
-    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\\n'
-    '    <background android:drawable="@color/ic_launcher_background" />\\n'
-    '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\\n'
-    '</adaptive-icon>\\n'
-)
-for xml_name in ('ic_launcher.xml', 'ic_launcher_round.xml'):
-    with open(os.path.join(anydpi_dir, xml_name), 'w', encoding='utf-8') as f:
-        f.write(adaptive_xml)
-
-# यदि पुराने नीले X वेक्टर drawable कहीं और रेफ़रेंस न हों तो उन्हें सुरक्षित हटाएँ
-ref_texts = ''
-manifest_path = os.path.join('cap-build', 'android', 'app', 'src', 'main', 'AndroidManifest.xml')
-if os.path.exists(manifest_path):
-    with open(manifest_path, 'r', encoding='utf-8', errors='ignore') as mf:
-        ref_texts += mf.read()
-for vf in glob.glob(os.path.join(res, 'values*', '*.xml')):
-    with open(vf, 'r', encoding='utf-8', errors='ignore') as f:
-        ref_texts += f.read()
-
-for old_xml in (
-    os.path.join(res, 'drawable-v24', 'ic_launcher_foreground.xml'),
-    os.path.join(res, 'drawable', 'ic_launcher_foreground.xml'),
-    os.path.join(res, 'drawable', 'ic_launcher_background.xml'),
-):
-    stem = os.path.splitext(os.path.basename(old_xml))[0]
-    if os.path.exists(old_xml) and f'@drawable/{stem}' not in ref_texts:
-        os.remove(old_xml)
-        print('Removed default template drawable:', old_xml)
-
-for sp in glob.glob(os.path.join(res, 'drawable*', 'splash.png')):
-    with Image.open(sp) as old_sp:
-        w, h = old_sp.size
-    canvas = Image.new('RGBA', (w, h), bg_color)
-    logo_size = int(min(w, h) * 0.34)
-    if logo_size > 16:
-        sp_icon = icon.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
-        canvas.paste(sp_icon, ((w - logo_size) // 2, (h - logo_size) // 2), sp_icon)
-    canvas.convert('RGB').save(sp)
-
-print('Generated icons, adaptive XML & splash screens cleanly!')
-`;
-
-  const res = spawnSync('python3', ['-'], { input: pyScript, stdio: 'inherit', encoding: 'utf8' });
+  const res = spawnSync('python3', [pyPath], { stdio: 'inherit' });
   if (res.status !== 0) {
-    console.log('WARNING: Icon generation exited non-zero, continuing build.');
+    throw new Error(`Icon generation script failed with exit code ${res.status}`);
   }
 }
 
