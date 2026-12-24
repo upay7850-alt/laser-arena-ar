@@ -299,7 +299,7 @@ for folder, (size, fg_size) in densities.items():
     rnd.save(os.path.join(out_dir, 'ic_launcher_round.png'))
 
     fg_canvas = Image.new('RGBA', (fg_size, fg_size), (0, 0, 0, 0))
-    inner = int(fg_size * 0.66)
+    inner = int(fg_size * 0.72)
     fg_icon = icon.resize((inner, inner), Image.Resampling.LANCZOS)
     fg_canvas.paste(fg_icon, ((fg_size - inner) // 2, (fg_size - inner) // 2), fg_icon)
     fg_canvas.save(os.path.join(out_dir, 'ic_launcher_foreground.png'))
@@ -308,6 +308,40 @@ values_dir = os.path.join(res, 'values')
 os.makedirs(values_dir, exist_ok=True)
 with open(os.path.join(values_dir, 'ic_launcher_background.xml'), 'w', encoding='utf-8') as f:
     f.write('<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n    <color name="ic_launcher_background">#041028</color>\\n</resources>\\n')
+
+# Adaptive icon XML को Capacitor के पुराने नीले X वेक्टर से हटाकर असली mipmap/ic_launcher_foreground से जोड़ें
+anydpi_dir = os.path.join(res, 'mipmap-anydpi-v26')
+os.makedirs(anydpi_dir, exist_ok=True)
+adaptive_xml = (
+    '<?xml version="1.0" encoding="utf-8"?>\\n'
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\\n'
+    '    <background android:drawable="@color/ic_launcher_background" />\\n'
+    '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\\n'
+    '</adaptive-icon>\\n'
+)
+for xml_name in ('ic_launcher.xml', 'ic_launcher_round.xml'):
+    with open(os.path.join(anydpi_dir, xml_name), 'w', encoding='utf-8') as f:
+        f.write(adaptive_xml)
+
+# यदि पुराने नीले X वेक्टर drawable कहीं और रेफ़रेंस न हों तो उन्हें सुरक्षित हटाएँ
+ref_texts = ''
+manifest_path = os.path.join('cap-build', 'android', 'app', 'src', 'main', 'AndroidManifest.xml')
+if os.path.exists(manifest_path):
+    with open(manifest_path, 'r', encoding='utf-8', errors='ignore') as mf:
+        ref_texts += mf.read()
+for vf in glob.glob(os.path.join(res, 'values*', '*.xml')):
+    with open(vf, 'r', encoding='utf-8', errors='ignore') as f:
+        ref_texts += f.read()
+
+for old_xml in (
+    os.path.join(res, 'drawable-v24', 'ic_launcher_foreground.xml'),
+    os.path.join(res, 'drawable', 'ic_launcher_foreground.xml'),
+    os.path.join(res, 'drawable', 'ic_launcher_background.xml'),
+):
+    stem = os.path.splitext(os.path.basename(old_xml))[0]
+    if os.path.exists(old_xml) and f'@drawable/{stem}' not in ref_texts:
+        os.remove(old_xml)
+        print('Removed default template drawable:', old_xml)
 
 for sp in glob.glob(os.path.join(res, 'drawable*', 'splash.png')):
     with Image.open(sp) as old_sp:
@@ -319,7 +353,7 @@ for sp in glob.glob(os.path.join(res, 'drawable*', 'splash.png')):
         canvas.paste(sp_icon, ((w - logo_size) // 2, (h - logo_size) // 2), sp_icon)
     canvas.convert('RGB').save(sp)
 
-print('Generated icons & splash screens cleanly!')
+print('Generated icons, adaptive XML & splash screens cleanly!')
 `;
 
   const res = spawnSync('python3', ['-'], { input: pyScript, stdio: 'inherit', encoding: 'utf8' });
