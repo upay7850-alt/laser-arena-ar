@@ -1,1 +1,103 @@
+name: Build Capacitor Android
 
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: Build type (debug or release)
+        required: true
+        default: debug
+        type: choice
+        options:
+          - debug
+          - release
+      version_name:
+        description: App version name
+        required: true
+        default: '4.0.3'
+        type: string
+      version_code:
+        description: Android version code
+        required: true
+        default: '1'
+        type: string
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Stage web files
+        run: node capacitor-app/prepare-android.mjs stage
+
+      - name: Install Capacitor 8 and add Android
+        working-directory: cap-build
+        run: |
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/app@8 @capacitor/browser@8 @capacitor/splash-screen@8
+          npx cap add android
+          npx cap sync android
+
+      - name: Patch Android project and generate icons
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: node capacitor-app/prepare-android.mjs patch
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Build Debug APK
+        if: inputs.build_type == 'debug'
+        working-directory: cap-build/android
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "../../dist/LaserArenaAR-debug-v${VERSION_NAME}.apk"
+
+      - name: Build Release APK and AAB
+        if: inputs.build_type == 'release'
+        working-directory: cap-build/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || (echo "Missing ANDROID_KEYSTORE_BASE64 secret" && exit 1)
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || (echo "Missing ANDROID_KEYSTORE_PASSWORD secret" && exit 1)
+          test -n "$ANDROID_KEY_ALIAS" || (echo "Missing ANDROID_KEY_ALIAS secret" && exit 1)
+          test -n "$ANDROID_KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD secret" && exit 1)
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "../../dist/LaserArenaAR.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "../../dist/LaserArenaAR.aab"
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f cap-build/android/app/release.keystore
+
+      - name: Upload built files
+        uses: actions/upload-artifact@v4
+        with:
+          name: LaserArenaAR-${{ inputs.build_type }}-v${{ inputs.version_name }}
+          path: dist/*
+          retention-days: 14
