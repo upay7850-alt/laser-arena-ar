@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <title>Download Laser Arena AR (Android APK)</title>
   <meta name="theme-color" content="#041028" />
-  <meta name="description" content="Laser Arena AR (v4.0.0) का असली Android APK डाउनलोड करें — 3D Clash, रियल-वर्ल्ड AR और मल्टीप्लेयर स्क्वॉड बैटल!" />
+  <meta name="description" content="Laser Arena AR (v4.0.3) का असली Chrome-मुक्त Android APK डाउनलोड करें — 3D Clash, रियल-वर्ल्ड AR और मल्टीप्लेयर स्क्वॉड बैटल!" />
   <meta property="og:title" content="Laser Arena AR — Android APK Download" />
-  <meta property="og:description" content="v4.0.0 • 4.67 MB • एक क्लिक में APK डाउनलोड करें और खेलें!" />
+  <meta property="og:description" content="v4.0.3 • ~49 MB • असली Chrome-मुक्त Android APK एक क्लिक में डाउनलोड करें और खेलें!" />
   <meta property="og:image" content="https://laser-arena-ar-chi.vercel.app/images/loading_bg.png" />
   <link rel="icon" type="image/png" href="images/icon.png" />
   <link rel="apple-touch-icon" href="images/icon.png" />
@@ -116,12 +116,12 @@
   <main class="card">
     <img class="logo" src="images/icon.png" alt="Laser Arena AR Logo" />
     <h1>LASER ARENA <span>AR</span></h1>
-    <div class="meta">Android APK • v4.0.0 • 4.67 MB</div>
+    <div class="meta" id="dl-meta">Android App • v4.0.3 • ~49 MB</div>
     <div class="status" id="dl-status">APK डाउनलोड शुरू हो रहा है...</div>
 
     <a class="btn-dl" id="btn-dl" href="https://github.com/upay7850-alt/laser-arena-ar/releases/latest/download/LaserArenaAR.apk" download="LaserArenaAR.apk">
       <span>⬇</span>
-      <span>DOWNLOAD APK (4.67 MB)</span>
+      <span id="dl-btn-text">DOWNLOAD APK (~49 MB)</span>
     </a>
 
     <a class="btn-web" href="https://laser-arena-ar-chi.vercel.app/">
@@ -146,6 +146,29 @@
       var apkUrl = 'https://github.com/upay7850-alt/laser-arena-ar/releases/latest/download/LaserArenaAR.apk';
       var params = new URLSearchParams(window.location.search);
       var statusEl = document.getElementById('dl-status');
+      var metaEl = document.getElementById('dl-meta');
+      var btnTextEl = document.getElementById('dl-btn-text');
+
+      if (window.fetch) {
+        fetch('https://api.github.com/repos/upay7850-alt/laser-arena-ar/releases/latest')
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (!data || !Array.isArray(data.assets)) return;
+            var asset = null;
+            for (var i = 0; i < data.assets.length; i++) {
+              if (data.assets[i] && data.assets[i].name === 'LaserArenaAR.apk') {
+                asset = data.assets[i];
+                break;
+              }
+            }
+            if (!asset || !asset.size) return;
+            var ver = data.tag_name || 'v4.0.3';
+            var mb = (asset.size / (1024 * 1024)).toFixed(1) + ' MB';
+            if (metaEl) metaEl.textContent = 'Android App • ' + ver + ' • ' + mb;
+            if (btnTextEl) btnTextEl.textContent = 'DOWNLOAD APK (' + mb + ')';
+          })
+          .catch(function () {});
+      }
 
       if (params.get('auto') === '0') {
         statusEl.textContent = 'डाउनलोड करने के लिए नीचे हरे बटन पर क्लिक करें।';
