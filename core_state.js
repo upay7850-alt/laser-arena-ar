@@ -1,8 +1,9 @@
-/* core_state.js - Laser Arena AR v4.0.0 (Cloud-Safe Account Import, Clean Guest Reset on SignOut, State v9 Preserved) */
+/* core_state.js - Laser Arena AR v4.0.4 (Multi-Equip Field Kit up to 3 w/ Safe Legacy Migration, Cloud-Safe Account Import & State v10) */
 (function () {
   const STORAGE_KEY = 'lwar2_master_v2';
   const SPIN_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-  const STATE_VERSION = 9;
+  const STATE_VERSION = 10;
+  const MAX_EQUIPPED_FIELD_KITS = 3;
 
   // 7 Active Weapons (SOLARIS sidelined from active loadout & Light Pass T25)
   const PRIMARY_WEAPON_IDS = ['blitz5', 'kronos', 'voltex', 'breaker', 'swarm40'];
@@ -119,9 +120,63 @@
     return VALID_CHARM_IDS.indexOf(key) !== -1 ? key : null;
   }
 
+  function findIdIndexCI(list, targetId) {
+    if (!Array.isArray(list) || !targetId) return -1;
+    const key = String(targetId).trim().toLowerCase();
+    for (let i = 0; i < list.length; i++) {
+      if (String(list[i] == null ? '' : list[i]).trim().toLowerCase() === key) return i;
+    }
+    return -1;
+  }
+
+  function dedupeStringIds(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < rawList.length; i++) {
+      const val = String(rawList[i] == null ? '' : rawList[i]).trim();
+      if (!val) continue;
+      const key = val.toLowerCase();
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push(val);
+    }
+    return out;
+  }
+
+  function syncFieldKitMirrors(obj) {
+    const unlocked = dedupeStringIds(obj.unlockedFieldKit);
+    obj.unlockedFieldKit = unlocked;
+
+    let rawEq = [];
+    if (Array.isArray(obj.equippedFieldKits)) {
+      rawEq = obj.equippedFieldKits.slice();
+    } else if (obj.equippedFieldKit) {
+      rawEq = [obj.equippedFieldKit];
+    }
+
+    const cleanEq = [];
+    const seen = {};
+    for (let i = 0; i < rawEq.length; i++) {
+      const candidate = String(rawEq[i] == null ? '' : rawEq[i]).trim();
+      if (!candidate) continue;
+      const uIdx = findIdIndexCI(unlocked, candidate);
+      if (uIdx === -1) continue;
+      const exactId = unlocked[uIdx];
+      const key = exactId.toLowerCase();
+      if (seen[key]) continue;
+      seen[key] = true;
+      cleanEq.push(exactId);
+      if (cleanEq.length >= MAX_EQUIPPED_FIELD_KITS) break;
+    }
+
+    obj.equippedFieldKits = cleanEq;
+    obj.equippedFieldKit = cleanEq.length > 0 ? cleanEq[0] : null;
+  }
+
   function createDefaultState(opts) {
     const o = opts || {};
-    let savedName = o.fresh ? ('Guest' + randDigits(4)) : 'Guest' + randDigits(4);
+    let savedName = 'Guest' + randDigits(4);
     let savedLang = 'hi';
     let savedUID = null;
     try {
@@ -232,6 +287,7 @@
       equippedWeapon: 'spark9',
 
       unlockedFieldKit: [],
+      equippedFieldKits: [],
       equippedFieldKit: null,
       pickupRateLevel: 1,
 
@@ -540,6 +596,10 @@
     if (!Array.isArray(merged.unlockedTracers) || merged.unlockedTracers.length === 0) merged.unlockedTracers = ['NONE'];
     if (merged.unlockedTracers.indexOf('NONE') === -1) merged.unlockedTracers.unshift('NONE');
     if (!Array.isArray(merged.unlockedFieldKit)) merged.unlockedFieldKit = [];
+    if (!Array.isArray(raw.equippedFieldKits)) {
+      merged.equippedFieldKits = raw.equippedFieldKit ? [raw.equippedFieldKit] : [];
+    }
+    syncFieldKitMirrors(merged);
     if (!Array.isArray(merged.claimedRankRewards)) merged.claimedRankRewards = ['RECRUIT'];
 
     if (!Array.isArray(merged.unlockedVault)) {
@@ -626,6 +686,7 @@
   function syncLegacyMirrors() {
     try {
       syncControlAliases(state);
+      syncFieldKitMirrors(state);
       localStorage.setItem('lw_username', state.name);
       localStorage.setItem('lwar2_lang', state.lang);
       localStorage.setItem('lwar2_uid', state.uid);
@@ -660,6 +721,7 @@
   function save(skipBackendPush) {
     try {
       syncControlAliases(state);
+      syncFieldKitMirrors(state);
       if (Array.isArray(state.equippedEmotes)) {
         syncEmoteMirrors(state, state.equippedEmotes);
       }
@@ -726,6 +788,61 @@
       equippedPrimary: state.equippedPrimary,
       equippedSecondary: state.equippedSecondary
     };
+  }
+
+  // =========================================================
+  // MULTI-EQUIP FIELD KIT HELPERS (Up to 3 Gadgets Together)
+  // =========================================================
+  function getEquippedFieldKits() {
+    syncFieldKitMirrors(state);
+    return state.equippedFieldKits.slice();
+  }
+
+  function isFieldKitEquipped(gadgetId) {
+    syncFieldKitMirrors(state);
+    return findIdIndexCI(state.equippedFieldKits, gadgetId) !== -1;
+  }
+
+  function setFieldKitEquipped(gadgetId, enabled) {
+    syncFieldKitMirrors(state);
+    const uIdx = findIdIndexCI(state.unlockedFieldKit, gadgetId);
+    if (uIdx === -1) return { ok: false, reason: 'LOCKED' };
+    const exactId = state.unlockedFieldKit[uIdx];
+    const eqIdx = findIdIndexCI(state.equippedFieldKits, exactId);
+
+    if (enabled) {
+      if (eqIdx === -1) {
+        if (state.equippedFieldKits.length >= MAX_EQUIPPED_FIELD_KITS) {
+          return { ok: false, reason: 'MAX_LIMIT', kits: state.equippedFieldKits.slice() };
+        }
+        state.equippedFieldKits.push(exactId);
+      }
+    } else if (eqIdx !== -1) {
+      state.equippedFieldKits.splice(eqIdx, 1);
+    }
+
+    state.equippedFieldKit = state.equippedFieldKits.length > 0 ? state.equippedFieldKits[0] : null;
+    save();
+    const out = state.equippedFieldKits.slice();
+    emit('fieldkit', { id: exactId, equipped: isFieldKitEquipped(exactId), kits: out });
+    return { ok: true, id: exactId, equipped: isFieldKitEquipped(exactId), kits: out };
+  }
+
+  function toggleFieldKit(gadgetId) {
+    return setFieldKitEquipped(gadgetId, !isFieldKitEquipped(gadgetId));
+  }
+
+  function setPrimaryFieldKit(gadgetId) {
+    syncFieldKitMirrors(state);
+    const eqIdx = findIdIndexCI(state.equippedFieldKits, gadgetId);
+    if (eqIdx === -1) return { ok: false, reason: 'NOT_EQUIPPED' };
+    const chosen = state.equippedFieldKits.splice(eqIdx, 1)[0];
+    state.equippedFieldKits.unshift(chosen);
+    state.equippedFieldKit = chosen;
+    save();
+    const out = state.equippedFieldKits.slice();
+    emit('fieldkit', { id: chosen, equipped: true, kits: out });
+    return { ok: true, id: chosen, kits: out };
   }
 
   function getGyroSettings() {
@@ -1172,12 +1289,19 @@
         ensureWeaponMaps(wId);
       }
     } else if (item.type === 'GADGET') {
-      if (!pushUnique(state.unlockedFieldKit, rawVal)) {
+      const gVal = String(rawVal == null ? '' : rawVal).trim();
+      if (!gVal) return { ok: false };
+      if (findIdIndexCI(state.unlockedFieldKit, gVal) !== -1) {
         duplicate = true;
         bonusCoins = 25;
         state.coins += bonusCoins;
-      } else if (!state.equippedFieldKit) {
-        state.equippedFieldKit = rawVal;
+      } else {
+        state.unlockedFieldKit.push(gVal);
+        if (!Array.isArray(state.equippedFieldKits)) state.equippedFieldKits = [];
+        if (state.equippedFieldKits.length < MAX_EQUIPPED_FIELD_KITS) {
+          state.equippedFieldKits.push(gVal);
+        }
+        syncFieldKitMirrors(state);
       }
     } else if (item.type === 'SKIN' || item.type === 'FINISH') {
       const fId = String(rawVal || '').toUpperCase().trim();
@@ -1254,6 +1378,7 @@
     emit('coins', state.coins);
     emit('friends', state.friends);
     emit('weapon', { id: state.equippedWeapon });
+    emit('fieldkit', { kits: state.equippedFieldKits.slice() });
     emit('vault', getVaultLoadout());
   }
 
@@ -1290,6 +1415,7 @@
     emit('coins', state.coins);
     emit('friends', state.friends);
     emit('weapon', { id: state.equippedWeapon });
+    emit('fieldkit', { kits: [] });
     emit('vault', getVaultLoadout());
 
     if (o.reload) {
@@ -1322,6 +1448,7 @@
   window.LW.state = state;
   window.LW.RANK_MILESTONES = RANK_MILESTONES;
   window.LW.SPIN_COOLDOWN_MS = SPIN_COOLDOWN_MS;
+  window.LW.MAX_EQUIPPED_FIELD_KITS = MAX_EQUIPPED_FIELD_KITS;
   window.LW.PRIMARY_WEAPON_IDS = PRIMARY_WEAPON_IDS;
   window.LW.SECONDARY_WEAPON_IDS = SECONDARY_WEAPON_IDS;
   window.LW.ACTIVE_WEAPON_IDS = ACTIVE_WEAPON_IDS;
@@ -1335,6 +1462,11 @@
   window.LW.getWeaponClass = getWeaponClass;
   window.LW.getEquippedWeapon = getEquippedWeapon;
   window.LW.equipWeapon = equipWeapon;
+  window.LW.getEquippedFieldKits = getEquippedFieldKits;
+  window.LW.isFieldKitEquipped = isFieldKitEquipped;
+  window.LW.setFieldKitEquipped = setFieldKitEquipped;
+  window.LW.toggleFieldKit = toggleFieldKit;
+  window.LW.setPrimaryFieldKit = setPrimaryFieldKit;
   window.LW.save = save;
   window.LW.on = on;
   window.LW.emit = emit;

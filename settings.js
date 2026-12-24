@@ -1,4 +1,4 @@
-/* settings.js - Laser Arena AR v4.0.0 (Live Supabase Google Link & Clean Sign Out Reload, V4.0.0 Header, Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera Preserved) */
+/* settings.js - Laser Arena AR v4.0.4 (8-Control HUD Customizer incl. GADGET Button w/ Real SVG, Real Cloud Delete Account for Play Store, V4.0.4 Header, Gyro/Touch Sensitivity, TPP Camera & Sketchfab Credits Preserved) */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -7,16 +7,17 @@
     aim:       { x: 7.5,  y: 83, scale: 1 },
     reload:    { x: 18.5, y: 84, scale: 1 },
     fire:      { x: 92,   y: 82, scale: 1 },
+    gadget:    { x: 89.5, y: 63, scale: 1 },
     sprint:    { x: 12,   y: 44, scale: 1 },
     crouch:    { x: 79,   y: 87, scale: 1 },
     switchBtn: { x: 79,   y: 72, scale: 1 },
     joy:       { x: 11,   y: 62, scale: 1 }
   };
 
-  const HUD_KEYS = ['aim', 'reload', 'fire', 'sprint', 'crouch', 'switchBtn', 'joy'];
+  const HUD_KEYS = ['aim', 'reload', 'fire', 'gadget', 'sprint', 'crouch', 'switchBtn', 'joy'];
   const HUD_LABELS = {
-    aim: 'AIM', reload: 'RELOAD', fire: 'FIRE', sprint: 'SPRINT',
-    crouch: 'CROUCH', switchBtn: 'SWITCH', joy: 'JOYSTICK'
+    aim: 'AIM', reload: 'RELOAD', fire: 'FIRE', gadget: 'GADGET',
+    sprint: 'SPRINT', crouch: 'CROUCH', switchBtn: 'SWITCH', joy: 'JOYSTICK'
   };
 
   const DEFAULT_ARENA_CAM = { dist: 2.25, height: 1.62, shoulder: 0.58, pitchBias: 0.04 };
@@ -84,6 +85,14 @@
     }
     return Object.assign({}, DEFAULT_ARENA_CAM);
   }
+  function getGadgetPreviewIcon() {
+    const eqId = (window.LW && window.LW.state && window.LW.state.equippedFieldKit) || 'grenade';
+    if (window.LW && window.LW.weapons && typeof window.LW.weapons.getGadgetSVG === 'function') {
+      return '<div style="width:30px;height:36px;display:flex;align-items:center;justify-content:center;">' +
+        window.LW.weapons.getGadgetSVG(eqId).replace('max-height:110px;', 'max-height:100%;height:100%;') + '</div>';
+    }
+    return '<span style="font-size:22px;">💣</span>';
+  }
 
   const defaultState = {
     username: getInitialUsername(),
@@ -150,42 +159,25 @@
 
     if (window.LW && window.LW.state) {
       const m = window.LW.state;
-      m.name = st.username;
-      m.haptics = !!st.haptics;
-      m.hideFlashes = !!st.hideFlashes;
-      m.sound = !!st.sound;
-      m.flickReload = !!st.flickReload;
-      m.invertY = !!st.invertY;
-      m.gyroEnabled = !!st.gyroEnabled;
-      m.gyroSens = st.gyroSens;
-      m.gyroInvertY = !!st.gyroInvertY;
-      m.touchSens = st.touchSens;
-      m.notifications = !!st.notifications;
-      m.bugReports = !!st.bugReports;
+      m.name = st.username; m.haptics = !!st.haptics; m.hideFlashes = !!st.hideFlashes;
+      m.sound = !!st.sound; m.flickReload = !!st.flickReload; m.invertY = !!st.invertY;
+      m.gyroEnabled = !!st.gyroEnabled; m.gyroSens = st.gyroSens; m.gyroInvertY = !!st.gyroInvertY;
+      m.touchSens = st.touchSens; m.notifications = !!st.notifications; m.bugReports = !!st.bugReports;
       if (typeof window.LW.save === 'function') window.LW.save();
     }
-
-    const chkSound = document.getElementById('chk-pause-sound');
-    if (chkSound) chkSound.checked = st.sound;
-    const chkFlick = document.getElementById('chk-pause-flick');
-    if (chkFlick) chkFlick.checked = st.flickReload;
+    const chkSound = document.getElementById('chk-pause-sound'); if (chkSound) chkSound.checked = st.sound;
+    const chkFlick = document.getElementById('chk-pause-flick'); if (chkFlick) chkFlick.checked = st.flickReload;
   }
 
   function showNotice(msg, title) {
-    if (window.LW && window.LW.ui && typeof window.LW.ui.showAlert === 'function') {
-      window.LW.ui.showAlert(msg, title || 'SETTINGS');
-    } else { alert(msg); }
+    if (window.LW && window.LW.ui && typeof window.LW.ui.showAlert === 'function') window.LW.ui.showAlert(msg, title || 'SETTINGS');
+    else alert(msg);
   }
 
   async function requestGyroAccess() {
     try {
-      if (window.LW && window.LW.arena3d && typeof window.LW.arena3d.requestGyroPermission === 'function') {
-        return await window.LW.arena3d.requestGyroPermission();
-      }
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        const res = await DeviceOrientationEvent.requestPermission();
-        return res === 'granted';
-      }
+      if (window.LW && window.LW.arena3d && typeof window.LW.arena3d.requestGyroPermission === 'function') return await window.LW.arena3d.requestGyroPermission();
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') return (await DeviceOrientationEvent.requestPermission()) === 'granted';
       return typeof DeviceOrientationEvent !== 'undefined';
     } catch (e) { return false; }
   }
@@ -243,40 +235,22 @@
       '.lws-hud-drag { position: absolute; cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center; }',
       '.lws-hud-drag.sel { outline: 2px dashed #00e676; outline-offset: 6px; filter: drop-shadow(0 0 10px rgba(0,230,118,0.55)); }'
     ].join('\n');
-    const style = document.createElement('style');
-    style.id = 'lw-pro-settings-css';
-    style.textContent = css;
-    document.head.appendChild(style);
+    const style = document.createElement('style'); style.id = 'lw-pro-settings-css'; style.textContent = css; document.head.appendChild(style);
   }
 
   function attachFullElastic(scrollEl, targetEl) {
     if (!scrollEl || !targetEl) return;
     let startY = 0, pullY = 0, isPulling = false;
-    scrollEl.addEventListener('touchstart', function (e) {
-      if (e.touches.length !== 1) return;
-      if (e.target && e.target.tagName === 'INPUT') return;
-      startY = e.touches[0].clientY; pullY = 0; isPulling = false; targetEl.style.transition = 'none';
-    }, { passive: true });
+    scrollEl.addEventListener('touchstart', function (e) { if (e.touches.length !== 1 || (e.target && e.target.tagName === 'INPUT')) return; startY = e.touches[0].clientY; pullY = 0; isPulling = false; targetEl.style.transition = 'none'; }, { passive: true });
     scrollEl.addEventListener('touchmove', function (e) {
-      if (e.touches.length !== 1) return;
-      if (e.target && e.target.tagName === 'INPUT') return;
-      const deltaY = e.touches[0].clientY - startY;
-      const atTop = scrollEl.scrollTop <= 0;
-      const atBottom = Math.ceil(scrollEl.scrollTop + scrollEl.clientHeight) >= scrollEl.scrollHeight;
+      if (e.touches.length !== 1 || (e.target && e.target.tagName === 'INPUT')) return;
+      const deltaY = e.touches[0].clientY - startY, atTop = scrollEl.scrollTop <= 0, atBottom = Math.ceil(scrollEl.scrollTop + scrollEl.clientHeight) >= scrollEl.scrollHeight;
       if (scrollEl.scrollHeight <= scrollEl.clientHeight || (atTop && deltaY > 0) || (atBottom && deltaY < 0)) {
-        isPulling = true;
-        const sign = deltaY < 0 ? -1 : 1, absD = Math.abs(deltaY);
-        pullY = sign * (absD * 0.42) / (1 + absD * 0.0025);
-        targetEl.style.transform = 'translate3d(0, ' + pullY + 'px, 0)';
+        isPulling = true; const sign = deltaY < 0 ? -1 : 1, absD = Math.abs(deltaY); pullY = sign * (absD * 0.42) / (1 + absD * 0.0025); targetEl.style.transform = 'translate3d(0, ' + pullY + 'px, 0)';
       } else if (isPulling) { pullY = 0; targetEl.style.transform = 'translate3d(0, 0, 0)'; isPulling = false; }
     }, { passive: true });
-    function snapBack() {
-      if (!isPulling && pullY === 0) return;
-      targetEl.style.transition = 'transform 0.48s cubic-bezier(0.22, 1.35, 0.36, 1)';
-      targetEl.style.transform = 'translate3d(0, 0, 0)'; pullY = 0; isPulling = false;
-    }
-    scrollEl.addEventListener('touchend', snapBack, { passive: true });
-    scrollEl.addEventListener('touchcancel', snapBack, { passive: true });
+    function snapBack() { if (!isPulling && pullY === 0) return; targetEl.style.transition = 'transform 0.48s cubic-bezier(0.22, 1.35, 0.36, 1)'; targetEl.style.transform = 'translate3d(0, 0, 0)'; pullY = 0; isPulling = false; }
+    scrollEl.addEventListener('touchend', snapBack, { passive: true }); scrollEl.addEventListener('touchcancel', snapBack, { passive: true });
   }
 
   const ICONS = {
@@ -288,9 +262,7 @@
     HELP: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/></svg>'
   };
 
-  function toggleHtml(key) {
-    return '<div class="lws-toggle ' + (st[key] ? 'on' : '') + '" onclick="window._lwsToggle(\'' + key + '\')"><div class="lws-toggle-knob"></div></div>';
-  }
+  function toggleHtml(key) { return '<div class="lws-toggle ' + (st[key] ? 'on' : '') + '" onclick="window._lwsToggle(\'' + key + '\')"><div class="lws-toggle-knob"></div></div>'; }
   function closeModalById(id) { const m = document.getElementById(id); if (m) m.remove(); }
   function keepLandscapeFullscreen() { if (window.LW && window.LW.ui && typeof window.LW.ui.forceLandscapeLock === 'function') window.LW.ui.forceLandscapeLock(); }
 
@@ -312,11 +284,12 @@
       '<div style="display:flex;gap:6px;"><button class="lws-btn-dark" id="lwh-reset" style="min-width:auto;padding:6px 10px;font-size:11px;">RESET</button><button class="lws-btn-dark" id="lwh-cancel" style="min-width:auto;padding:6px 10px;font-size:11px;">CANCEL</button><button class="lws-btn-green" id="lwh-save" style="min-width:auto;padding:6px 14px;font-size:11px;">SAVE</button></div></div>',
       '<div class="lws-hud-stage" id="lwh-stage">',
       '<div style="position:absolute;top:44%;left:51%;transform:translate(-50%,-50%);width:18px;height:18px;border:1.5px dashed rgba(255,255,255,0.45);border-radius:50%;pointer-events:none;"></div>',
-      '<div style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-size:10.5px;color:#7dd3fc;font-weight:800;pointer-events:none;">DRAG ANY ICON OR JOYSTICK • RESIZE WITH SLIDER</div>',
+      '<div style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-size:10.5px;color:#7dd3fc;font-weight:800;pointer-events:none;white-space:nowrap;">DRAG ANY ICON, GADGET OR JOYSTICK • RESIZE WITH SLIDER</div>',
       '<div class="lws-hud-drag" id="lwh-btn-joy"><div style="width:118px;height:118px;border-radius:50%;background:rgba(10,18,32,0.55);border:2px solid rgba(255,255,255,0.55);position:relative;"><div style="position:absolute;top:50%;left:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,0.48);border:2px solid #fff;"></div></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-sprint"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="14" cy="4.5" r="2"/><path d="M10 9l3-1 3 3-3 3 3 6"/><path d="M10 9l-3 3"/><path d="M11 14l-4 5"/><path d="M4 10h3M3 14h3"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-crouch"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="5.5" r="2"/><path d="M9 10h6l2 4-4 2v4"/><path d="M9 10l-2 5 4 2"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-switchBtn"><div style="' + iconRound + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 3l4 4-4 4"/><path d="M20 7H8"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h12"/></svg></div></div>',
+      '<div class="lws-hud-drag" id="lwh-btn-gadget"><div style="position:relative;width:54px;height:54px;border-radius:50%;background:rgba(12,26,52,0.82);border:2px solid #38bdf8;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;left:-15px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:900;color:#7dd3fc;">◀</span>' + getGadgetPreviewIcon() + '<span style="position:absolute;right:-2px;bottom:-2px;min-width:17px;height:17px;border-radius:999px;background:#041028;border:1.5px solid #38bdf8;font-size:9px;font-weight:900;color:#fff;display:flex;align-items:center;justify-content:center;">2</span></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-aim"><div style="' + circleBtn + '"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-reload"><div style="' + iconRound + 'width:52px;height:52px;"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></div></div>',
       '<div class="lws-hud-drag" id="lwh-btn-fire"><div style="' + circleBtn + 'background:rgba(0,168,79,0.28);border-color:#00e676;"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 20v-7l2-5V3h4v5l2 5v7H8zm2-9h4v7h-4v-7z"/></svg></div></div></div>'
@@ -348,8 +321,8 @@
     window.addEventListener('pointerup', stopDrag); window.addEventListener('pointercancel', stopDrag);
     slider.oninput = function () { draft[selKey].scale = Number(this.value) / 100; applyVisuals(); };
     document.getElementById('lwh-p-thumb').onclick = function () { playMenuTap('tip'); draft = cloneDefaultHud(); applyVisuals(); };
-    document.getElementById('lwh-p-claw3').onclick = function () { playMenuTap('tip'); draft = Object.assign(cloneDefaultHud(), { fire: { x: 14, y: 24, scale: 1.15 }, aim: { x: 88, y: 74, scale: 1.0 }, reload: { x: 76, y: 86, scale: 1.0 }, joy: { x: 13, y: 72, scale: 1.0 }, sprint: { x: 13, y: 48, scale: 1.0 } }); applyVisuals(); };
-    document.getElementById('lwh-p-claw4').onclick = function () { playMenuTap('tip'); draft = Object.assign(cloneDefaultHud(), { fire: { x: 14, y: 24, scale: 1.18 }, aim: { x: 86, y: 24, scale: 1.12 }, reload: { x: 86, y: 84, scale: 1.0 }, joy: { x: 13, y: 72, scale: 1.0 }, sprint: { x: 13, y: 48, scale: 1.0 } }); applyVisuals(); };
+    document.getElementById('lwh-p-claw3').onclick = function () { playMenuTap('tip'); draft = Object.assign(cloneDefaultHud(), { fire: { x: 14, y: 24, scale: 1.15 }, aim: { x: 88, y: 74, scale: 1.0 }, reload: { x: 76, y: 86, scale: 1.0 }, gadget: { x: 88, y: 52, scale: 1.0 }, joy: { x: 13, y: 72, scale: 1.0 }, sprint: { x: 13, y: 48, scale: 1.0 } }); applyVisuals(); };
+    document.getElementById('lwh-p-claw4').onclick = function () { playMenuTap('tip'); draft = Object.assign(cloneDefaultHud(), { fire: { x: 14, y: 24, scale: 1.18 }, aim: { x: 86, y: 24, scale: 1.12 }, reload: { x: 86, y: 84, scale: 1.0 }, gadget: { x: 88, y: 58, scale: 1.0 }, joy: { x: 13, y: 72, scale: 1.0 }, sprint: { x: 13, y: 48, scale: 1.0 } }); applyVisuals(); };
     document.getElementById('lwh-reset').onclick = function () { playMenuTap('toggle_off'); draft = cloneDefaultHud(); applyVisuals(); };
     document.getElementById('lwh-cancel').onclick = function () { playMenuTap('btn'); window.removeEventListener('pointerup', stopDrag); window.removeEventListener('pointercancel', stopDrag); wrap.remove(); };
     document.getElementById('lwh-save').onclick = function () {
@@ -425,15 +398,31 @@
 
   function openDeleteConfirmModal() {
     closeModalById('lws-del-modal');
+    const isGoogle = isCloudGoogleSignedIn();
     const modal = document.createElement('div'); modal.id = 'lws-del-modal'; modal.className = 'lws-modal-bg';
-    modal.innerHTML = '<div class="lws-modal-box" style="max-width:410px;border-color:#ef4444;"><div class="lws-modal-head"><span class="lws-modal-title" style="color:#f87171;">DELETE ACCOUNT</span><button class="lws-modal-x" id="lws-del-x">✕</button></div><div style="font-size:15px;font-weight:700;color:#e2e8f0;margin-bottom:16px;line-height:1.4;">Reset all local account data, coins, weapons, and progress?</div><div style="display:flex;gap:10px;justify-content:flex-end;"><button class="lws-btn-dark" style="min-width:110px;padding:8px 14px;" id="lws-del-no">CANCEL</button><button class="lws-btn-dark" style="min-width:120px;padding:8px 16px;background:#dc2626;border-color:#f87171;color:#fff;" id="lws-del-yes">DELETE</button></div></div>';
+    modal.innerHTML = '<div class="lws-modal-box" style="max-width:440px;border-color:#ef4444;"><div class="lws-modal-head"><span class="lws-modal-title" style="color:#f87171;">DELETE ACCOUNT</span><button class="lws-modal-x" id="lws-del-x">✕</button></div><div style="font-size:14.5px;font-weight:700;color:#e2e8f0;margin-bottom:16px;line-height:1.45;">' + (isGoogle ? 'यह आपका Google क्लाउड प्रोफ़ाइल, कॉइन्स, स्किन्स, फ्रेंड लिस्ट, लीडरबोर्ड स्कोर और इस फ़ोन का सारा डेटा हमेशा के लिए डिलीट कर देगा। क्या आप पक्का हैं?' : 'Reset all local account data, coins, weapons, and progress?') + '</div><div style="display:flex;gap:10px;justify-content:flex-end;"><button class="lws-btn-dark" style="min-width:110px;padding:8px 14px;" id="lws-del-no">CANCEL</button><button class="lws-btn-dark" style="min-width:130px;padding:8px 16px;background:#dc2626;border-color:#f87171;color:#fff;" id="lws-del-yes">DELETE</button></div></div>';
     document.body.appendChild(modal);
-    document.getElementById('lws-del-x').onclick = function () { playMenuTap('btn'); closeModalById('lws-del-modal'); };
-    document.getElementById('lws-del-no').onclick = function () { playMenuTap('btn'); closeModalById('lws-del-modal'); };
-    document.getElementById('lws-del-yes').onclick = function () {
+    const btnNo = document.getElementById('lws-del-no'), btnYes = document.getElementById('lws-del-yes'), btnX = document.getElementById('lws-del-x');
+    function close() { playMenuTap('btn'); closeModalById('lws-del-modal'); }
+    btnX.onclick = close; btnNo.onclick = close;
+    btnYes.onclick = async function () {
       playMenuTap('toggle_off');
-      if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') {
-        window.LW.backend.signOut({ reload: false }).catch(function () {});
+      if (isGoogle) {
+        const B = window.LW && window.LW.backend;
+        if (B && typeof B.deleteMyAccount === 'function') {
+          btnYes.disabled = true; btnNo.disabled = true; btnX.disabled = true; btnYes.textContent = 'DELETING...';
+          const res = await B.deleteMyAccount();
+          if (res && res.ok) {
+            if (window.LW && typeof window.LW.resetAllData === 'function') window.LW.resetAllData();
+            else { try { localStorage.clear(); } catch (e) {} location.reload(); }
+            return;
+          }
+          btnYes.disabled = false; btnNo.disabled = false; btnX.disabled = false; btnYes.textContent = 'DELETE';
+          showNotice('क्लाउड डेटा अभी डिलीट नहीं हो सका (' + ((res && res.reason) || 'NETWORK') + ')। कृपया इंटरनेट जाँचकर दोबारा प्रयास करें।', 'DELETE ACCOUNT');
+          return;
+        }
+        showNotice('Cloud Account Deletion उपलब्ध नहीं है। कृपया थोड़ी देर बाद प्रयास करें।', 'DELETE ACCOUNT');
+        return;
       }
       if (window.LW && typeof window.LW.resetAllData === 'function') window.LW.resetAllData();
       else { try { localStorage.clear(); } catch (e) {} location.reload(); }
@@ -461,15 +450,11 @@
         '<div class="lws-card"><div><div class="lws-sec-lbl">USERNAME</div><div class="lws-username-val">' + escHtml(st.username) + '</div></div><button class="lws-btn-green" onclick="window._lwsEditName()">EDIT USERNAME</button></div>',
         '<div class="lws-sec-lbl">SESSION</div>',
         '<div class="lws-card"><div style="color:' + (isGoogle ? '#00e676' : '#f87171') + '; font-size:16px; font-weight:800; letter-spacing:1px;">' + (isGoogle ? ('GOOGLE: ' + escHtml(userEmail || 'LINKED')) : 'GUEST PROFILE (LOCAL ONLY)') + '</div>' +
-          (isGoogle
-            ? '<button class="lws-btn-dark" id="lws-signout-btn" style="border-color:#f87171;color:#fca5a5;" onclick="window._lwsSignOut()">SIGN OUT</button>'
-            : '<button class="lws-btn-dark" id="lws-signout-btn" onclick="window._lwsSignOut()">RESET GUEST</button>') +
+          (isGoogle ? '<button class="lws-btn-dark" id="lws-signout-btn" style="border-color:#f87171;color:#fca5a5;" onclick="window._lwsSignOut()">SIGN OUT</button>' : '<button class="lws-btn-dark" id="lws-signout-btn" onclick="window._lwsSignOut()">RESET GUEST</button>') +
         '</div>',
         '<div style="font-size:14px; font-weight:700; color:#e2e8f0; margin-top:2px; flex-shrink:0;">' + (isGoogle ? 'Your progress, coins, skins and friends are synced with Google Cloud.' : 'Link Google to save your progress to cloud across phones.') + '</div>',
         '<div class="lws-btn-row">' +
-          (isGoogle
-            ? '<button class="lws-btn-green" style="opacity:0.9;" onclick="window._lwsLinkGoogle()">GOOGLE LINKED ✓</button>'
-            : '<button class="lws-btn-green" id="lws-link-google-btn" onclick="window._lwsLinkGoogle()">LINK GOOGLE</button>') +
+          (isGoogle ? '<button class="lws-btn-green" style="opacity:0.9;" onclick="window._lwsLinkGoogle()">GOOGLE LINKED ✓</button>' : '<button class="lws-btn-green" id="lws-link-google-btn" onclick="window._lwsLinkGoogle()">LINK GOOGLE</button>') +
           '<button class="lws-btn-dark" onclick="window._lwsBtnTap();window._lwsNotice(\'Apple ID linking coming soon!\')">LINK APPLE</button>' +
         '</div>',
         '<div class="lws-sec-lbl">PURCHASES</div>',
@@ -490,7 +475,7 @@
         '<div class="lws-sec-lbl">AUDIO</div>',
         '<div class="lws-card"><div><div class="lws-card-title">SOUND</div><div class="lws-card-sub">Game and menu sound.</div></div>' + toggleHtml('sound') + '</div>',
         '<div class="lws-sec-lbl">CONTROLS &amp; CAMERA</div>',
-        '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, AIM, RELOAD, SPRINT, CROUCH, SWITCH &amp; JOYSTICK.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
+        '<div class="lws-card"><div><div class="lws-card-title">CUSTOMIZE BUTTONS (CLAW)</div><div class="lws-card-sub">Move &amp; resize FIRE, AIM, RELOAD, GADGET, SPRINT, CROUCH, SWITCH &amp; JOYSTICK.</div></div><button class="lws-btn-green" onclick="window._lwsOpenHud()">CUSTOMIZE</button></div>',
         '<div class="lws-card"><div><div class="lws-card-title">CLASH 3D CAMERA (TPP)</div><div class="lws-card-sub">Adjust camera distance, height &amp; shoulder.</div></div><button class="lws-btn-green" onclick="window._lwsOpenCam()">ADJUST CAMERA</button></div>',
         '<div class="lws-card"><div><div class="lws-card-title">INVERT Y-AXIS (CLASH 3D)</div><div class="lws-card-sub">Reverse vertical up/down aiming direction.</div></div>' + toggleHtml('invertY') + '</div>',
         '<div class="lws-card"><div><div class="lws-card-title">FLICK TO RELOAD</div><div class="lws-card-sub">Snap the phone down to reload.</div></div>' + toggleHtml('flickReload') + '</div>',
@@ -502,9 +487,7 @@
         '<div class="lws-btn-row"><button class="lws-btn-dark" onclick="window._lwsRecalGyro()">RECALIBRATE GYRO</button><button class="lws-btn-dark" onclick="window._lwsResetSens()">RESET SENSITIVITY (1.00x)</button></div>'
       ].join('');
     }
-    if (activeSubTab === 'ALERTS') {
-      return ['<div class="lws-sec-lbl">DELIVERY</div>', '<div class="lws-card"><div class="lws-card-title">NOTIFICATIONS</div>' + toggleHtml('notifications') + '</div>'].join('');
-    }
+    if (activeSubTab === 'ALERTS') return ['<div class="lws-sec-lbl">DELIVERY</div>', '<div class="lws-card"><div class="lws-card-title">NOTIFICATIONS</div>' + toggleHtml('notifications') + '</div>'].join('');
     if (activeSubTab === 'PRIVACY') {
       return [
         '<div class="lws-sec-lbl">DIAGNOSTICS</div>',
@@ -513,32 +496,24 @@
         '<div class="lws-sec-lbl">POLICY &amp; ADS</div>',
         '<div class="lws-btn-row"><button class="lws-btn-dark" style="min-width:210px;" onclick="window._lwsBtnTap();window.open(\'privacy.html\',\'_blank\')">PRIVACY POLICY</button><button class="lws-btn-dark" style="min-width:210px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Personalized ads are currently disabled.\')">AD PRIVACY OPTIONS</button></div>',
         '<div class="lws-sec-lbl">ACCOUNT DATA</div>',
-        '<div style="flex-shrink:0;"><button class="lws-btn-dark" style="min-width:210px; color:#f87171;" onclick="window._lwsDeleteAccount()">DELETE ACCOUNT</button></div>'
+        '<div style="flex-shrink:0;"><button class="lws-btn-dark" style="min-width:210px; color:#f87171; border-color:#ef4444;" onclick="window._lwsDeleteAccount()">DELETE ACCOUNT</button></div>'
       ].join('');
     }
-    if (activeSubTab === 'HELP') {
-      return [
-        '<div class="lws-sec-lbl">CONTACT US</div>',
-        '<div style="display:flex; justify-content:space-between; align-items:center; flex-shrink:0;"><div style="font-size:17px; font-weight:800;">contact@laserarenaar.com</div><button class="lws-btn-dark" onclick="window._lwsBtnTap();if(navigator.clipboard)navigator.clipboard.writeText(\'contact@laserarenaar.com\').catch(function(){});window._lwsNotice(\'Email copied!\');">COPY EMAIL</button></div>',
-        '<div class="lws-sec-lbl">3D MODEL ATTRIBUTIONS (SKETCHFAB CC-BY)</div>',
-        '<div style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;padding-right:4px;">' + renderCreditsHTML() + '</div>',
-        '<div class="lws-sec-lbl">ABOUT</div>',
-        '<div class="lws-btn-row"><button class="lws-btn-green" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Thanks for rating Laser Arena AR!\')">RATE LASER ARENA AR</button><button class="lws-btn-dark" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Terms of Service: Fair play & safety first.\')">TERMS OF SERVICE</button></div>'
-      ].join('');
-    }
+    return [
+      '<div class="lws-sec-lbl">CONTACT US</div>',
+      '<div style="display:flex; justify-content:space-between; align-items:center; flex-shrink:0;"><div style="font-size:17px; font-weight:800;">contact@laserarenaar.com</div><button class="lws-btn-dark" onclick="window._lwsBtnTap();if(navigator.clipboard)navigator.clipboard.writeText(\'contact@laserarenaar.com\').catch(function(){});window._lwsNotice(\'Email copied!\');">COPY EMAIL</button></div>',
+      '<div class="lws-sec-lbl">3D MODEL ATTRIBUTIONS (SKETCHFAB CC-BY)</div>',
+      '<div style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;padding-right:4px;">' + renderCreditsHTML() + '</div>',
+      '<div class="lws-sec-lbl">ABOUT</div>',
+      '<div class="lws-btn-row"><button class="lws-btn-green" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Thanks for rating Laser Arena AR!\')">RATE LASER ARENA AR</button><button class="lws-btn-dark" style="min-width:215px;" onclick="window._lwsBtnTap();window._lwsNotice(\'Terms of Service: Fair play & safety first.\')">TERMS OF SERVICE</button></div>'
+    ].join('');
   }
 
   function bindSensitivitySliders() {
     const gs = document.getElementById('lws-gyro-sens'), gv = document.getElementById('lws-gyro-sens-val');
-    if (gs) {
-      gs.oninput = function () { st.gyroSens = clampNum(Number(this.value) / 100, 0.2, 3.0, 1.0); if (gv) gv.textContent = st.gyroSens.toFixed(2) + 'x'; };
-      gs.onchange = function () { saveState(); playMenuTap('tip'); };
-    }
+    if (gs) { gs.oninput = function () { st.gyroSens = clampNum(Number(this.value) / 100, 0.2, 3.0, 1.0); if (gv) gv.textContent = st.gyroSens.toFixed(2) + 'x'; }; gs.onchange = function () { saveState(); playMenuTap('tip'); }; }
     const ts = document.getElementById('lws-touch-sens'), tv = document.getElementById('lws-touch-sens-val');
-    if (ts) {
-      ts.oninput = function () { st.touchSens = clampNum(Number(this.value) / 100, 0.3, 2.5, 1.0); if (tv) tv.textContent = st.touchSens.toFixed(2) + 'x'; };
-      ts.onchange = function () { saveState(); playMenuTap('tip'); };
-    }
+    if (ts) { ts.oninput = function () { st.touchSens = clampNum(Number(this.value) / 100, 0.3, 2.5, 1.0); if (tv) tv.textContent = st.touchSens.toFixed(2) + 'x'; }; ts.onchange = function () { saveState(); playMenuTap('tip'); }; }
   }
 
   function renderFullSettings() {
@@ -546,26 +521,16 @@
     let root = document.getElementById('lw-settings-root');
     if (!root) { root = document.createElement('div'); root.id = 'lw-settings-root'; document.body.appendChild(root); }
     const tabs = ['ACCOUNT', 'SAFETY', 'GAME', 'ALERTS', 'PRIVACY', 'HELP'];
-    const sidebarHtml = tabs.map(function (t) {
-      return '<button class="lws-nav-btn ' + (activeSubTab === t ? 'active' : '') + '" onclick="window._lwsTab(\'' + t + '\')">' + ICONS[t] + '<span>' + t + '</span></button>';
-    }).join('');
-    root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V4.0.0 • LASER ARENA AR • SEASON 1</div></div>',
-      '<div class="lws-main" id="lws-elastic-display"><div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div><div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div></div>'
-    ].join('');
+    const sidebarHtml = tabs.map(function (t) { return '<button class="lws-nav-btn ' + (activeSubTab === t ? 'active' : '') + '" onclick="window._lwsTab(\'' + t + '\')">' + ICONS[t] + '<span>' + t + '</span></button>'; }).join('');
+    root.innerHTML = ['<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V4.0.4 • LASER ARENA AR • SEASON 1</div></div>', '<div class="lws-main" id="lws-elastic-display"><div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div><div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div></div>'].join('');
     bindSensitivitySliders();
-    const mainDisplay = document.getElementById('lws-elastic-display');
-    const sidebar = document.getElementById('lws-sidebar-panel');
-    const panel = document.getElementById('lws-scroll-panel');
-    if (panel) panel.scrollTop = 0;
-    attachFullElastic(panel, mainDisplay);
-    attachFullElastic(sidebar, mainDisplay);
+    const mainDisplay = document.getElementById('lws-elastic-display'), sidebar = document.getElementById('lws-sidebar-panel'), panel = document.getElementById('lws-scroll-panel');
+    if (panel) panel.scrollTop = 0; attachFullElastic(panel, mainDisplay); attachFullElastic(sidebar, mainDisplay);
   }
 
   function openSettings() { syncFromMasterState(); playMenuTap('btn'); activeSubTab = 'ACCOUNT'; renderFullSettings(); }
   function closeSettings() {
-    playMenuTap('btn');
-    ['lws-edit-name-modal', 'lws-lang-modal', 'lws-del-modal', 'lws-hud-editor', 'lws-cam-modal'].forEach(closeModalById);
+    playMenuTap('btn'); ['lws-edit-name-modal', 'lws-lang-modal', 'lws-del-modal', 'lws-hud-editor', 'lws-cam-modal'].forEach(closeModalById);
     const root = document.getElementById('lw-settings-root'); if (root) root.remove();
     if (window.LW && window.LW.lobby && typeof window.LW.lobby.open === 'function') window.LW.lobby.open('HOME');
     else if (typeof window._origSwitchLobbyTab === 'function') window._origSwitchLobbyTab('HOME');
@@ -578,81 +543,36 @@
   window._lwsToggleGyro = async function () {
     if (!st.gyroEnabled) {
       const ok = await requestGyroAccess();
-      if (!ok) {
-        playMenuTap('toggle_off');
-        showNotice('इस डिवाइस या ब्राउज़र में जायरोस्कोप सेंसर/अनुमति उपलब्ध नहीं है। टच ऐम सामान्य रूप से चलता रहेगा।', 'GYROSCOPE');
-        return;
-      }
-      st.gyroEnabled = true;
-      if (window.LW && window.LW.arena3d && window.LW.arena3d.recalibrateGyro) window.LW.arena3d.recalibrateGyro();
-    } else {
-      st.gyroEnabled = false;
-    }
-    saveState();
-    playMenuTap(st.gyroEnabled ? 'toggle_on' : 'toggle_off');
-    renderFullSettings();
+      if (!ok) { playMenuTap('toggle_off'); showNotice('इस डिवाइस या ब्राउज़र में जायरोस्कोप सेंसर/अनुमति उपलब्ध नहीं है। टच ऐम सामान्य रूप से चलता रहेगा।', 'GYROSCOPE'); return; }
+      st.gyroEnabled = true; if (window.LW && window.LW.arena3d && window.LW.arena3d.recalibrateGyro) window.LW.arena3d.recalibrateGyro();
+    } else st.gyroEnabled = false;
+    saveState(); playMenuTap(st.gyroEnabled ? 'toggle_on' : 'toggle_off'); renderFullSettings();
   };
-  window._lwsRecalGyro = function () {
-    playMenuTap('tip');
-    if (window.LW && window.LW.arena3d && window.LW.arena3d.recalibrateGyro) window.LW.arena3d.recalibrateGyro();
-    showNotice('जायरोस्कोप रीकैलिब्रेट हो गया। मैच में फोन को आरामदायक एंगल पर पकड़ें।', 'GYROSCOPE');
-  };
-  window._lwsResetSens = function () {
-    st.gyroSens = 1.0; st.touchSens = 1.0; st.gyroInvertY = false;
-    saveState(); playMenuTap('toggle_on'); renderFullSettings();
-  };
+  window._lwsRecalGyro = function () { playMenuTap('tip'); if (window.LW && window.LW.arena3d && window.LW.arena3d.recalibrateGyro) window.LW.arena3d.recalibrateGyro(); showNotice('जायरोस्कोप रीकैलिब्रेट हो गया। मैच में फोन को आरामदायक एंगल पर पकड़ें।', 'GYROSCOPE'); };
+  window._lwsResetSens = function () { st.gyroSens = 1.0; st.touchSens = 1.0; st.gyroInvertY = false; saveState(); playMenuTap('toggle_on'); renderFullSettings(); };
   window._lwsOpenHud = function () { playMenuTap('btn'); openHudCustomizer(); };
   window._lwsOpenCam = function () { playMenuTap('btn'); openArenaCamCustomizer(); };
   window._lwsEditName = function () { playMenuTap('btn'); openEditNameModal(); };
   window._lwsChangeLang = function () { playMenuTap('btn'); openLanguageModal(); };
   window._lwsDeleteAccount = function () { playMenuTap('btn'); openDeleteConfirmModal(); };
-
   window._lwsSignOut = async function () {
-    playMenuTap('toggle_off');
-    const btn = document.getElementById('lws-signout-btn');
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'SIGNING OUT...';
-    }
-    if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') {
-      await window.LW.backend.signOut({ reload: true });
-      return;
-    }
-    if (window.LW && typeof window.LW.resetAccountToGuest === 'function') {
-      window.LW.resetAccountToGuest({ reload: true });
-      return;
-    }
+    playMenuTap('toggle_off'); const btn = document.getElementById('lws-signout-btn'); if (btn) { btn.disabled = true; btn.textContent = 'SIGNING OUT...'; }
+    if (window.LW && window.LW.backend && typeof window.LW.backend.signOut === 'function') { await window.LW.backend.signOut({ reload: true }); return; }
+    if (window.LW && typeof window.LW.resetAccountToGuest === 'function') { window.LW.resetAccountToGuest({ reload: true }); return; }
     location.reload();
   };
-
   window._lwsLinkGoogle = async function () {
     playMenuTap('btn');
-    if (isCloudGoogleSignedIn()) {
-      const email = (window.LW && window.LW.state && window.LW.state.email) || '';
-      showNotice('आपका Google अकाउंट पहले से जुड़ा है' + (email ? (': ' + email) : '।'), 'GOOGLE LINKED');
-      return;
-    }
+    if (isCloudGoogleSignedIn()) { const email = (window.LW && window.LW.state && window.LW.state.email) || ''; showNotice('आपका Google अकाउंट पहले से जुड़ा है' + (email ? (': ' + email) : '।'), 'GOOGLE LINKED'); return; }
     const B = window.LW && window.LW.backend;
     if (B && typeof B.signInWithGoogle === 'function' && (!B.isConfigured || B.isConfigured())) {
-      const btn = document.getElementById('lws-link-google-btn');
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'CONNECTING...';
-      }
-      try {
-        const res = await B.signInWithGoogle();
-        if (res && res.ok) return;
-      } catch (e) {}
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'LINK GOOGLE';
-      }
-      showNotice('Google से कनेक्ट नहीं हो सका। कृपया इंटरनेट जांचकर दोबारा प्रयास करें।', 'GOOGLE LINK');
-      return;
+      const btn = document.getElementById('lws-link-google-btn'); if (btn) { btn.disabled = true; btn.textContent = 'CONNECTING...'; }
+      try { const res = await B.signInWithGoogle(); if (res && res.ok) return; } catch (e) {}
+      if (btn) { btn.disabled = false; btn.textContent = 'LINK GOOGLE'; }
+      showNotice('Google से कनेक्ट नहीं हो सका। कृपया इंटरनेट जांचकर दोबारा प्रयास करें।', 'GOOGLE LINK'); return;
     }
     showNotice('Google Account Linking is unavailable offline.', 'GOOGLE LINK');
   };
-
   window._lwsPickLang = function (code) {
     st.langCode = code; st.language = getLangLabelByCode(code);
     if (window.LW && window.LW.i18n && typeof window.LW.i18n.setLanguage === 'function') window.LW.i18n.setLanguage(code);

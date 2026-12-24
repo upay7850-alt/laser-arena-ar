@@ -1,4 +1,4 @@
-/* armory_looks.js - Laser Arena AR v3.9.5 (FIXED: Real 3D Skin-Matched Thumbnails in LOOKS -> FINISHES Cards w/ Zero-Flicker Local URL Cache & Race Guard; Fresh Equipped-Gun Reopen, TRY Return & FINISHES Reset Preserved) */
+/* armory_looks.js - Laser Arena AR v4.0.4 (Multi-Equip FIELD KIT up to 3 w/ Toggle & Slot Counter; 3D Skin Thumbnails, TRY Return & Gunsmith Preserved) */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -25,6 +25,23 @@
   }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function coinBadge(sz) { return '<span class="lw-c-coin ' + (sz || '') + '">C</span>'; }
+
+  function getEqFieldKits() {
+    if (window.LW && typeof window.LW.getEquippedFieldKits === 'function') {
+      return window.LW.getEquippedFieldKits();
+    }
+    const st = window.LW && window.LW.state;
+    if (st && Array.isArray(st.equippedFieldKits)) return st.equippedFieldKits.slice();
+    return (st && st.equippedFieldKit) ? [st.equippedFieldKit] : [];
+  }
+
+  function isFieldKitEq(id) {
+    if (window.LW && typeof window.LW.isFieldKitEquipped === 'function') {
+      return window.LW.isFieldKitEquipped(id);
+    }
+    const key = String(id || '').toLowerCase();
+    return getEqFieldKits().some(function (x) { return String(x || '').toLowerCase() === key; });
+  }
 
   function prepareOpen(weaponId, cat) {
     if (weaponId) {
@@ -137,6 +154,7 @@
       '.lwa-strip { display:flex; gap:6px; padding-bottom:2px; align-items:stretch; width:100%; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; }',
       '.lwa-card { flex:0 0 98px; height:76px; background:rgba(13,31,62,0.92); border:1.5px solid rgba(148,163,184,0.28); padding:4px 5px; cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; gap:2px; box-sizing:border-box; clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%); }',
       '.lwa-card.sel { border-color:#00e676; background:linear-gradient(180deg,rgba(6,78,59,0.55),rgba(10,28,54,0.95)); box-shadow:0 0 10px rgba(0,230,118,0.26); }',
+      '.lwa-card.eq-mini { border-color:rgba(0,230,118,0.62); }',
       '.lwa-store-card { flex:0 0 94px; height:76px; background:rgba(14,165,233,0.12); border:1.5px dashed #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:4px; cursor:pointer; box-sizing:border-box; clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%); }',
       '.lwl-overlay { position:absolute; inset:0; z-index:40; display:flex; flex-direction:column; padding:10px 16px 12px; overflow:hidden; background:linear-gradient(145deg,#041028 0%,#0b2852 55%,#041226 100%); }',
       '.lwl-stats-tbl { background:rgba(8,22,48,0.88); border:1px solid rgba(56,189,248,0.25); padding:9px 11px; display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:800; }',
@@ -237,10 +255,14 @@
 
     if (armoryCat === 'FIELD KIT') {
       const ownedKit = W.FIELD_KIT_DATA.filter(function (g) {
-        return st.unlockedFieldKit.indexOf(g.id) !== -1;
+        return Array.isArray(st.unlockedFieldKit) && st.unlockedFieldKit.some(function (id) {
+          return String(id || '').toLowerCase() === String(g.id || '').toLowerCase();
+        });
       });
       const pkLv = st.pickupRateLevel || 1;
       const pkCost = pkLv * 120;
+      const maxSlots = (window.LW && window.LW.MAX_EQUIPPED_FIELD_KITS) || 3;
+      const eqKits = getEqFieldKits();
 
       if (ownedKit.length === 0) {
         fullSpanHTML =
@@ -250,32 +272,34 @@
       } else {
         const curG = ownedKit.find(function (g) { return g.id === selectedArmoryId; }) || ownedKit[0];
         selectedArmoryId = curG.id;
-        const isEq = st.equippedFieldKit === curG.id;
+        const isEq = isFieldKitEq(curG.id);
 
         leftStageHTML =
           '<div class="lw-stage-contrast" style="display:flex;align-items:center;justify-content:center;">' +
           '<div style="position:absolute;top:6px;left:10px;pointer-events:none;">' +
           '<div class="font-hud" style="font-size:20px;font-weight:900;">' + esc(curG.name) + '</div>' +
           '<div style="font-size:10px;color:#38bdf8;font-weight:800;">' + esc(curG.rarity) + '</div></div>' +
+          '<div style="position:absolute;top:8px;right:10px;background:rgba(6,16,36,0.88);border:1px solid rgba(0,230,118,0.55);padding:3px 9px;font-size:10px;font-weight:900;color:#00e676;pointer-events:none;">SLOTS: ' + eqKits.length + '/' + maxSlots + '</div>' +
           '<div style="width:118px;">' + W.getGadgetSVG(curG.id) + '</div></div>';
 
         rightPanelHTML =
           '<div style="display:flex;flex-direction:column;gap:8px;">' +
           '<div style="font-size:12px;color:#cbd5e1;font-weight:700;line-height:1.35;">' + esc(curG.desc) + '</div>' +
+          '<div style="font-size:10.5px;color:#00e676;font-weight:900;">EQUIPPED: ' + eqKits.length + ' / ' + maxSlots + ' (ALL 3 ALLOWED)</div>' +
           segBarHTML('PICKUP RATE', 'LV ' + pkLv + '/5', pkLv / 5) +
           '</div>' +
           '<div style="display:flex;flex-direction:column;gap:6px;">' +
           (pkLv < 5
             ? '<button class="lw-btn-blue" id="lwa-pk-up" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:7px;font-size:11px;">' + coinBadge('sm') + '<span>UPGRADE ' + pkCost + '</span></button>'
             : '<div style="text-align:center;color:#00e676;font-size:11px;font-weight:900;">PICKUP MAXED</div>') +
-          '<button class="' + (isEq ? 'lw-btn-dark' : 'lw-btn-green') + '" id="lwa-gad-eq" style="width:100%;padding:8px;font-size:11px;" ' + (isEq ? 'disabled' : '') + '>' + esc(isEq ? t('equipped') : t('equip')) + '</button>' +
+          '<button class="' + (isEq ? 'lw-btn-dark' : 'lw-btn-green') + '" id="lwa-gad-eq" style="width:100%;padding:8px;font-size:11px;' + (isEq ? 'border-color:#00e676;color:#86efac;' : '') + '">' + esc(isEq ? '✓ EQUIPPED • UNEQUIP' : t('equip')) + '</button>' +
           '</div>';
 
         stripHTML = ownedKit.map(function (g) {
           const sel = g.id === curG.id;
-          const eq = st.equippedFieldKit === g.id;
+          const eq = isFieldKitEq(g.id);
           return (
-            '<div class="lwa-card ' + (sel ? 'sel' : '') + '" data-aid="' + g.id + '">' +
+            '<div class="lwa-card ' + (sel ? 'sel' : (eq ? 'eq-mini' : '')) + '" data-aid="' + g.id + '">' +
             '<div style="display:flex;justify-content:space-between;font-size:8.5px;font-weight:900;"><span style="color:#00e676;">' + (eq ? '✓' : '') + '</span><span style="color:#38bdf8;">' + esc(g.rarity) + '</span></div>' +
             '<div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden;"><div style="width:30px;">' + W.getGadgetSVG(g.id) + '</div></div>' +
             '<div style="font-size:9px;font-weight:900;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(g.name) + '</div></div>'
@@ -441,10 +465,20 @@
     const gadEq = document.getElementById('lwa-gad-eq');
     if (gadEq) {
       gadEq.onclick = function () {
-        sfxUI('claim');
-        st.equippedFieldKit = selectedArmoryId;
-        window.LW.save();
-        renderArmoryInto(container, true, false);
+        if (window.LW && typeof window.LW.toggleFieldKit === 'function') {
+          const res = window.LW.toggleFieldKit(selectedArmoryId);
+          if (res && res.ok) {
+            sfxUI(res.equipped ? 'claim' : 'toggle_off');
+            renderArmoryInto(container, true, false);
+          } else {
+            sfxUI('locked');
+          }
+        } else {
+          sfxUI('claim');
+          st.equippedFieldKit = selectedArmoryId;
+          window.LW.save();
+          renderArmoryInto(container, true, false);
+        }
       };
     }
 

@@ -12,12 +12,12 @@
   <meta name="apple-mobile-web-app-title" content="Laser Arena" />
   <link rel="icon" type="image/png" href="images/icon.png" />
   <link rel="apple-touch-icon" href="images/icon.png" />
-  <link rel="manifest" href="manifest.json?v=4.0.0" />
+  <link rel="manifest" href="manifest.json?v=4.0.4" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://wigwqrzhbphbmydvvlnn.supabase.co" crossorigin />
   <link rel="preload" as="image" href="images/loading_bg.png" />
   <link rel="preload" as="image" href="images/lobby_bg.png" />
-  <link rel="stylesheet" href="style_v2.css?v=4.0.0" />
+  <link rel="stylesheet" href="style_v2.css?v=4.0.4" />
   <script>
     (function () {
       var p = 'https:' + '//';
@@ -36,31 +36,33 @@
   </div>
 
   <!-- Core State, Supabase SDK, Vault Single-Source & Gift Codes -->
-  <script src="core_state.js?v=4.0.0"></script>
+  <script src="core_state.js?v=4.0.4"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="backend_bridge.js?v=4.0.0"></script>
-  <script src="vault_v2.js?v=4.0.0"></script>
-  <script src="gift_codes.js?v=4.0.0"></script>
-  <script src="sfx_pack.js?v=4.0.0"></script>
-  <script src="translations_v2.js?v=4.0.0"></script>
-  <script src="weapons_v2.js?v=4.0.0"></script>
-  <script src="weapon3d.js?v=4.0.0"></script>
-  <script src="lobby_char3d.js?v=4.0.0"></script>
+  <script src="backend_bridge.js?v=4.0.4"></script>
+  <script src="vault_v2.js?v=4.0.4"></script>
+  <script src="gift_codes.js?v=4.0.4"></script>
+  <script src="sfx_pack.js?v=4.0.4"></script>
+  <script src="translations_v2.js?v=4.0.4"></script>
+  <script src="weapons_v2.js?v=4.0.4"></script>
+  <script src="weapon3d.js?v=4.0.4"></script>
+  <script src="lobby_char3d.js?v=4.0.4"></script>
 
   <!-- UI, Progression & Game Modes -->
-  <script src="onboarding_v2.js?v=4.0.0"></script>
-  <script src="ranks_v2.js?v=4.0.0"></script>
-  <script src="light_pass.js?v=4.0.0"></script>
-  <script src="coins_wheel.js?v=4.0.0"></script>
-  <script src="store_v2.js?v=4.0.0"></script>
-  <script src="armory_looks.js?v=4.0.0"></script>
-  <script src="standings_v2.js?v=4.0.0"></script>
-  <script src="lobby_friends.js?v=4.0.0"></script>
-  <script src="lobby_v2.js?v=4.0.0"></script>
-  <script src="combat_v2.js?v=4.0.0"></script>
-  <script src="arena3d_core.js?v=4.0.0"></script>
-  <script src="arena3d.js?v=4.0.0"></script>
-  <script src="settings.js?v=4.0.0"></script>
+  <script src="onboarding_v2.js?v=4.0.4"></script>
+  <script src="ranks_v2.js?v=4.0.4"></script>
+  <script src="light_pass.js?v=4.0.4"></script>
+  <script src="coins_wheel.js?v=4.0.4"></script>
+  <script src="store_v2.js?v=4.0.4"></script>
+  <script src="armory_looks.js?v=4.0.4"></script>
+  <script src="standings_v2.js?v=4.0.4"></script>
+  <script src="lobby_friends.js?v=4.0.4"></script>
+  <script src="lobby_v2.js?v=4.0.4"></script>
+  <script src="combat_gadgets.js?v=4.0.4"></script>
+  <script src="combat_fx.js?v=4.0.4"></script>
+  <script src="combat_v2.js?v=4.0.4"></script>
+  <script src="arena3d_core.js?v=4.0.4"></script>
+  <script src="arena3d.js?v=4.0.4"></script>
+  <script src="settings.js?v=4.0.4"></script>
 
   <!-- Boot, Safe Landscape Lock & Non-Blocking Background SDKs -->
   <script>
@@ -168,7 +170,7 @@
         }, 1200);
 
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('./sw.js?v=4.0.0').then(function (reg) {
+          navigator.serviceWorker.register('./sw.js?v=4.0.4').then(function (reg) {
             try { reg.update(); } catch (err) {}
           }).catch(function () {});
         }
