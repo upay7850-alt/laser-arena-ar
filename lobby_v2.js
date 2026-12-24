@@ -1,4 +1,4 @@
-/* lobby_v2.js - Laser Arena AR v3.9.3 (Open standbyPeer Invite Priority, Auto-Retry Standby UID Peer + Visibility Reconnect, 140ms Safe Dismiss/Leave Flush, Team Code, Zero-Autofill Chat & Multi-Emote Sync) */
+/* lobby_v2.js - Laser Arena AR v3.9.5 (FIXED: Dynamic Rank Ladder Hexagon+3-Chevron Badge in Top-Left Lobby Header, Clash 3D Host ROUNDS Selector [5/7/11] w/ Full PeerJS Sync; standbyPeer, 140ms Dismiss Flush, Chat & Voice Preserved) */
 (function () {
   let activeTab = 'HOME', expandedMode = null;
   let activeHomeSquad = null, activeProfileChar = null;
@@ -9,6 +9,7 @@
 
   let chatState = 'closed', quickChatOpen = false, unreadChat = 0, lastChatRoomKey = '';
   let roomMode = 'PARTY', roomRole = 'HOST', roomCode = '', myTeam = 'ALPHA', aiBotsEnabled = false;
+  let clashTotalRounds = 5;
   const chatHistory = [], senderColorMap = {};
   const SQUAD_COLORS = ['#facc15', '#38bdf8', '#4ade80', '#fb7185'];
   const QUICK_TAGS = [
@@ -37,6 +38,10 @@
     onDataListeners: [], onRosterChange: null
   };
 
+  function normalizeClashRounds(v) {
+    const n = Number(v);
+    return (n === 7 || n === 11) ? n : 5;
+  }
   function LF() { return window.LW && window.LW.lobbyFriends; }
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
   function sfxUI(k) {
@@ -61,7 +66,6 @@
   function hasSquadMembers() { return Object.keys(net.peersInfo).length >= 1; }
   function genCode() { return Math.random().toString(36).substring(2, 6).toUpperCase(); }
 
-  // Prefer already-OPEN standbyPeer so direct invites never fire through an unready brand-new net.peer!
   function getSenderPeer() {
     if (standbyPeer && !standbyPeer.destroyed && standbyPeer.open) return standbyPeer;
     if (net.peer && !net.peer.destroyed && net.peer.open) return net.peer;
@@ -129,6 +133,13 @@
       else if (c === 3) scr.classList.add('squad-3');
       else if (c === 2) scr.classList.add('squad-2');
     }
+  }
+  function syncModeHeaderTitle() {
+    const el = document.getElementById('lwn-mode-title');
+    if (!el || activeTab !== 'SQUAD') return;
+    el.textContent = roomMode === 'ONLINE_AR'
+      ? ('CLASH 3D (2v2 • BO' + clashTotalRounds + ')')
+      : (roomMode === 'TEAMS' ? 'TEAMS (3v3)' : 'FREE FOR ALL');
   }
   function syncHomeControls() {
     const inParty = hasSquadMembers();
@@ -264,7 +275,7 @@
     if (!hasSquadMembers() && !roomCode && !net.inMatch) { chatState = 'closed'; quickChatOpen = false; unreadChat = 0; }
     if (!net.inMatch) ensureStandbyUIDPeer();
     if (activeHomeSquad && activeHomeSquad.setSquad) activeHomeSquad.setSquad(getSquadMembersFor3D());
-    syncHomeControls(); syncChatWidgetDOM();
+    syncHomeControls(); syncChatWidgetDOM(); syncModeHeaderTitle();
     if (typeof net.onRosterChange === 'function') net.onRosterChange();
   }
   function resumeAudio() { Object.keys(net.audioEls).forEach(function (k) { const el = net.audioEls[k]; if (el && el.srcObject && el.paused) el.play().catch(function () {}); }); }
@@ -377,10 +388,12 @@
     if (net.audioEls[pid]) { net.audioEls[pid].remove(); delete net.audioEls[pid]; }
     notifyRoster();
   }
-  function launchMatch(smMode, useBots) {
+  function launchMatch(smMode, useBots, roundsOverride) {
+    const tr = normalizeClashRounds(roundsOverride || clashTotalRounds);
+    clashTotalRounds = tr;
     net.inMatch = true; destroyStandbyUIDPeer(); cleanupHomeViewer(); if (LF()) LF().closeDrawer();
     setTimeout(keepVoiceAlive, 600);
-    if (smMode === 'ONLINE_AR' && window.LW.arena3d) window.LW.arena3d.start({ isHost: roomRole === 'HOST', aiBots: !!useBots, keepRoom: true });
+    if (smMode === 'ONLINE_AR' && window.LW.arena3d) window.LW.arena3d.start({ isHost: roomRole === 'HOST', aiBots: !!useBots, keepRoom: true, totalRounds: tr });
     else if (window.LW.combat) window.LW.combat.start(smMode, { isHost: roomRole === 'HOST', aiBots: !!useBots, matchMinutes: 5, keepRoom: true });
   }
   function returnToRoom() {
@@ -414,7 +427,7 @@
           try { conn.send({ type: 'room_welcome', accepted: false, reason: 'ROOM_FULL' }); } catch (e) {}
           setTimeout(function () { try { conn.close(); } catch (e) {} }, 180); return;
         }
-        try { conn.send({ type: 'room_welcome', accepted: true, mode: roomMode, aiBots: aiBotsEnabled, existingPeers: existing, hostProfile: getMyProfile() }); } catch (e) {}
+        try { conn.send({ type: 'room_welcome', accepted: true, mode: roomMode, aiBots: aiBotsEnabled, totalRounds: clashTotalRounds, existingPeers: existing, hostProfile: getMyProfile() }); } catch (e) {}
       }
       try { conn.send({ type: 'hello', profile: getMyProfile() }); } catch (e) {}
       if (net.micDesiredOn && micHealthy()) callPeer(pid, false);
@@ -426,13 +439,18 @@
       if (d.type === 'room_welcome' && hooks && !hooks.settled) {
         if (!d.accepted) { hooks.reject(d.reason === 'ROOM_FULL' ? 'यह टीम/रूम पहले से फुल है!' : 'कनेक्शन अस्वीकार कर दिया गया।'); return; }
         roomMode = d.mode || roomMode; aiBotsEnabled = !!d.aiBots;
+        if (d.totalRounds) clashTotalRounds = normalizeClashRounds(d.totalRounds);
         if (d.hostProfile) net.peersInfo[pid] = d.hostProfile;
         if (Array.isArray(d.existingPeers) && net.peer) d.existingPeers.forEach(function (oid) { if (oid && oid !== net.peer.id && !net.conns[oid]) try { wireConn(net.peer.connect(oid, { reliable: true }), null); } catch (e) {} });
         myTeam = pickTeam(net.peersInfo, roomMode);
         try { conn.send({ type: 'hello', profile: getMyProfile() }); } catch (e) {}
         hooks.accept(roomMode); return;
       }
-      if (d.type === 'goto_room') { roomMode = d.mode || 'ONLINE_AR'; roomCode = d.code || roomCode; open('SQUAD'); }
+      if (d.type === 'goto_room') {
+        roomMode = d.mode || 'ONLINE_AR'; roomCode = d.code || roomCode;
+        if (d.totalRounds) clashTotalRounds = normalizeClashRounds(d.totalRounds);
+        open('SQUAD');
+      }
       else if (d.type === 'member_leave') { const nm = (net.peersInfo[pid] && net.peersInfo[pid].name) || 'PLAYER'; dropPeer(pid); if (LF()) LF().showToast(nm + ' टीम छोड़कर चला गया', '#facc15'); }
       else if (d.type === 'squad_dismiss') { sfxUI('back'); leaveRoom(); if (window.LW.ui) window.LW.ui.showAlert('होस्ट ने टीम हटा दी।', 'PARTY DISMISSED'); open('HOME'); }
       else if ((d.type === 'hello' || d.type === 'team_update') && d.profile) { net.peersInfo[pid] = d.profile; if (net.micDesiredOn && micHealthy()) callPeer(pid, false); notifyRoster(); }
@@ -442,7 +460,12 @@
       else if (d.type === 'room_invite' && d.roomCode) showIncomingInvitePopup({ source: 'peerjs', fromName: d.fromName, roomCode: d.roomCode, mode: d.mode, target: d.target });
       else if (d.type === 'mic_state' && net.peersInfo[pid]) { net.peersInfo[pid].micOn = !!d.micOn; notifyRoster(); }
       else if (d.type === 'ai_bots_update') { aiBotsEnabled = !!d.aiBots; notifyRoster(); }
-      else if (d.type === 'start_match') { if (typeof d.aiBots === 'boolean') aiBotsEnabled = d.aiBots; launchMatch(d.mode || roomMode, aiBotsEnabled); }
+      else if (d.type === 'clash_rounds_update') { clashTotalRounds = normalizeClashRounds(d.totalRounds); notifyRoster(); }
+      else if (d.type === 'start_match') {
+        if (typeof d.aiBots === 'boolean') aiBotsEnabled = d.aiBots;
+        if (d.totalRounds) clashTotalRounds = normalizeClashRounds(d.totalRounds);
+        launchMatch(d.mode || roomMode, aiBotsEnabled, clashTotalRounds);
+      }
       else net.onDataListeners.forEach(function (fn) { try { fn(pid, d); } catch (e) {} });
     });
     conn.on('error', function () { if (hooks && !hooks.settled) hooks.reject('कनेक्शन नहीं हो पाया।'); });
@@ -470,13 +493,12 @@
     if (net.peer) { try { net.peer.destroy(); } catch (e) {} net.peer = null; }
     if (net.localStream) { net.localStream.getTracks().forEach(function (tr) { tr.stop(); }); net.localStream = null; }
     net.micOn = false; net.micDesiredOn = false; net.inMatch = false; net.statusText = 'OFFLINE'; net.onRosterChange = null;
-    roomCode = ''; roomMode = 'PARTY'; roomRole = 'HOST'; myTeam = 'ALPHA'; aiBotsEnabled = false;
+    roomCode = ''; roomMode = 'PARTY'; roomRole = 'HOST'; myTeam = 'ALPHA'; aiBotsEnabled = false; clashTotalRounds = 5;
     clearSquadChat();
     if (window.LW.sfx && window.LW.sfx.setVoiceSafe) window.LW.sfx.setVoiceSafe(false);
     if (activeHomeSquad && activeHomeSquad.setSquad) activeHomeSquad.setSquad(getSquadMembersFor3D());
     syncHomeControls(); ensureStandbyUIDPeer();
   }
-  // Safe 140ms flush before closing PeerJS channels so squad_dismiss / member_leave reaches peers reliably!
   function dismissLobbyParty() {
     if (dismissPending) return;
     sfxUI('back');
@@ -511,7 +533,7 @@
     } catch (e) { net.statusText = 'LOCAL READY'; notifyRoster(); }
   }
   function initHostRoom(mode, code) {
-    leaveRoom(); roomMode = mode || 'PARTY'; roomRole = 'HOST'; roomCode = code || genCode(); myTeam = 'ALPHA';
+    leaveRoom(); roomMode = mode || 'PARTY'; roomRole = 'HOST'; roomCode = code || genCode(); myTeam = 'ALPHA'; clashTotalRounds = 5;
     ensureRoomChatScoped(roomCode); bindLifecycle(); createHostRoom(roomMode, roomCode, 0);
   }
   function initPartyForInvite() {
@@ -604,13 +626,16 @@
   function renderTopNav() {
     const st = window.LW.state, rInfo = window.LW.getRankInfo();
     const isMain = ['HOME', 'ARMORY', 'STANDINGS', 'STORE', 'PROFILE'].indexOf(activeTab) !== -1;
-    const modeTitle = roomMode === 'ONLINE_AR' ? 'CLASH 3D (2v2)' : (roomMode === 'TEAMS' ? 'TEAMS (3v3)' : 'FREE FOR ALL');
+    const modeTitle = roomMode === 'ONLINE_AR' ? ('CLASH 3D (2v2 • BO' + clashTotalRounds + ')') : (roomMode === 'TEAMS' ? 'TEAMS (3v3)' : 'FREE FOR ALL');
+    const rankBadgeInner = (window.LW.ranks && typeof window.LW.ranks.getRankBadgeHTML === 'function')
+      ? window.LW.ranks.getRankBadgeHTML(rInfo.current.color, { width: 32, height: 36, iconSize: 16 })
+      : '<span style="color:' + rInfo.current.color + ';font-size:15px;">▲</span>';
     return '<div class="lw-top-nav"><div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' + (activeTab !== 'HOME' ? '<button class="lw-back-btn" id="lwn-back">&lt;</button>' : '') +
-      '<div class="lw-rank-hex" id="hud-rank-hex" style="border-color:' + rInfo.current.color + ';">' + (window.LW.ranks ? '▲' : '⚡') + '</div></div>' +
+      '<div id="hud-rank-hex" title="' + esc(rInfo.current.name) + '" style="width:36px;height:40px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;filter:drop-shadow(0 0 8px ' + rInfo.current.color + '66);flex-shrink:0;">' + rankBadgeInner + '</div></div>' +
       (isMain ? '<div class="lw-nav-tabs">' + ['HOME', 'ARMORY', 'STANDINGS', 'STORE', 'PROFILE'].map(function (tb) {
         const lbl = tb === 'STORE' ? '<span class="lw-free-pill">' + esc(t('free')) + '</span>' + esc(t('store')) : (tb === 'PROFILE' ? 'PROFILE' : esc(t(tb.toLowerCase())));
         return '<div class="lw-nav-tab ' + (activeTab === tb ? 'active' : '') + '" data-ntab="' + tb + '">' + lbl + '</div>';
-      }).join('') + '</div>' : '<div class="font-hud" style="font-size:16px;font-weight:900;">' + esc(activeTab === 'MODES' ? t('choose_mode') : modeTitle) + '</div>') +
+      }).join('') + '</div>' : '<div class="font-hud" id="lwn-mode-title" style="font-size:16px;font-weight:900;">' + esc(activeTab === 'MODES' ? t('choose_mode') : modeTitle) + '</div>') +
       '<div class="lw-top-right"><div class="lw-coin-pill" id="lwn-coin-plus"><span class="lw-c-coin">C</span><span class="lw-coin-val" id="hud-coins">' + st.coins + '</span><span class="lw-coin-plus">+</span></div><button class="lw-gear-btn" id="lwn-gear">⚙️</button></div></div>';
   }
   function renderHomeBody(body) {
@@ -670,7 +695,7 @@
       { id: 'SOLO', cls: 'lw-mode-solo', icon: '🛸', title: t('solo'), sub: 'AR DRONES • WAVE' },
       { id: 'FFA', cls: 'lw-mode-ffa', icon: '⚔️', title: t('ffa'), sub: '4 PLAYERS • 5 MIN' },
       { id: 'TEAMS', cls: 'lw-mode-teams', icon: '🛡️', title: t('teams'), sub: '3v3 • 5 MIN' },
-      { id: 'ONLINE_AR', cls: 'lw-mode-online', icon: '🪖', title: 'CLASH 3D', sub: '2v2 • BO5' }
+      { id: 'ONLINE_AR', cls: 'lw-mode-online', icon: '🪖', title: 'CLASH 3D', sub: '2v2 • BO5/7/11' }
     ];
     body.innerHTML = '<div class="lw-modes-row">' + cards.map(function (c) {
       const exp = expandedMode === c.id && c.id !== 'SOLO';
@@ -693,7 +718,7 @@
         if (hasSquadMembers() && roomRole !== 'HOST') { sfxUI('locked'); if (LF()) LF().showToast('केवल होस्ट रूम शुरू कर सकता है', '#facc15'); return; }
         sfxUI('continue');
         if (hasSquadMembers() && net.peer && !net.peer.destroyed && roomCode) {
-          roomMode = m; broadcast({ type: 'goto_room', mode: m, code: roomCode });
+          roomMode = m; broadcast({ type: 'goto_room', mode: m, code: roomCode, totalRounds: clashTotalRounds });
         } else { initHostRoom(m, genCode()); }
         open('SQUAD');
       };
@@ -715,9 +740,17 @@
       ? '<div class="lw-squad-split"><div class="lw-team-panel alpha"><div class="lw-team-head" style="color:#38bdf8;"><span>TEAM ALPHA</span><span>' + alpha.length + '/' + cap + '</span></div><div class="lw-team-slots cols-' + cap + '">' + Array.from({ length: cap }, function (_, i) { return slotHTML(alpha[i], i + 1, false, true); }).join('') + '</div></div><div class="lw-vs-badge">VS</div><div class="lw-team-panel bravo"><div class="lw-team-head" style="color:#fb7185;"><span>TEAM BRAVO</span><span>' + bravo.length + '/' + cap + '</span></div><div class="lw-team-slots cols-' + cap + '">' + Array.from({ length: cap }, function (_, i) { return slotHTML(bravo[i], i + 1, true, true); }).join('') + '</div></div></div>'
       : '<div class="lw-ffa-grid">' + Array.from({ length: max }, function (_, i) { return slotHTML(all[i], i + 1, false, false); }).join('') + '</div>';
     const isHost = roomRole === 'HOST';
+    const roundsHTML = (roomMode === 'ONLINE_AR')
+      ? '<div style="display:inline-flex;align-items:center;gap:3px;background:rgba(15,23,42,0.88);border:1px solid rgba(56,189,248,0.42);border-radius:6px;padding:2px 5px;">' +
+        '<span style="font-size:9px;font-weight:900;color:#7dd3fc;margin-right:2px;">ROUNDS</span>' +
+        [5, 7, 11].map(function (rv) {
+          const act = clashTotalRounds === rv;
+          return '<button type="button" data-cround="' + rv + '" style="border:1px solid ' + (act ? '#00e676' : 'rgba(148,163,184,0.3)') + ';background:' + (act ? '#009e49' : 'rgba(30,41,59,0.85)') + ';color:#fff;font-family:var(--lw-font-hud);font-size:9.5px;font-weight:900;padding:2px 6px;border-radius:4px;cursor:pointer;' + (isHost ? '' : 'opacity:0.8;') + '">' + rv + '</button>';
+        }).join('') + '</div>'
+      : '';
     body.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;"><div style="display:flex;gap:5px;align-items:center;"><button class="lw-btn-dark" id="lwsq-code" style="padding:5px 10px;font-size:11px;color:#fef08a;border-color:#facc15;">CODE: ' + esc(roomCode) + ' 📋</button><button class="lw-btn-blue" id="lwsq-invite" style="padding:5px 9px;font-size:10px;">📲 INVITE</button><button class="lw-btn-dark" id="lwsq-friends" style="padding:5px 8px;font-size:10px;">👥</button></div><div style="font-size:10.5px;font-weight:900;color:#00e676;">• ' + esc(net.statusText) + ' • ' + all.length + '/' + max + '</div><div style="display:flex;gap:5px;"><button class="' + (net.micOn ? 'lw-btn-green' : 'lw-btn-dark') + '" id="lwsq-mic" style="padding:5px 9px;font-size:10px;">' + (net.micOn ? '🎙️ ON' : '🔇 OFF') + '</button>' + (isTeam ? '<button class="lw-btn-blue" id="lwsq-sw" style="padding:5px 9px;font-size:10px;">' + myTeam + '</button>' : '') + '</div></div>' +
-      grid + '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:5px;gap:10px;"><div style="display:flex;flex-direction:column;gap:4px;flex:1;"><div style="display:flex;gap:8px;align-items:center;"><button class="lw-ai-toggle-btn ' + (aiBotsEnabled ? 'on' : '') + '" id="lwsq-aibots">🤖 AI BOTS: ' + (aiBotsEnabled ? 'ON' : 'OFF') + '</button><button class="lw-btn-danger" id="lwsq-leave" style="padding:5px 10px;font-size:9.5px;clip-path:none;border-radius:6px;">' + (isHost ? 'DISMISS' : 'LEAVE') + '</button></div>' + chatShell(true) + '</div>' +
+      grid + '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:5px;gap:10px;"><div style="display:flex;flex-direction:column;gap:4px;flex:1;"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><button class="lw-ai-toggle-btn ' + (aiBotsEnabled ? 'on' : '') + '" id="lwsq-aibots">🤖 AI BOTS: ' + (aiBotsEnabled ? 'ON' : 'OFF') + '</button>' + roundsHTML + '<button class="lw-btn-danger" id="lwsq-leave" style="padding:5px 10px;font-size:9.5px;clip-path:none;border-radius:6px;">' + (isHost ? 'DISMISS' : 'LEAVE') + '</button></div>' + chatShell(true) + '</div>' +
       (isHost ? '<button class="lw-btn-green" id="lwsq-start" style="min-width:162px;padding:11px 22px;font-size:14px;">▶ ' + esc(t('start')) + '</button>' : '<button class="lw-btn-dark" disabled style="min-width:162px;padding:11px 16px;font-size:12px;color:#7dd3fc;">⏳ WAITING...</button>') + '</div>';
     if (window.LW.w3d) body.querySelectorAll('[data-wthumb]').forEach(function (el) {
       window.LW.w3d.getThumbnail(el.getAttribute('data-wthumb')).then(function (u) {
@@ -726,7 +759,7 @@
       });
     });
     net.onRosterChange = function () { if (activeTab === 'SQUAD') renderSquadBody(body); };
-    syncChatWidgetDOM();
+    syncChatWidgetDOM(); syncModeHeaderTitle();
     document.getElementById('lwsq-code').onclick = function () { if (LF()) LF().copyTextSafe(roomCode, 'ROOM CODE', 'कोड कॉपी: ' + roomCode); };
     document.getElementById('lwsq-friends').onclick = openFriendsDrawer;
     document.getElementById('lwsq-leave').onclick = dismissLobbyParty;
@@ -743,8 +776,23 @@
       sfxUI('tip'); myTeam = next; broadcast({ type: 'team_update', profile: getMyProfile() }); renderSquadBody(body);
     };
     document.getElementById('lwsq-aibots').onclick = function () { if (!isHost) { sfxUI('locked'); return; } aiBotsEnabled = !aiBotsEnabled; sfxUI(aiBotsEnabled ? 'toggle_on' : 'toggle_off'); broadcast({ type: 'ai_bots_update', aiBots: aiBotsEnabled }); renderSquadBody(body); };
+    body.querySelectorAll('[data-cround]').forEach(function (rb) {
+      rb.onclick = function () {
+        if (!isHost) {
+          sfxUI('locked');
+          if (LF()) LF().showToast('केवल होस्ट राउंड संख्या बदल सकता है', '#facc15');
+          return;
+        }
+        const nextR = normalizeClashRounds(this.getAttribute('data-cround'));
+        if (nextR === clashTotalRounds) return;
+        clashTotalRounds = nextR;
+        sfxUI('tip');
+        broadcast({ type: 'clash_rounds_update', totalRounds: clashTotalRounds });
+        renderSquadBody(body);
+      };
+    });
     body.querySelectorAll('[data-mute]').forEach(function (b) { b.onclick = function () { togglePeerMute(this.getAttribute('data-mute')); }; });
-    const sb = document.getElementById('lwsq-start'); if (sb) sb.onclick = function () { sfxUI('play'); broadcast({ type: 'start_match', mode: roomMode, aiBots: aiBotsEnabled }); launchMatch(roomMode, aiBotsEnabled); };
+    const sb = document.getElementById('lwsq-start'); if (sb) sb.onclick = function () { sfxUI('play'); broadcast({ type: 'start_match', mode: roomMode, aiBots: aiBotsEnabled, totalRounds: clashTotalRounds }); launchMatch(roomMode, aiBotsEnabled, clashTotalRounds); };
   }
   function consumePendingInvite() {
     if (!window.LW._pendingInvite) return false;
@@ -813,6 +861,6 @@
     open: open, returnToRoom: returnToRoom, dismissLobbyParty: dismissLobbyParty,
     openFriendsDrawer: openFriendsDrawer, closeFriendsDrawer: closeFriendsDrawer,
     showIncomingInvitePopup: showIncomingInvitePopup, cleanupHomeViewer: cleanupHomeViewer,
-    getRoomInfo: function () { return { mode: roomMode, role: roomRole, code: roomCode, team: myTeam, aiBots: aiBotsEnabled, inMatch: net.inMatch }; }
+    getRoomInfo: function () { return { mode: roomMode, role: roomRole, code: roomCode, team: myTeam, aiBots: aiBotsEnabled, totalRounds: clashTotalRounds, inMatch: net.inMatch }; }
   };
 })();

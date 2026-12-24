@@ -1,4 +1,4 @@
-/* arena3d_core.js - Laser Arena AR Clash 3D v3.9.4 (FIXED: Floor/Sky Realistic Pitch Limits, Zero Elbow-Behind-Back, IK Pole Synced w/ armQ, Calm Floor-Look Bend, Dedicated IK Scratch Vectors, 4 Reference Poses for All 7 Guns) */
+/* arena3d_core.js - Laser Arena AR Clash 3D v3.9.6 (FIXED: Removed Redundant m.clone() Wipe on Weapon Materials so Real 3D PBR Skins Show in Clash 3D, Added Studio PMREM Environment w/ Safe Dispose, Proportional Equipped Charm & Remote Player Finish Sync; All v3.9.5 Poses & Crouch Ground-Snap Preserved) */
 (function () {
   const ARENA_W = 44, ARENA_D = 34, PLAYER_RADIUS = 0.62;
   const DEFAULT_CAM = { dist: 2.25, height: 1.62, shoulder: 0.58, pitchBias: 0.04 };
@@ -19,13 +19,13 @@
 
   // Verified per-gun rig profiles inside gunMount (-Z = forward, +Y = up, +X = right)
   const DEFAULT_RIG_PROFILES = {
-    spark9:  { cls: 'pistol', len: 0.28, yawFlip: 0,       gripShift: [0.00, 0.055, -0.075], foregrip: [-0.015, -0.036,  0.010], idleRot: [-1.32, 0.06,  0.00], sprintRot: [ 0.74, 0.26, -0.06], aimRot: [0.00, 0.00, 0.00] },
-    magno8:  { cls: 'pistol', len: 0.34, yawFlip: 0,       gripShift: [0.00, 0.055, -0.110], foregrip: [-0.015, -0.036,  0.012], idleRot: [-1.30, 0.06,  0.00], sprintRot: [ 0.70, 0.24, -0.05], aimRot: [0.00, 0.00, 0.00] },
-    blitz5:  { cls: 'rifle',  len: 0.56, yawFlip: 0,       gripShift: [0.00, 0.042, -0.055], foregrip: [ 0.000, -0.024, -0.190], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
-    kronos:  { cls: 'rifle',  len: 0.64, yawFlip: 0,       gripShift: [0.00, 0.045, -0.045], foregrip: [ 0.000, -0.022, -0.200], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
-    voltex:  { cls: 'rifle',  len: 0.50, yawFlip: 0,       gripShift: [0.00, 0.050, -0.045], foregrip: [ 0.000, -0.048, -0.155], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
-    breaker: { cls: 'rifle',  len: 0.68, yawFlip: 0,       gripShift: [0.00, 0.040, -0.075], foregrip: [ 0.000, -0.026, -0.215], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
-    swarm40: { cls: 'rifle',  len: 0.48, yawFlip: Math.PI, gripShift: [0.00, 0.042, -0.015], foregrip: [ 0.000, -0.032, -0.130], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] }
+    spark9:  { cls: 'pistol', len: 0.28, yawFlip: 0,       gripShift: [0.00, 0.055, -0.075], sprintGripShift: [0.00, 0.022, -0.032], foregrip: [-0.015, -0.036,  0.010], aimForegrip: [-0.022, -0.014,  0.055], idleRot: [-1.32, 0.06,  0.00], sprintRot: [ 0.84, 0.14, -0.04], aimRot: [0.00, 0.00, 0.00] },
+    magno8:  { cls: 'pistol', len: 0.34, yawFlip: 0,       gripShift: [0.00, 0.055, -0.110], sprintGripShift: [0.00, 0.024, -0.050], foregrip: [-0.015, -0.036,  0.012], aimForegrip: [-0.022, -0.014,  0.058], idleRot: [-1.30, 0.06,  0.00], sprintRot: [ 0.82, 0.14, -0.04], aimRot: [0.00, 0.00, 0.00] },
+    blitz5:  { cls: 'rifle',  len: 0.56, yawFlip: 0,       gripShift: [0.00, 0.042, -0.055], sprintGripShift: null,                    foregrip: [ 0.000, -0.024, -0.190], aimForegrip: [-0.014, -0.002, -0.095], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
+    kronos:  { cls: 'rifle',  len: 0.64, yawFlip: 0,       gripShift: [0.00, 0.045, -0.045], sprintGripShift: null,                    foregrip: [ 0.000, -0.022, -0.200], aimForegrip: [-0.014,  0.002, -0.105], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
+    voltex:  { cls: 'rifle',  len: 0.50, yawFlip: 0,       gripShift: [0.00, 0.050, -0.045], sprintGripShift: null,                    foregrip: [ 0.000, -0.048, -0.155], aimForegrip: [-0.014, -0.018, -0.070], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
+    breaker: { cls: 'rifle',  len: 0.68, yawFlip: 0,       gripShift: [0.00, 0.040, -0.075], sprintGripShift: null,                    foregrip: [ 0.000, -0.026, -0.215], aimForegrip: [-0.016,  0.000, -0.115], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] },
+    swarm40: { cls: 'rifle',  len: 0.48, yawFlip: Math.PI, gripShift: [0.00, 0.042, -0.015], sprintGripShift: null,                    foregrip: [ 0.000, -0.032, -0.130], aimForegrip: [-0.014, -0.008, -0.058], idleRot: [-0.44, 0.90, -0.06], sprintRot: [-0.20, 0.92, -0.06], aimRot: [0.00, 0.02, 0.00] }
   };
 
   function getWeaponRigProfile(wId) {
@@ -40,7 +40,9 @@
       len: ext.targetLength || ext.len || base.len,
       yawFlip: (typeof ext.yawFlip === 'number') ? ext.yawFlip : base.yawFlip,
       gripShift: Array.isArray(ext.gripShift) ? ext.gripShift : base.gripShift,
+      sprintGripShift: base.sprintGripShift,
       foregrip: fgClamped,
+      aimForegrip: base.aimForegrip,
       idleRot: base.idleRot,
       sprintRot: base.sprintRot,
       aimRot: base.aimRot
@@ -69,7 +71,6 @@
     { x: 14.2, z: -6.8, w: 2.5, d: 2.5, h: 2.9, kind: 'container_rust', code: 'B-12' }
   ];
 
-  // General scratch + ISOLATED IK scratch (aimBoneWorldDir can never corrupt IK target)
   let _v1, _v2, _v3, _v4, _v5, _v6, _q1, _q2, _q3, _q4, _q5;
   let _ikS, _ikE, _ikH, _ikT, _ikD, _ikP, _ikElb, _ikDir, _ikTmp;
   let _rigLoggedOnce = false;
@@ -94,7 +95,7 @@
   function normBoneKey(raw) {
     const c = String(raw || '').replace(/^.*\|/, '').replace(/^.*:/, '').replace(/valvebiped[_]?/gi, '')
       .replace(/mixamorig\d*[:_]?/gi, '').replace(/bip0*\d+[_]?/gi, '').replace(/j_bip_/gi, '')
-      .replace(/def[-_]?/gi, '').replace(/_?\d+$/g, '').replace(/[^a-z]/gi, '').toLowerCase();
+      .replace(/def[-_]/gi, '').replace(/_?\d+$/g, '').replace(/[^a-z]/gi, '').toLowerCase();
     for (let i = 0; i < BONE_ALIAS_RULES.length; i++) if (BONE_ALIAS_RULES[i][1].test(c)) return BONE_ALIAS_RULES[i][0];
     return c;
   }
@@ -137,7 +138,29 @@
     return (m >= 3 && tracks.length) ? new T.AnimationClip(raw.name || 'retarget', raw.duration, tracks) : null;
   }
 
-  // ===== ARENA TEXTURES & WORLD =====
+  function measureMinFootLocalY(rig, bodyGrp) {
+    if (!rig || !bodyGrp) return null;
+    scratch();
+    bodyGrp.updateMatrixWorld(true);
+    let minY = Infinity;
+    [rig.lFoot, rig.rFoot].forEach(function (fb) {
+      if (!fb) return;
+      fb.getWorldPosition(_v1);
+      bodyGrp.worldToLocal(_v1);
+      if (_v1.y < minY) minY = _v1.y;
+    });
+    return Number.isFinite(minY) ? minY : null;
+  }
+
+  function computeCrouchFloorOffsetY(modelObj) {
+    if (!modelObj || !modelObj.rig || !modelObj.bodyGrp) return -0.20;
+    if (typeof modelObj.baseFootLocalY !== 'number') return -0.20;
+    const curFootY = measureMinFootLocalY(modelObj.rig, modelObj.bodyGrp);
+    if (curFootY === null) return -0.20;
+    const rawOffset = (modelObj.baseFootLocalY - curFootY) + 0.025;
+    return Math.max(-0.34, Math.min(0.0, rawOffset));
+  }
+
   function mkTex(w, h, fn, list, rx, ry) {
     const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h);
     const tx = new window.THREE.CanvasTexture(c); tx.encoding = window.THREE.sRGBEncoding;
@@ -195,7 +218,6 @@
     return { body: grp, lLeg: lLeg, rLeg: rLeg };
   }
 
-  // ===== BONE MAP & RIG FINDER =====
   function buildBoneMap(root) {
     const map = {};
     root.traverse(function (n) {
@@ -300,7 +322,7 @@
     if (!_rigLoggedOnce) {
       _rigLoggedOnce = true;
       try {
-        console.info('[Clash3D Rig v3.9.4]', {
+        console.info('[Clash3D Rig v3.9.6]', {
           rUpperArm: rig.rUpperArm && rig.rUpperArm.name, rForeArm: rig.rForeArm && rig.rForeArm.name, rHand: rig.rHand && rig.rHand.name,
           lUpperArm: rig.lUpperArm && rig.lUpperArm.name, lForeArm: rig.lForeArm && rig.lForeArm.name, lHand: rig.lHand && rig.lHand.name,
           spine: rig.spine && rig.spine.name, head: rig.head && rig.head.name
@@ -327,7 +349,6 @@
     aimBoneWorldDir(bone, childBone, _v5);
   }
 
-  // ===== FIXED 2-BONE ARM IK (ZERO SHARED SCRATCH ALIASING) =====
   function solveTwoBoneArmIK(upperBone, foreBone, handBone, targetWorldPos, refQ, poleLocal) {
     if (!upperBone || !foreBone || !handBone || !upperBone.parent || !targetWorldPos) return;
     scratch();
@@ -425,7 +446,6 @@
     });
   }
 
-  // ===== GUN SNAP TO RIGHT PALM + PITCH-SYNCED 2-BONE LEFT-HAND IK =====
   function syncUnitGunAndLeftHand(modelObj, mode, weaponId, gunPitch, walkPhase, ikRefQ) {
     if (!modelObj || !modelObj.rig || !modelObj.gunMount || !modelObj.bodyGrp) return;
     const rig = modelObj.rig, bodyGrp = modelObj.bodyGrp, gm = modelObj.gunMount;
@@ -437,11 +457,11 @@
     const rootQ = _q1.clone();
     const poleQ = ikRefQ || rootQ;
 
-    // 1. Snap gun grip straight into right hand palm
+    const palmPush = (isPistol && mode === 'sprint') ? 0.024 : ((isPistol && mode === 'aim') ? 0.036 : 0.055);
     rig.rHand.getWorldPosition(_v1);
     if (rig.rForeArm) {
       rig.rForeArm.getWorldPosition(_v2); _v3.subVectors(_v1, _v2);
-      if (_v3.lengthSq() > 1e-6) _v1.addScaledVector(_v3.normalize(), 0.055);
+      if (_v3.lengthSq() > 1e-6) _v1.addScaledVector(_v3.normalize(), palmPush);
     }
     bodyGrp.worldToLocal(_v1);
     gm.position.copy(_v1);
@@ -450,18 +470,20 @@
     const pitchAdd = (mode === 'aim') ? (gunPitch || 0) : (mode === 'sprint' && isPistol ? Math.sin(walkPhase || 0) * 0.025 : 0);
     gm.rotation.set(rot[0] + pitchAdd, rot[1], rot[2]);
     if (modelObj.weaponRig && modelObj.weaponRig.group) {
-      modelObj.weaponRig.group.position.set(prof.gripShift[0], prof.gripShift[1], prof.gripShift[2]);
+      const shift = (isPistol && mode === 'sprint' && prof.sprintGripShift) ? prof.sprintGripShift : prof.gripShift;
+      modelObj.weaponRig.group.position.set(shift[0], shift[1], shift[2]);
     }
     bodyGrp.updateMatrixWorld(true);
 
-    // 2. Left hand 2-Bone IK using isolated _ikTmp & arm-synced poleQ (zero flip when aiming down/up!)
     if (rig.lUpperArm && rig.lForeArm && rig.lHand) {
       if (isPistol && mode === 'aim') {
-        _ikTmp.set(prof.foregrip[0], prof.foregrip[1], prof.foregrip[2]);
+        const fg = prof.aimForegrip || prof.foregrip;
+        _ikTmp.set(fg[0], fg[1], fg[2]);
         gm.localToWorld(_ikTmp);
         solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _ikTmp, poleQ, [-0.66, -0.66, 0.34]);
       } else if (!isPistol) {
-        _ikTmp.set(prof.foregrip[0], prof.foregrip[1], prof.foregrip[2]);
+        const fg = (mode === 'aim' && prof.aimForegrip) ? prof.aimForegrip : prof.foregrip;
+        _ikTmp.set(fg[0], fg[1], fg[2]);
         gm.localToWorld(_ikTmp);
         const pole = mode === 'sprint' ? [-0.66, -0.62, 0.42] : (mode === 'idle' ? [-0.62, -0.70, 0.35] : [-0.76, -0.54, 0.34]);
         solveTwoBoneArmIK(rig.lUpperArm, rig.lForeArm, rig.lHand, _ikTmp, poleQ, pole);
@@ -492,25 +514,21 @@
     }
   }
 
-  // ===== 4 REFERENCE POSES =====
   function applyLowReadyArmsToRig(rig, soldierRoot, bodyGrp, breathTime, isPistol) {
     if (!rig) return; scratch(); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
     const rootQ = _q1.clone(), br = Math.sin((breathTime || 0) * 0.0028) * 0.010;
     if (isPistol) {
-      // Reference Image 21: Pistol Standing Calm — both arms hang down, barrel down
       if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.14, -0.98 + br, -0.06);
       if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ,  0.04, -0.96,      -0.24);
       if (rig.lUpperArm && rig.lForeArm) aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, -0.16, -0.98 + br, -0.04);
       if (rig.lForeArm  && rig.lHand)    aimBoneLocal(rig.lForeArm,  rig.lHand,    rootQ, -0.06, -0.97,      -0.22);
     } else {
-      // Reference Image 22: Rifle/SMG/Shotgun Standing Calm — diagonal Low-Ready across lower waist
       if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.28, -0.96 + br,  0.04);
       if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ, -0.68,  0.02,      -0.73);
     }
     soldierRoot.updateMatrixWorld(true);
   }
 
-  // Standing calm with subtle floor/sky torso & head look while keeping gun strictly in calm pose
   function applyLowReadyPose(rig, soldierRoot, bodyGrp, crouching, breathTime, isPistol, modelObj, aimPitch) {
     if (!rig) return; scratch(); resetRest(rig); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
     const rootQ = _q1.clone();
@@ -522,7 +540,10 @@
     }
     applyLowReadyArmsToRig(rig, soldierRoot, bodyGrp, breathTime, isPistol);
     soldierRoot.updateMatrixWorld(true);
-    if (modelObj) syncUnitGunAndLeftHand(modelObj, 'idle', modelObj.weaponId, 0, 0, rootQ);
+    if (modelObj) {
+      modelObj.crouchOffsetY = crouching ? computeCrouchFloorOffsetY(modelObj) : 0;
+      syncUnitGunAndLeftHand(modelObj, 'idle', modelObj.weaponId, 0, 0, rootQ);
+    }
   }
 
   function applySprintPose(rig, soldierRoot, bodyGrp, walkPhase, moving, crouching, isPistol, modelObj) {
@@ -532,28 +553,26 @@
     poseLegs(rig, rootQ, walkPhase, moving, crouching, true);
     applyUpperBodyOrientation(rig, soldierRoot, bodyGrp, rootQ, -0.14, 0, 0.10, 0);
     if (isPistol) {
-      // Reference Image 24: Pistol Sprint — right elbow tucked down by ribs, forearm up across chest;
-      // left arm bent ~90 deg forward at upper-waist/lower-chest level
       if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.24, -0.78, -0.58);
       if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ, -0.22,  0.76, -0.61);
       if (rig.lUpperArm && rig.lForeArm) aimBoneLocal(rig.lUpperArm, rig.lForeArm, rootQ, -0.22, -0.80, -0.56);
       if (rig.lForeArm  && rig.lHand)    aimBoneLocal(rig.lForeArm,  rig.lHand,    rootQ,  0.28,  0.22 + lBob, -0.93);
     } else {
-      // Reference Image 23: Rifle/SMG/Shotgun Sprint — tight chest-high diagonal carry, left hand locked via IK
       if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, rootQ,  0.26, -0.96, -0.04);
       if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    rootQ, -0.64,  0.36, -0.68);
     }
     soldierRoot.updateMatrixWorld(true);
-    if (modelObj) syncUnitGunAndLeftHand(modelObj, 'sprint', modelObj.weaponId, 0, walkPhase, rootQ);
+    if (modelObj) {
+      modelObj.crouchOffsetY = crouching ? computeCrouchFloorOffsetY(modelObj) : 0;
+      syncUnitGunAndLeftHand(modelObj, 'sprint', modelObj.weaponId, 0, walkPhase, rootQ);
+    }
   }
 
-  // ===== REALISTIC FLOOR/SKY COMBAT STANCE (NO ELBOW BEHIND BACK, NO TWISTED GUN) =====
   function applyWorldSpaceCombatPose(rig, soldierRoot, bodyGrp, walkPhase, moving, crouching, recoilKick, breathTime, isPistol, aimPitch, modelObj) {
     if (!rig) return; scratch(); resetRest(rig); soldierRoot.updateMatrixWorld(true); bodyGrp.getWorldQuaternion(_q1);
     const rootQ = _q1.clone(), br = Math.sin((breathTime || 0) * 0.003) * 0.010, rc = Math.min(0.30, recoilKick || 0);
     const rawP = (aimPitch || 0);
 
-    // Separate natural anatomical limits: floor & sky stay realistic without folding back or twisting elbow!
     const gunPitch = Math.max(-0.56, Math.min(0.58, rawP + rc * 0.12));
     const armPitch = Math.max(-0.42, Math.min(0.52, rawP + rc * 0.10));
     const crouchLean = crouching ? -0.10 : 0;
@@ -564,7 +583,6 @@
     poseLegs(rig, rootQ, walkPhase, moving, crouching, false);
     applyUpperBodyOrientation(rig, soldierRoot, bodyGrp, rootQ, spinePitch, spineBlade, headPitch, -spineBlade);
 
-    // Arm frame tilted only within natural shoulder range so elbow ALWAYS stays in front of ribs
     _v5.set(1, 0, 0).applyQuaternion(rootQ).normalize();
     _q4.setFromAxisAngle(_v5, armPitch);
     _q5.copy(_q4).multiply(rootQ);
@@ -574,14 +592,15 @@
       if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, armQ,  0.10, -0.48 + br, -0.87);
       if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    armQ, -0.64,  0.28 + br, -0.72);
     } else {
-      // Forward-down shoulder vector stays in front of ribs even at max downward floor aim (-0.42 rad)
       if (rig.rUpperArm && rig.rForeArm) aimBoneLocal(rig.rUpperArm, rig.rForeArm, armQ,  0.26, -0.78 + br, -0.57);
       if (rig.rForeArm  && rig.rHand)    aimBoneLocal(rig.rForeArm,  rig.rHand,    armQ, -0.74,  0.36 + br, -0.57);
     }
 
     soldierRoot.updateMatrixWorld(true);
-    if (modelObj) syncUnitGunAndLeftHand(modelObj, 'aim', modelObj.weaponId, gunPitch, walkPhase, armQ);
-    else if (isPistol) nudgeLeftHandTowardPistol(rig);
+    if (modelObj) {
+      modelObj.crouchOffsetY = crouching ? computeCrouchFloorOffsetY(modelObj) : 0;
+      syncUnitGunAndLeftHand(modelObj, 'aim', modelObj.weaponId, gunPitch, walkPhase, armQ);
+    } else if (isPistol) nudgeLeftHandTowardPistol(rig);
   }
 
   function applyProceduralUnitEmote(kind, elapsedSec, rig, soldierRoot, bodyGrp) {
@@ -604,7 +623,6 @@
     soldierRoot.updateMatrixWorld(true);
   }
 
-  // ===== EMOTE PLAYBACK =====
   function playUnitEmote(unit, emoteId, isActiveFn) {
     if (!unit || !unit.model || !unit.model.clonedRoot || !window.THREE) return;
     const T = window.THREE, s = String(emoteId || '').toUpperCase();
@@ -633,16 +651,18 @@
     } else { const now = performance.now(); unit.model.procEmote = { kind: kind, startMs: now }; unit.model.emoteUntil = now + 2200; unit.model._emTimer = setTimeout(done, 2200); }
   }
 
-  // ===== WEAPON ATTACH (Double-Flip Proof: always locks muzzle onto -Z) =====
+  // ===== WEAPON ATTACH (Preserves Real 3D PBR Skins + Equipped Charm + Remote Finish!) =====
   function attachWeaponRigToUnit(unit, weaponId, isMe, isActiveFn) {
     if (!unit || !window.LW || !window.LW.w3d) return Promise.resolve();
     const wId = String(weaponId || 'spark9').toLowerCase(), prof = getWeaponRigProfile(wId);
     const isPistol = prof.cls === 'pistol';
     unit.isPistol = isPistol; unit.weaponId = wId;
     if (unit.model) unit.model.weaponId = wId;
-    const finish = (isMe && window.LW.getGunFinish) ? window.LW.getGunFinish(wId) : 'FACTORY';
+    const finish = (isMe && window.LW.getGunFinish) ? window.LW.getGunFinish(wId) : (unit.finish || 'FACTORY');
+    const charm = (isMe && window.LW.getGunCharm) ? window.LW.getGunCharm(wId) : null;
+    unit.finish = finish;
     const ticket = (unit._wTicket = (unit._wTicket || 0) + 1);
-    return window.LW.w3d.buildWeaponRig(wId, { finish: finish, parts: {}, charm: null, targetLength: prof.len }).then(function (rig) {
+    return window.LW.w3d.buildWeaponRig(wId, { finish: finish, parts: {}, charm: charm, targetLength: prof.len }).then(function (rig) {
       if ((isActiveFn && !isActiveFn()) || !rig || ticket !== unit._wTicket || !unit.model) { if (rig) rig.dispose(); return; }
       rig.group.rotation.set(0, 0, 0); rig.group.updateMatrixWorld(true);
       if (rig.muzzleAnchor || rig.muzzle) {
@@ -652,7 +672,11 @@
       } else if (prof.yawFlip) {
         rig.group.rotation.y = prof.yawFlip;
       }
-      applyCombatDressTint(rig.group, null);
+      // Proportionally scale charm built at targetLength=2.15 down to Clash 3D gun length
+      if (rig.charmPivot) {
+        rig.charmPivot.scale.setScalar(Math.max(0.14, Math.min(0.42, prof.len / 2.15)));
+      }
+      // NOTE: Do NOT call applyCombatDressTint(rig.group, null) here — m.clone() destroys onBeforeCompile PBR skins!
       if (unit.model.weaponRig) { unit.model.gunMount.remove(unit.model.weaponRig.group); unit.model.weaponRig.dispose(); }
       unit.model.weaponRig = rig; unit.model.gunMount.add(rig.group);
       if (unit.model.muzzleFlash) unit.model.muzzleFlash.position.set(0, prof.gripShift[1] + 0.02, -prof.len * 0.56);
@@ -674,6 +698,7 @@
       root: root, bodyGrp: bodyGrp, gunMount: gunMount, weaponRig: null, weaponId: String(opts.weapon || 'spark9').toLowerCase(),
       rig: null, clonedRoot: null, boneMap: null, mixer: null, idleAction: null, walkAction: null, sprintAction: null,
       emoteAction: null, procEmote: null, emoteUntil: 0, _emTimer: null, curAnimState: 'idle',
+      baseFootLocalY: null, crouchOffsetY: 0,
       hasModelLoaded: false, useProceduralPose: true, lLeg: fb.lLeg, rLeg: fb.rLeg, muzzleFlash: flash, hitbox: hb, labelSprite: sp
     };
     if (window.LW && window.LW.w3d) {
@@ -689,13 +714,14 @@
         const rig = findRigNodes(cloned, bodyGrp, bMap); mObj.rig = rig;
         mObj.mixer = new T.AnimationMixer(cloned);
         applyLowReadyPose(rig, root, bodyGrp, false, 0, getWeaponRigProfile(mObj.weaponId).cls === 'pistol', mObj, 0);
+        mObj.baseFootLocalY = measureMinFootLocalY(rig, bodyGrp);
+        mObj.crouchOffsetY = 0;
       }).catch(function () {});
       if (Array.isArray(loadPromises)) loadPromises.push(p);
     }
     return mObj;
   }
 
-  // ===== SCENE BUILDER =====
   function buildArenaScene(rootEl) {
     const T = window.THREE; scratch();
     const txL = [], scene = new T.Scene(); scene.background = new T.Color(0x9bc4ec); scene.fog = new T.FogExp2(0xc8dff2, 0.0072);
@@ -705,6 +731,13 @@
     renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8)); renderer.setSize(w, h);
     renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;'; rootEl.appendChild(renderer.domElement);
+
+    // Attach PMREM Studio Environment so metallic PBR skins (GUNMETAL_GOLD, CARBON_WEAVE) gleam crisply!
+    let envRT = null;
+    if (window.LW && window.LW.w3d && typeof window.LW.w3d.createStudioEnvironment === 'function') {
+      envRT = window.LW.w3d.createStudioEnvironment(renderer, scene, 1.04);
+    }
+
     const sky = new T.Mesh(new T.SphereGeometry(145, 24, 16), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { uT: { value: new T.Color(0x1d4ed8) }, uM: { value: new T.Color(0x60a5fa) }, uH: { value: new T.Color(0xffe5c2) }, uS: { value: new T.Vector3(0.48, 0.36, -0.80).normalize() } }, vertexShader: 'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}', fragmentShader: 'varying vec3 vD;uniform vec3 uT,uM,uH,uS;void main(){float h=clamp(vD.y,0.,1.);vec3 c=mix(uH,uM,smoothstep(0.,.28,h));c=mix(c,uT,smoothstep(.28,.92,h));float s=max(0.,dot(normalize(vD),uS));c+=vec3(1.,.92,.72)*pow(s,24.)*.45+vec3(1.,.98,.9)*pow(s,220.)*.85;gl_FragColor=vec4(c,1.);}' }));
     scene.add(sky); scene.add(new T.HemisphereLight(0xeef6ff, 0x6b7280, 0.96));
     const sun = new T.DirectionalLight(0xfff4e0, 1.28); sun.position.set(22, 32, -26); scene.add(sun);
@@ -738,7 +771,7 @@
         : new T.MeshStandardMaterial({ map: cntTex('#3b4c5e', '#222d38', '#e2e8f0', o.code), roughness: 0.72, metalness: 0.25 });
       const mesh = new T.Mesh(new T.BoxGeometry(o.w, o.h, o.d), mat); mesh.position.set(o.x, o.h / 2, o.z); scene.add(mesh); cover.push(mesh);
     });
-    return { scene: scene, camera: camera, renderer: renderer, floorMesh: floor, coverMeshes: cover, createdTextures: txL };
+    return { scene: scene, camera: camera, renderer: renderer, envRT: envRT, floorMesh: floor, coverMeshes: cover, createdTextures: txL };
   }
 
   function resolveCollisions(x, z, r) {
@@ -767,6 +800,7 @@
         if (n.material) (Array.isArray(n.material) ? n.material : [n.material]).forEach(function (m) { if (m && !dm.has(m)) { dm.add(m); try { m.dispose(); } catch (e) {} } });
       });
     }
+    if (ctx.envRT && ctx.envRT.dispose) { try { ctx.envRT.dispose(); } catch (e) {} }
     if (Array.isArray(ctx.createdTextures)) ctx.createdTextures.forEach(function (tx) { try { tx.dispose(); } catch (e) {} });
     if (ctx.renderer) { try { ctx.renderer.dispose(); } catch (e) {} }
   }
@@ -776,6 +810,7 @@
     ARENA_W: ARENA_W, ARENA_D: ARENA_D, PLAYER_RADIUS: PLAYER_RADIUS, DEFAULT_CAM: DEFAULT_CAM, CHAT_SLOT_COLORS: CHAT_SLOT_COLORS,
     DEFAULT_RIG_PROFILES: DEFAULT_RIG_PROFILES, getWeaponRigProfile: getWeaponRigProfile,
     getPaletteForUnit: getPaletteForUnit, getSpawnPos: getSpawnPos, resolveCollisions: resolveCollisions,
+    computeCrouchFloorOffsetY: computeCrouchFloorOffsetY,
     updateNameSpriteHP: updateNameSpriteHP, applyAimPitchToUpperBody: applyAimPitchToUpperBody,
     nudgeLeftHandTowardPistol: nudgeLeftHandTowardPistol, solveTwoBoneArmIK: solveTwoBoneArmIK,
     applyLowReadyPose: applyLowReadyPose, applyLowReadyArmsToRig: applyLowReadyArmsToRig,

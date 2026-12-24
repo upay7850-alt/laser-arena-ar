@@ -1,4 +1,4 @@
-/* gift_codes.js - Laser Arena AR v3.9.1 (7 Active Guns, 5 PBR Skins, 8 Stylish Charms, PRISM_PULSE Tracer, Safe Grant Check & Permanent BONUS3000) */
+/* gift_codes.js - Laser Arena AR v3.9.6 (ADDED: BONUS6000 Active Once Per Account/Device, Retired BONUS3000 -> active:false; 7 Active Guns, 5 PBR Skins, 8 Charms & Safe Grant Check Preserved) */
 (function () {
   const DEVICE_CLAIM_KEY = 'lw_gift_device_claims_v1';
   const VAULT_TYPES = { DRESS: 'OUTFIT', SHIRT: 'SHIRT', PANT: 'PANT', MASK: 'MASK', HAIR: 'HAIR', EMOTE: 'EMOTE' };
@@ -20,7 +20,8 @@
      active:  true (चालू) | false (बंद)
      ===================================================================== */
   const GIFT_CODES = {
-    'BONUS3000': { type: 'COINS',  val: 3000,             label: '3000 Golden C Tokens',   active: true,  uidOnly: '' },
+    'BONUS6000': { type: 'COINS',  val: 6000,             label: '6000 Golden C Tokens',   active: true,  uidOnly: '' },
+    'BONUS3000': { type: 'COINS',  val: 3000,             label: '3000 Golden C Tokens',   active: false, uidOnly: '' },
     'LASER500':  { type: 'COINS',  val: 500,              label: '500 Golden C Tokens',    active: true,  uidOnly: '' },
     'SPARK1000': { type: 'COINS',  val: 1000,             label: '1000 Golden C Tokens',   active: true,  uidOnly: '' },
     'LAVA2026':  { type: 'SKIN',   val: 'OBSIDIAN_EMBER', label: 'OBSIDIAN EMBER Skin',    active: true,  uidOnly: '' },

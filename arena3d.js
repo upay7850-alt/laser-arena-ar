@@ -1,6 +1,6 @@
-/* arena3d.js - Laser Arena AR Clash 3D v3.9.4 (FIXED: Instant Standing-to-Fire Pose Sync Before Muzzle Read, Zero Waist Shots, aimHoldUntil Smooth Transition, Calm Floor/Sky Pitch Sync, ADS-Cancels-Sprint, Bot Muzzle Sync, 360° Free-Look & Gyro Controls) */
+/* arena3d.js - Laser Arena AR Clash 3D v3.9.6 (FIXED: Full Equipped Tracer + Dual-Color PRISM_PULSE Laser Bolts & Remote Finish/ColorAlt Sync in Clash 3D; BO5/7/11, Crouch Ground-Snap, Muzzle Sync, 360° Free-Look & Gyro Preserved) */
 (function () {
-  const WIN_ROUNDS = 3, ROUND_SECONDS = 90;
+  const ROUND_SECONDS = 90;
   const PLAYER_SPEED = 3.9, SPRINT_SPEED = 5.4, CROUCH_SPEED = 2.4, BOT_SPEED = 2.25;
   const RETICLE_LEFT_PCT = 51, RETICLE_TOP_PCT = 44;
   const RETICLE_NDC_X = (RETICLE_LEFT_PCT / 100) * 2 - 1;
@@ -12,6 +12,7 @@
   let camAdjustOpen = false, lastTs = 0, lastSyncTs = 0, netHandlerRef = null, muteDrawerOpen = false, emoteWheelOpen = false;
   let tracerBolts = [], impactSparks = [], damagePopups = [], units = {};
   let myId = 'me', myTeam = 'ALPHA', isHost = true;
+  let totalRounds = 5, winRounds = 3;
   let alphaWins = 0, bravoWins = 0, roundNum = 1, roundTime = ROUND_SECONDS, matchKills = 0, matchDamage = 0, matchCoins = 0;
   let activeWeaponId = 'spark9', wStats = null, curAmmo = 17, maxAmmo = 17;
   let isReloading = false, isADS = false, isCrouching = false, isSprinting = false, isHoldingFire = false, reticleSpread = 0;
@@ -21,14 +22,16 @@
   let firePtrId = null, fireSX = 0, fireSY = 0, fireStartX = 0, fireStartY = 0;
   let aimRaycaster = null, _v1 = null, _v2 = null;
 
-  // 360° + Vertical Free-Look Camera State (stays put on finger lift & during emotes!)
   let freeLookActive = false, freeLookYaw = 0, freeLookPitch = 0.14;
   let eyePtrId = null, eyeSX = 0, eyeSY = 0, eyeStartX = 0, eyeStartY = 0, eyeMoved = false;
 
-  // Gyroscope state
   let gyroBound = false, gyroPrevA = null, gyroPrevB = null, gyroPrevG = null;
   let gyroSmoothYaw = 0, gyroSmoothPitch = 0;
 
+  function normalizeTotalRounds(val) {
+    const n = Number(val);
+    return (n === 7 || n === 11) ? n : 5;
+  }
   function core() { return window.LW && window.LW.arenaCore; }
   function isActiveFn() { return active; }
   function ensureScratch() { if (!_v1 && window.THREE) { _v1 = new window.THREE.Vector3(); _v2 = new window.THREE.Vector3(); aimRaycaster = new window.THREE.Raycaster(); } }
@@ -49,7 +52,6 @@
   function isCssRotated() { return window.innerHeight > window.innerWidth; }
   function toAppDelta(dx, dy) { return isCssRotated() ? { dx: dy, dy: -dx } : { dx: dx, dy: dy }; }
 
-  // ===== 360° + VERTICAL FREE-LOOK HELPERS =====
   function syncFreeLookUI() {
     const btn = document.getElementById('lwa3-eye');
     if (btn) btn.classList.toggle('active', freeLookActive);
@@ -82,7 +84,6 @@
     freeLookPitch = Math.max(-0.55, Math.min(1.15, freeLookPitch + dy * 0.0068 * sens));
   }
 
-  // ===== GYROSCOPE ENGINE =====
   function recalibrateGyro() { gyroPrevA = null; gyroPrevB = null; gyroPrevG = null; gyroSmoothYaw = 0; gyroSmoothPitch = 0; }
   async function requestGyroPermission() {
     try {
@@ -122,7 +123,6 @@
   function bindGyro() { if (gyroBound || typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return; window.addEventListener('deviceorientation', onDeviceOrientation, true); gyroBound = true; }
   function unbindGyro() { if (!gyroBound) return; window.removeEventListener('deviceorientation', onDeviceOrientation, true); gyroBound = false; recalibrateGyro(); }
 
-  // ===== CAMERA CONFIG =====
   function loadCamConfig() {
     const def = core().DEFAULT_CAM;
     if (stObj().arenaCam) {
@@ -175,7 +175,7 @@
       const e = { name: u.name, kills: u.isMe ? matchKills : (u.kills || 0), damage: u.isMe ? matchDamage : (u.dmgDealt || 0), weapon: u.weapon || 'spark9', finish: u.finish || 'FACTORY', cardId: u.cardId || 'STANDARD', effectId: u.effectId || 'NONE', isMe: !!u.isMe };
       if (u.team === 'BRAVO') right.push(e); else left.push(e);
     });
-    return { title: 'CLASH 3D (BO5) • ROUND ' + roundNum, mode: 'TEAM', resultText: resultText || 'LIVE SCORE', leftLabel: 'TEAM ALPHA', rightLabel: 'TEAM BRAVO', scoreLeft: alphaWins, scoreRight: bravoWins, leftTeam: left, rightTeam: right };
+    return { title: 'CLASH 3D (BO' + totalRounds + ') • ROUND ' + roundNum, mode: 'TEAM', resultText: resultText || 'LIVE SCORE', leftLabel: 'TEAM ALPHA', rightLabel: 'TEAM BRAVO', scoreLeft: alphaWins, scoreRight: bravoWins, leftTeam: left, rightTeam: right };
   }
   function openLiveScoreboard() { if (window.LW.standings && window.LW.standings.showMatchScoreboard) { sfxUI('tip'); window.LW.standings.showMatchScoreboard(buildScorePayload('LIVE SCOREBOARD'), { isEnd: false }); } }
 
@@ -229,24 +229,33 @@
       u.x = sp.x; u.z = sp.z; u.yaw = sp.yaw; u.pitch = -0.04; u.targetX = sp.x; u.targetZ = sp.z; u.targetYaw = sp.yaw; u.targetPitch = -0.04;
       u.hp = u.maxHp; u.alive = true; u.crouch = false; u.moving = false; u.sprinting = false; u.firing = false;
       u.recoilKick = 0; u.aimHoldUntil = 0; u.aimPointWorld = null;
-      u.model.root.visible = true; u.model.gunMount.visible = true; u.model.emoteUntil = 0; u.model.procEmote = null;
+      u.model.root.visible = true; u.model.gunMount.visible = true; u.model.emoteUntil = 0; u.model.procEmote = null; u.model.crouchOffsetY = 0;
       u.model.bodyGrp.rotation.x = 0; u.model.bodyGrp.position.y = 0; u.model.hitbox.scale.y = 1; u.model.hitbox.position.y = 0.98;
       u.model.root.position.set(u.x, 0, u.z); u.model.root.rotation.y = u.yaw;
       if (u.model.labelSprite) C.updateNameSpriteHP(u.model.labelSprite, 1);
       if (u.model.rig) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, false, performance.now(), u.isPistol, u.model, u.pitch);
     });
     const me = units[myId]; if (me) { yaw = me.yaw; pitch = -0.04; recoilPitch = 0; }
-    showBanner('ROUND ' + roundNum + ' • FIGHT!', '#00e676', 1400); updateHUD();
+    showBanner('ROUND ' + roundNum + ' / ' + totalRounds + ' • FIGHT!', '#00e676', 1400); updateHUD();
   }
 
-  function spawnTracerBolt(startPos, endPos, colorHex) {
+  function spawnTracerBolt(startPos, endPos, colorHex, altColorHex) {
     if (stObj().hideFlashes) return;
     const T = window.THREE, dir = new T.Vector3().subVectors(endPos, startPos), len = dir.length(); if (len < 0.15) return;
     const segLen = Math.min(len, 4.2); dir.normalize();
-    const geo = new T.CylinderGeometry(0.022, 0.018, segLen, 6); geo.rotateX(Math.PI / 2);
+    const geo = new T.CylinderGeometry(0.026, 0.020, segLen, 6); geo.rotateX(Math.PI / 2);
     const mesh = new T.Mesh(geo, new T.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.96 }));
     mesh.position.copy(startPos).addScaledVector(dir, segLen * 0.5); mesh.lookAt(endPos); scene.add(mesh);
-    tracerBolts.push({ mesh: mesh, start: startPos.clone(), dir: dir, len: len, segLen: segLen, life: 0.13, maxLife: 0.13 });
+    tracerBolts.push({ mesh: mesh, start: startPos.clone(), dir: dir, len: len, segLen: segLen, life: 0.14, maxLife: 0.14 });
+
+    if (altColorHex && altColorHex !== colorHex && len > 0.35) {
+      const segLen2 = Math.min(len, 2.8);
+      const geo2 = new T.CylinderGeometry(0.018, 0.014, segLen2, 6); geo2.rotateX(Math.PI / 2);
+      const mesh2 = new T.Mesh(geo2, new T.MeshBasicMaterial({ color: altColorHex, transparent: true, opacity: 0.98 }));
+      mesh2.position.copy(startPos).addScaledVector(dir, Math.min(len, segLen2 * 0.5 + 0.38));
+      mesh2.lookAt(endPos); scene.add(mesh2);
+      tracerBolts.push({ mesh: mesh2, start: startPos.clone(), dir: dir.clone(), len: len, segLen: segLen2, life: 0.15, maxLife: 0.15 });
+    }
   }
   function spawnImpactSpark(pos, col) {
     const T = window.THREE, m = new T.Mesh(new T.SphereGeometry(0.12, 6, 6), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 }));
@@ -266,12 +275,16 @@
     if (unit && unit.model && unit.model.gunMount) { unit.model.gunMount.getWorldPosition(v); return v; }
     return new window.THREE.Vector3(unit.x, 1.3, unit.z);
   }
-  function getTracerColorHex(wId) {
+  function getTracerPair(wId) {
     if (window.LW && window.LW.getGunTracer && window.LW.weapons && window.LW.weapons.findTracer) {
       const tr = window.LW.weapons.findTracer(window.LW.getGunTracer(wId));
-      if (tr && tr.color) return parseInt(tr.color.replace('#', ''), 16);
+      if (tr && tr.color) {
+        const c1 = parseInt(String(tr.color).replace('#', ''), 16) || 0x38bdf8;
+        const c2 = tr.colorAlt ? (parseInt(String(tr.colorAlt).replace('#', ''), 16) || c1) : c1;
+        return { primary: c1, alt: c2 };
+      }
     }
-    return 0x38bdf8;
+    return { primary: 0x38bdf8, alt: 0x38bdf8 };
   }
   function checkLineOfSight(aPos, bPos) {
     const T = window.THREE, dir = new T.Vector3().subVectors(bPos, aPos), dist = dir.length(); if (dist < 0.1) return true;
@@ -279,11 +292,18 @@
   }
   function triggerRoundEnd(winner, remote) {
     if (roundEnding || !active) return; roundEnding = true; stopHoldingFire();
-    if (!remote) { if (winner === 'ALPHA') alphaWins++; else bravoWins++; if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_round_end', winner: winner, alphaWins: alphaWins, bravoWins: bravoWins, roundNum: roundNum }); }
+    if (!remote) {
+      if (winner === 'ALPHA') alphaWins++; else bravoWins++;
+      if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_round_end', winner: winner, alphaWins: alphaWins, bravoWins: bravoWins, roundNum: roundNum, totalRounds: totalRounds, winRounds: winRounds });
+    }
     const wonR = winner === myTeam; if (wonR) matchCoins += 25; sfxUI(wonR ? 'claim' : 'locked');
     showBanner((wonR ? 'ROUND ' + roundNum + ' WON!' : 'ROUND ' + roundNum + ' LOST!') + ' (' + alphaWins + ' - ' + bravoWins + ')', wonR ? '#00e676' : '#f87171', 1900);
     updateHUD(); clearTimeout(roundResetTimer);
-    roundResetTimer = setTimeout(function () { roundResetTimer = null; if (!active) return; if (alphaWins >= WIN_ROUNDS || bravoWins >= WIN_ROUNDS) finishMatch(alphaWins >= WIN_ROUNDS ? myTeam === 'ALPHA' : myTeam === 'BRAVO'); else { roundNum++; resetRound(); } }, 2000);
+    roundResetTimer = setTimeout(function () {
+      roundResetTimer = null; if (!active) return;
+      if (alphaWins >= winRounds || bravoWins >= winRounds) finishMatch(alphaWins >= winRounds ? myTeam === 'ALPHA' : myTeam === 'BRAVO');
+      else { roundNum++; resetRound(); }
+    }, 2000);
   }
   function checkRoundEnd() {
     if (roundEnding || !hasOpposingTeam) return;
@@ -312,7 +332,6 @@
     if (hm) { hm.classList.toggle('head', !!isHead); hm.classList.add('show'); clearTimeout(hm._t); hm._t = setTimeout(function () { if (hm) hm.classList.remove('show'); }, 140); }
   }
 
-  // ===== FIXED: SNAP INTO FIRING POSE BEFORE READING MUZZLE (ZERO WAIST SHOTS!) =====
   function firePlayerShot() {
     const me = units[myId];
     if (!active || paused || roundEnding || !me || !me.alive || isReloading) return;
@@ -337,7 +356,6 @@
     let hitE = null; if (eHits.length > 0 && eHits[0].distance < maxW && eHits[0].distance > 0.45) { hitE = eHits[0]; endP = hitE.point.clone(); }
     me.aimPointWorld = endP.clone();
 
-    // Update body into raised firing pose IMMEDIATELY in this exact frame so muzzle is NEVER at waist/hip!
     const C = core();
     if (me.model && me.model.gunMount) me.model.gunMount.visible = true;
     if (me.model && me.model.hasModelLoaded && me.model.rig && C && C.applyWorldSpaceCombatPose) {
@@ -351,11 +369,12 @@
     const mzDir = new T.Vector3().subVectors(endP, mzPos), mzDist = mzDir.length();
     if (mzDist > 0.22) { const mw = new T.Raycaster(mzPos, mzDir.normalize(), 0.06, mzDist - 0.08).intersectObjects(coverMeshes, false); if (mw.length > 0 && mw[0].distance < mzDist - 0.14) { endP = mw[0].point.clone(); hitE = null; } }
     if (me.model.muzzleFlash && !wStats.suppressed && !stObj().hideFlashes) { me.model.muzzleFlash.position.copy(me.model.gunMount.worldToLocal(mzPos.clone())); me.model.muzzleFlash.visible = true; }
-    const trHex = getTracerColorHex(activeWeaponId); spawnTracerBolt(mzPos, endP, trHex);
-    if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_shot', sx: mzPos.x, sy: mzPos.y, sz: mzPos.z, ex: endP.x, ey: endP.y, ez: endP.z, color: trHex, weapon: activeWeaponId });
+    const trPair = getTracerPair(activeWeaponId);
+    spawnTracerBolt(mzPos, endP, trPair.primary, trPair.alt);
+    if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_shot', sx: mzPos.x, sy: mzPos.y, sz: mzPos.z, ex: endP.x, ey: endP.y, ez: endP.z, color: trPair.primary, colorAlt: trPair.alt, weapon: activeWeaponId });
     if (hitE) {
       const uid = hitE.object.userData.unitId, tg = units[uid], ly = tg ? hitE.point.y - tg.model.root.position.y : hitE.point.y;
-      const isH = ly >= (tg && tg.crouch ? 1.02 : 1.48), dmg = Math.round(wStats.dmg * (isH ? 1.5 : 1.0));
+      const isH = ly >= (tg && tg.crouch ? 1.12 : 1.48), dmg = Math.round(wStats.dmg * (isH ? 1.5 : 1.0));
       spawnImpactSpark(hitE.point, isH ? 0xfacc15 : 0xef4444); spawnDamageNumber(hitE.point, dmg, isH); flashCrosshairHit(isH);
       if (isH) showBanner('HEADSHOT! ⚡', '#facc15', 750); if (window.LW.sfx && tg && tg.hp - dmg > 0) window.LW.sfx.playHit(false);
       applyDamage(uid, dmg, me, isH); if (window.LW.net && tg && !tg.isBot) window.LW.net.broadcast({ type: 'a3d_hit', target: uid, dmg: dmg, shooter: myId, head: isH });
@@ -393,14 +412,15 @@
     const rb = document.getElementById('lwa3-reload'); if (rb) rb.classList.remove('spinning');
     activeWeaponId = nextId; wStats = window.LW.weapons.getWeaponStats(activeWeaponId); curAmmo = wStats.mag; maxAmmo = wStats.mag;
     if (window.LW.sfx) window.LW.sfx.playSwitchGun();
-    if (units[myId]) { units[myId].weapon = activeWeaponId; units[myId].finish = window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY'; core().attachWeaponRigToUnit(units[myId], activeWeaponId, true, isActiveFn); }
-    if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_weapon', id: myId, weapon: activeWeaponId }); updateHUD();
+    const nextFin = window.LW.getGunFinish ? window.LW.getGunFinish(activeWeaponId) : 'FACTORY';
+    if (units[myId]) { units[myId].weapon = activeWeaponId; units[myId].finish = nextFin; core().attachWeaponRigToUnit(units[myId], activeWeaponId, true, isActiveFn); }
+    if (window.LW.net) window.LW.net.broadcast({ type: 'a3d_weapon', id: myId, weapon: activeWeaponId, finish: nextFin }); updateHUD();
   }
   function syncSprintBtnUI() { const btn = document.getElementById('lwa3-sprint'); if (btn) btn.classList.toggle('active', isSprinting); }
 
   function applySoftAimAssist(dt) {
     const me = units[myId]; if (!isHoldingFire || paused || roundEnding || freeLookActive || !me || !me.alive || !window.THREE) return;
-    const T = window.THREE, eyeMe = new T.Vector3(me.x, me.crouch ? 1.25 : 1.6, me.z); let best = 0.22, pick = 0;
+    const T = window.THREE, eyeMe = new T.Vector3(me.x, me.crouch ? 1.28 : 1.6, me.z); let best = 0.22, pick = 0;
     Object.values(units).forEach(function (u) {
       if (!u.alive || u.team === myTeam) return; const d = Math.hypot(u.x - me.x, u.z - me.z); if (d > 30 || d < 1.2) return;
       let dY = Math.atan2(-(u.x - me.x), -(u.z - me.z)) - yaw; while (dY > Math.PI) dY -= Math.PI * 2; while (dY < -Math.PI) dY += Math.PI * 2;
@@ -441,7 +461,6 @@
     });
   }
 
-  // ===== PURE PROCEDURAL 4-POSE VISUAL LOOP (Synced w/ arena3d_core v3.9.4) =====
   function updateUnitVisuals(dt, ts) {
     ensureScratch(); const C = core(); const nowMs = performance.now();
     Object.values(units).forEach(function (u) {
@@ -463,7 +482,6 @@
       if (u.moving) u.walkPhase += dt * (unitSprint ? 12.0 : 9.2);
       const playingEmote = !!(u.model.emoteUntil && nowMs < u.model.emoteUntil);
 
-      // 1) EMOTE: hide gun; Free-Look stays untouched so you can watch from the front
       if (playingEmote) {
         if (u.model.gunMount) u.model.gunMount.visible = false;
         if (u.model.procEmote && u.model.rig && C.applyProceduralUnitEmote) C.applyProceduralUnitEmote(u.model.procEmote.kind, (nowMs - u.model.procEmote.startMs) * 0.001, u.model.rig, u.model.root, u.model.bodyGrp);
@@ -473,44 +491,49 @@
       if (u.model.gunMount && !u.model.gunMount.visible) u.model.gunMount.visible = true;
 
       const bob = u.moving ? Math.abs(Math.sin(u.walkPhase)) * 0.032 : 0;
-      u.model.bodyGrp.position.y += (((u.crouch ? -0.34 : 0) + bob) - u.model.bodyGrp.position.y) * Math.min(1, dt * 14);
       u.model.bodyGrp.rotation.x = u.recoilKick * 0.08;
-      u.model.hitbox.scale.y = u.crouch ? 0.72 : 1; u.model.hitbox.position.y = u.crouch ? 0.7 : 0.98;
+      u.model.hitbox.scale.y = u.crouch ? 0.78 : 1; u.model.hitbox.position.y = u.crouch ? 0.76 : 0.98;
       const uPitch = u.isMe ? pitch : (u.pitch || -0.04);
 
       if (!u.model.hasModelLoaded) {
+        u.model.bodyGrp.position.y += (((u.crouch ? -0.34 : 0) + bob) - u.model.bodyGrp.position.y) * Math.min(1, dt * 14);
         if (u.moving) { const sw = Math.sin(u.walkPhase) * (unitSprint ? 0.65 : 0.48); u.model.lLeg.rotation.x = sw; u.model.rLeg.rotation.x = -sw; }
         else { u.model.lLeg.rotation.x *= 0.82; u.model.rLeg.rotation.x *= 0.82; }
         u.model.gunMount.position.set(0.18, (!u.moving && !unitCombat) ? 1.04 : 1.24, -0.32);
         return;
       }
 
-      // 2) STANDING CALM -> Clean Low-Ready + subtle floor/sky look bend (gun stays calm)
       if (!u.moving && !unitCombat) {
         if (u.model.rig && C.applyLowReadyPose) C.applyLowReadyPose(u.model.rig, u.model.root, u.model.bodyGrp, u.crouch, ts || 0, u.isPistol, u.model, uPitch);
-      }
-      // 3) SPRINTING -> Exact Reference Sprint Pose
-      else if (unitSprint && !unitCombat) {
+      } else if (unitSprint && !unitCombat) {
         if (u.model.rig && C.applySprintPose) C.applySprintPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, true, u.crouch, u.isPistol, u.model);
-      }
-      // 4) JOYSTICK WALK / FIRE / ADS / aimHoldUntil -> Two-Handed Firing Stance for ALL 7 Guns
-      else {
+      } else {
         if (u.model.rig && C.applyWorldSpaceCombatPose) {
           C.applyWorldSpaceCombatPose(u.model.rig, u.model.root, u.model.bodyGrp, u.walkPhase, u.moving, u.crouch, u.recoilKick, ts || 0, u.isPistol, uPitch, u.model);
         }
+      }
+
+      const cOff = (typeof u.model.crouchOffsetY === 'number') ? u.model.crouchOffsetY : -0.20;
+      const targetBodyY = (u.crouch ? cOff : 0) + bob;
+      if (!u.crouch && u.model.bodyGrp.position.y < -0.02) {
+        u.model.bodyGrp.position.y = targetBodyY;
+      } else if (u.crouch && u.model.bodyGrp.position.y < targetBodyY) {
+        u.model.bodyGrp.position.y = targetBodyY;
+      } else {
+        u.model.bodyGrp.position.y += (targetBodyY - u.model.bodyGrp.position.y) * Math.min(1, dt * 16);
       }
     });
   }
 
   function updateTPPCamera(dt) {
     const me = units[myId]; if (!me || !camera) return; const T = window.THREE;
+    const cOff = (me.model && typeof me.model.crouchOffsetY === 'number') ? me.model.crouchOffsetY : -0.22;
 
-    // 360° + Vertical Free-Look Orbit around stationary soldier
     if (freeLookActive) {
       const orbitYaw = yaw + freeLookYaw;
       const orbitPitch = Math.max(-0.55, Math.min(1.15, freeLookPitch));
       const orbitDist = Math.max(2.35, camCfg.dist * 1.05);
-      const targetY = me.crouch ? 0.92 : 1.18;
+      const targetY = me.crouch ? 0.96 : 1.18;
       const piv = new T.Vector3(me.x, targetY, me.z);
       const cp = Math.cos(orbitPitch);
       const offDir = new T.Vector3(Math.sin(orbitYaw) * cp, Math.sin(orbitPitch), Math.cos(orbitYaw) * cp).normalize();
@@ -527,7 +550,7 @@
     const effP = Math.max(-0.82, Math.min(0.86, pitch + recoilPitch));
     camera.fov += ((isADS ? 40 : 60) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
     const dist = isADS ? Math.max(1.1, camCfg.dist * 0.68) : camCfg.dist, sh = isADS ? camCfg.shoulder * 0.88 : camCfg.shoulder;
-    const hY = me.crouch ? camCfg.height - 0.34 : camCfg.height, pC = Math.cos(effP);
+    const hY = me.crouch ? (camCfg.height + cOff) : camCfg.height, pC = Math.cos(effP);
     const aimD = new T.Vector3(-Math.sin(yaw) * pC, Math.sin(effP), -Math.cos(yaw) * pC).normalize();
     const piv = new T.Vector3(me.x + Math.cos(yaw) * sh, hY, me.z - Math.sin(yaw) * sh), bD = aimD.clone().negate();
     const hits = new T.Raycaster(piv, bD, 0.2, dist).intersectObjects(coverMeshes, false);
@@ -585,7 +608,7 @@
     const me = units[myId], hn = document.getElementById('lwa3-hp-num'), hf = document.getElementById('lwa3-hp-fill');
     if (me && hn && hf) { hn.textContent = String(Math.round(me.hp)); const p = Math.max(0, Math.min(100, (me.hp / me.maxHp) * 100)); hf.style.height = p + '%'; hf.style.background = p < 30 ? '#ef4444' : '#fff'; }
     const sa = document.getElementById('lwa3-score-a'), sb = document.getElementById('lwa3-score-b'), rn = document.getElementById('lwa3-round');
-    if (sa) sa.textContent = String(alphaWins); if (sb) sb.textContent = String(bravoWins); if (rn) rn.textContent = 'R' + roundNum;
+    if (sa) sa.textContent = String(alphaWins); if (sb) sb.textContent = String(bravoWins); if (rn) rn.textContent = 'R' + roundNum + '/' + totalRounds;
     const ac = document.getElementById('lwa3-ammo-cur'), am = document.getElementById('lwa3-ammo-max'), wn = document.getElementById('lwa3-wname');
     if (ac) ac.textContent = isReloading ? '..' : String(curAmmo); if (am) am.textContent = String(maxAmmo); if (wn && wStats) wn.textContent = wStats.name;
   }
@@ -626,7 +649,7 @@
       '<div id="lwa3-banner" class="font-hud" style="position:absolute;top:56px;left:50%;transform:translateX(-50%);background:rgba(10,16,28,0.9);border:1.5px solid #00e676;padding:6px 18px;font-size:14px;display:none;z-index:24;"></div>' +
       '<div style="position:absolute;top:12px;left:16px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:20;"><button id="lwa3-pause" style="pointer-events:auto;width:36px;height:36px;border-radius:50%;background:rgba(10,20,40,0.68);border:2px solid #fff;color:#fff;font-weight:900;">||</button><div id="lwa3-hp-num" style="font-size:13px;font-weight:900;text-shadow:0 2px 6px #000;">200</div><div class="lw-v-hp-track" style="height:100px;"><div class="lw-v-hp-fill" id="lwa3-hp-fill"></div></div></div>' +
       '<div style="position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:rgba(10,16,28,0.86);border:1px solid rgba(148,163,184,0.35);padding:4px 12px;z-index:20;">' +
-      '<button type="button" id="lwa3-score-tap" style="pointer-events:auto;display:flex;align-items:center;gap:6px;background:none;border:none;color:#fff;cursor:pointer;padding:0 4px;"><span class="font-hud" id="lwa3-score-a" style="color:#38bdf8;font-size:15px;">0</span><span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span><span class="font-hud" id="lwa3-round" style="font-size:11px;color:#facc15;">R1</span><span id="lwa3-timer" class="font-hud" style="font-size:11px;margin:0 4px;">01:30</span><span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span><span class="font-hud" id="lwa3-score-b" style="color:#f43f5e;font-size:15px;">0</span></button>' +
+      '<button type="button" id="lwa3-score-tap" style="pointer-events:auto;display:flex;align-items:center;gap:6px;background:none;border:none;color:#fff;cursor:pointer;padding:0 4px;"><span class="font-hud" id="lwa3-score-a" style="color:#38bdf8;font-size:15px;">0</span><span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span><span class="font-hud" id="lwa3-round" style="font-size:11px;color:#facc15;">R1/' + totalRounds + '</span><span id="lwa3-timer" class="font-hud" style="font-size:11px;margin:0 4px;">01:30</span><span style="font-size:11px;color:#94a3b8;font-weight:900;">|</span><span class="font-hud" id="lwa3-score-b" style="color:#f43f5e;font-size:15px;">0</span></button>' +
       '<button id="lwa3-mic" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;border-color:' + (micOn ? '#00e676' : 'rgba(148,163,184,0.34)') + ';">' + (micOn ? '🎙️' : '🔇') + '</button><button id="lwa3-players" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;">👥</button><button id="lwa3-cam-preset" class="lw-btn-dark" style="pointer-events:auto;padding:3px 8px;font-size:11px;">📷</button></div>' +
       '<div style="position:absolute;top:12px;right:16px;display:flex;align-items:center;gap:7px;z-index:20;">' +
       '<button type="button" id="lwa3-eye" class="lwa3-icon-btn" title="360 Free Look" style="width:36px;height:36px;border-color:rgba(56,189,248,0.85);">' + SVG_ICONS.eye + '</button>' +
@@ -779,7 +802,7 @@
     paused = true; stopHoldingFire(); closeLiveCamBar(); sfxUI('back');
     const old = document.getElementById('lwa3-pause-modal'); if (old) old.remove();
     const st = stObj(), inRoom = hasActiveRoom(), m = document.createElement('div'); m.id = 'lwa3-pause-modal'; m.className = 'lw-modal-overlay'; m.style.zIndex = '65';
-    m.innerHTML = '<div class="lw-modal-box" style="max-width:430px;text-align:center;"><div class="font-hud" style="font-size:24px;margin-bottom:10px;">CLASH 3D • PAUSED</div><div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid rgba(255,255,255,0.14);"><span style="font-size:13px;font-weight:900;">' + esc(t('sound')) + '</span><div class="lw-toggle ' + (st.sound ? 'on' : '') + '" id="lwa3-snd"><div class="lw-toggle-knob"></div></div></div><div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;margin-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.14);"><span style="font-size:13px;font-weight:900;">GYROSCOPE</span><div class="lw-toggle ' + (st.gyroEnabled ? 'on' : '') + '" id="lwa3-gyr"><div class="lw-toggle-knob"></div></div></div><div style="display:flex;flex-direction:column;gap:8px;"><button class="lw-btn-green" id="lwa3-res" style="width:100%;">▶ ' + esc(t('resume')) + '</button><button class="lw-btn-blue" id="lwa3-cam-rst" style="width:100%;">📷 RESET CAMERA & GYRO</button><button class="lw-btn-dark" id="lwa3-ext" style="width:100%;color:#f87171;">' + (inRoom ? 'RETURN TO ROOM' : 'EXIT TO LOBBY') + '</button></div></div>';
+    m.innerHTML = '<div class="lw-modal-box" style="max-width:430px;text-align:center;"><div class="font-hud" style="font-size:24px;margin-bottom:10px;">CLASH 3D (BO' + totalRounds + ') • PAUSED</div><div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid rgba(255,255,255,0.14);"><span style="font-size:13px;font-weight:900;">' + esc(t('sound')) + '</span><div class="lw-toggle ' + (st.sound ? 'on' : '') + '" id="lwa3-snd"><div class="lw-toggle-knob"></div></div></div><div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;margin-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.14);"><span style="font-size:13px;font-weight:900;">GYROSCOPE</span><div class="lw-toggle ' + (st.gyroEnabled ? 'on' : '') + '" id="lwa3-gyr"><div class="lw-toggle-knob"></div></div></div><div style="display:flex;flex-direction:column;gap:8px;"><button class="lw-btn-green" id="lwa3-res" style="width:100%;">▶ ' + esc(t('resume')) + '</button><button class="lw-btn-blue" id="lwa3-cam-rst" style="width:100%;">📷 RESET CAMERA & GYRO</button><button class="lw-btn-dark" id="lwa3-ext" style="width:100%;color:#f87171;">' + (inRoom ? 'RETURN TO ROOM' : 'EXIT TO LOBBY') + '</button></div></div>';
     document.body.appendChild(m);
     document.getElementById('lwa3-snd').onclick = function () { st.sound = !st.sound; this.classList.toggle('on', st.sound); if (window.LW.save) window.LW.save(); sfxUI(st.sound ? 'toggle_on' : 'toggle_off'); };
     document.getElementById('lwa3-gyr').onclick = async function () {
@@ -802,24 +825,28 @@
         if (typeof data.hp === 'number') { u.hp = data.hp; if (u.model.labelSprite) core().updateNameSpriteHP(u.model.labelSprite, data.hp / u.maxHp); }
       } else if (data.type === 'a3d_shot' && window.THREE) {
         if (units[pid]) { units[pid].aimPointWorld = new window.THREE.Vector3(data.ex, data.ey, data.ez); units[pid].recoilKick = 0.24; units[pid].aimHoldUntil = performance.now() + 700; }
-        spawnTracerBolt(new window.THREE.Vector3(data.sx, data.sy, data.sz), new window.THREE.Vector3(data.ex, data.ey, data.ez), data.color || 0xfb7185); if (window.LW.sfx) window.LW.sfx.playShot(data.weapon || 'kronos', false);
+        spawnTracerBolt(new window.THREE.Vector3(data.sx, data.sy, data.sz), new window.THREE.Vector3(data.ex, data.ey, data.ez), data.color || 0xfb7185, data.colorAlt || null); if (window.LW.sfx) window.LW.sfx.playShot(data.weapon || 'kronos', false);
       } else if (data.type === 'a3d_hit' && data.target === myId) applyDamage(myId, data.dmg || 16, units[pid] || null, !!data.head);
       else if (data.type === 'a3d_dead' && units[data.id]) { const v = units[data.id]; if (v.alive) { v.hp = 0; v.alive = false; v.model.bodyGrp.rotation.x = Math.PI / 2; v.model.bodyGrp.position.y = 0.22; if (v.model.labelSprite) core().updateNameSpriteHP(v.model.labelSprite, 0); checkRoundEnd(); } }
-      else if (data.type === 'a3d_weapon' && units[data.id]) { units[data.id].weapon = data.weapon; core().attachWeaponRigToUnit(units[data.id], data.weapon, false, isActiveFn); }
+      else if (data.type === 'a3d_weapon' && units[data.id]) { units[data.id].weapon = data.weapon; if (data.finish) units[data.id].finish = data.finish; core().attachWeaponRigToUnit(units[data.id], data.weapon, false, isActiveFn); }
       else if (data.type === 'emote' && data.emoteId) { const u = units[data.id || pid]; if (u) { u.aimHoldUntil = 0; if (core().playUnitEmote) core().playUnitEmote(u, data.emoteId, isActiveFn); } }
-      else if (data.type === 'a3d_round_end' && !roundEnding) { alphaWins = Number(data.alphaWins) || alphaWins; bravoWins = Number(data.bravoWins) || bravoWins; roundNum = Number(data.roundNum) || roundNum; triggerRoundEnd(data.winner || 'ALPHA', true); }
+      else if (data.type === 'a3d_round_end' && !roundEnding) {
+        if (data.totalRounds) { totalRounds = normalizeTotalRounds(data.totalRounds); winRounds = Math.ceil(totalRounds / 2); }
+        alphaWins = Number(data.alphaWins) || alphaWins; bravoWins = Number(data.bravoWins) || bravoWins; roundNum = Number(data.roundNum) || roundNum;
+        triggerRoundEnd(data.winner || 'ALPHA', true);
+      }
     };
     if (window.LW.net.addDataListener) window.LW.net.addDataListener(netHandlerRef); else if (Array.isArray(window.LW.net.onDataListeners)) window.LW.net.onDataListeners.push(netHandlerRef);
   }
   function finishMatch(won) {
-    const fK = matchKills, fD = matchDamage, fC = matchCoins + (won ? 50 : 15), pB = useAiBots, pH = isHost, inR = hasActiveRoom(), endP = buildScorePayload(won ? 'VICTORY' : 'DEFEAT');
+    const fK = matchKills, fD = matchDamage, fC = matchCoins + (won ? 50 : 15), pB = useAiBots, pH = isHost, fTR = totalRounds, inR = hasActiveRoom(), endP = buildScorePayload(won ? 'VICTORY' : 'DEFEAT');
     stop(); window.LW.addCoins(fC); const res = window.LW.recordMatchResult({ won: won, kills: fK }); sfxUI(won ? 'wheel_win' : 'back');
     function openSum() {
       const w = document.createElement('div'); w.className = 'lw-modal-overlay'; w.style.zIndex = '98500';
-      w.innerHTML = '<div class="lw-modal-box" style="max-width:440px;text-align:center;"><div class="font-hud" style="font-size:28px;font-weight:900;color:' + (won ? '#00e676' : '#f87171') + ';margin-bottom:4px;">' + (won ? 'VICTORY!' : 'DEFEAT') + '</div><div style="font-size:13px;color:#cbd5e1;font-weight:800;margin-bottom:12px;">CLASH 3D (BO5) • ' + alphaWins + ' - ' + bravoWins + '</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px;"><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">DAMAGE</div><div class="font-hud" style="font-size:17px;color:#fb7185;">' + fD + '</div></div><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:17px;">' + fK + '</div></div><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:17px;color:#facc15;">+' + fC + '</div></div><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:17px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div><div style="display:flex;gap:10px;"><button class="lw-btn-dark" id="lwa3-home" style="flex:1;">' + (inR ? 'BACK TO ROOM' : 'EXIT') + '</button><button class="lw-btn-green" id="lwa3-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
+      w.innerHTML = '<div class="lw-modal-box" style="max-width:440px;text-align:center;"><div class="font-hud" style="font-size:28px;font-weight:900;color:' + (won ? '#00e676' : '#f87171') + ';margin-bottom:4px;">' + (won ? 'VICTORY!' : 'DEFEAT') + '</div><div style="font-size:13px;color:#cbd5e1;font-weight:800;margin-bottom:12px;">CLASH 3D (BO' + fTR + ') • ' + alphaWins + ' - ' + bravoWins + '</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px;"><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">DAMAGE</div><div class="font-hud" style="font-size:17px;color:#fb7185;">' + fD + '</div></div><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">KILLS</div><div class="font-hud" style="font-size:17px;">' + fK + '</div></div><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">GOLDEN C</div><div class="font-hud" style="font-size:17px;color:#facc15;">+' + fC + '</div></div><div style="background:rgba(4,13,31,0.75);padding:8px 4px;"><div style="font-size:9px;color:#94a3b8;font-weight:900;">PASS XP</div><div class="font-hud" style="font-size:17px;color:#38bdf8;">+' + res.xpAdded + '</div></div></div><div style="display:flex;gap:10px;"><button class="lw-btn-dark" id="lwa3-home" style="flex:1;">' + (inR ? 'BACK TO ROOM' : 'EXIT') + '</button><button class="lw-btn-green" id="lwa3-again" style="flex:1;">' + esc(t('play_again')) + '</button></div></div>';
       document.body.appendChild(w);
       document.getElementById('lwa3-home').onclick = function () { sfxUI('back'); w.remove(); exitToRoomOrHome(); };
-      document.getElementById('lwa3-again').onclick = function () { sfxUI('play'); w.remove(); start({ isHost: pH, aiBots: pB, keepRoom: true }); };
+      document.getElementById('lwa3-again').onclick = function () { sfxUI('play'); w.remove(); start({ isHost: pH, aiBots: pB, keepRoom: true, totalRounds: fTR }); };
     }
     if (window.LW.standings && window.LW.standings.showMatchScoreboard) window.LW.standings.showMatchScoreboard(endP, { isEnd: true, buttonLabel: t('done') || 'CONTINUE', onContinue: openSum }); else openSum();
   }
@@ -842,11 +869,13 @@
   async function start(opts) {
     const o = opts || {}; stop();
     if (!core()) { if (window.LW.ui) window.LW.ui.showAlert('arena3d_core.js missing!', 'CLASH 3D'); return; }
+    totalRounds = normalizeTotalRounds(o.totalRounds);
+    winRounds = Math.ceil(totalRounds / 2);
     injectCSS(); camCfg = loadCamConfig();
     const lobby = document.getElementById('lw-lobby-v2'); if (lobby) lobby.classList.remove('active');
     const shell = document.getElementById('app-shell') || document.body;
     rootEl = document.createElement('div'); rootEl.id = 'lw-arena3d-root';
-    rootEl.innerHTML = '<div id="lwa3-loading" style="position:absolute;inset:0;z-index:50;background:rgba(13,28,54,0.92);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#38bdf8;font-family:Orbitron,sans-serif;font-weight:900;"><div class="lw-3d-spinner"></div><div>LOADING 3D ARENA...</div><div style="font-size:12px;color:#94a3b8;">CLASH 3D • BEST OF 5</div></div>';
+    rootEl.innerHTML = '<div id="lwa3-loading" style="position:absolute;inset:0;z-index:50;background:rgba(13,28,54,0.92);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#38bdf8;font-family:Orbitron,sans-serif;font-weight:900;"><div class="lw-3d-spinner"></div><div>LOADING 3D ARENA...</div><div style="font-size:12px;color:#94a3b8;">CLASH 3D • BEST OF ' + totalRounds + '</div></div>';
     shell.appendChild(rootEl);
     let ok = false; try { ok = window.LW && window.LW.w3d ? await window.LW.w3d.ensureEngine() : false; } catch (e) { ok = false; }
     if (!ok) { rootEl.remove(); rootEl = null; if (window.LW.ui) window.LW.ui.showAlert('3D Engine load failed!', 'CLASH 3D'); exitToRoomOrHome(); return; }
@@ -854,7 +883,7 @@
     active = true; isHost = o.isHost !== false; useAiBots = !!o.aiBots;
     myTeam = (window.LW.lobby && window.LW.lobby.getRoomInfo().team) || 'ALPHA';
     myId = (window.LW.net && window.LW.net.peer && window.LW.net.peer.id) || stObj().id || 'me';
-    activeWeaponId = stObj().equippedWeapon || stObj().equippedPrimary || stObj().equippedSecondary || 'spark9';
+    activeWeaponId = (window.LW.getEquippedWeapon ? window.LW.getEquippedWeapon() : null) || stObj().equippedWeapon || stObj().equippedPrimary || stObj().equippedSecondary || 'spark9';
     wStats = window.LW.weapons.getWeaponStats(activeWeaponId);
     maxAmmo = wStats.mag; curAmmo = wStats.mag; isReloading = false; isADS = false; isCrouching = false; isSprinting = false;
     alphaWins = 0; bravoWins = 0; roundNum = 1; roundTime = ROUND_SECONDS; matchKills = 0; matchDamage = 0; matchCoins = 0; roundEnding = false;
@@ -863,7 +892,7 @@
     const ld = document.getElementById('lwa3-loading'); if (ld) ld.remove();
     buildHUD(); bindNet(); bindGyro(); recalibrateGyro(); updateHUD();
     if (window.LW.net && window.LW.net.keepVoiceAlive) window.LW.net.keepVoiceAlive();
-    showBanner(hasOpposingTeam ? 'CLASH 3D • TAP 👁️ FOR 360° VIEW' : 'PRACTICE VIEW • TAP 👁️ FOR 360° VIEW', '#00e676', 2000);
+    showBanner(hasOpposingTeam ? ('CLASH 3D (BO' + totalRounds + ') • FIRST TO ' + winRounds) : 'PRACTICE VIEW • TAP 👁️ FOR 360° VIEW', '#00e676', 2000);
     window.addEventListener('resize', onResize);
     if (window.LW.ui && window.LW.ui.forceLandscapeLock) window.LW.ui.forceLandscapeLock();
     clockInt = setInterval(function () {

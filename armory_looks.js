@@ -1,4 +1,4 @@
-/* armory_looks.js - Laser Arena AR v3.9.4 (FIXED: Fresh Armory Re-Open on Equipped Gun, TRY Return to Exact Gun/Category via prepareOpen & returnTo, LOOKS Always Resets to FINISHES Tab; 3D Skin-Matched Thumbnails & Single Active Gun Preserved) */
+/* armory_looks.js - Laser Arena AR v3.9.5 (FIXED: Real 3D Skin-Matched Thumbnails in LOOKS -> FINISHES Cards w/ Zero-Flicker Local URL Cache & Race Guard; Fresh Equipped-Gun Reopen, TRY Return & FINISHES Reset Preserved) */
 (function () {
   let armoryCat = 'PRIMARY';
   let selectedArmoryId = null;
@@ -13,6 +13,8 @@
   let activeSmithViewer = null;
   let activeLooksViewer = null;
   let armoryThumbTimer = null;
+  let looksThumbTimer = null;
+  const looksThumbUrlCache = {};
 
   function t(k) { return window.LW && window.LW.i18n ? window.LW.i18n.t(k) : k; }
   function sfxUI(k) {
@@ -54,6 +56,8 @@
   }
 
   function cleanupLooksViewer() {
+    clearTimeout(looksThumbTimer);
+    looksThumbTimer = null;
     if (activeLooksViewer) {
       try { activeLooksViewer.destroy(); } catch (e) {}
       activeLooksViewer = null;
@@ -66,11 +70,42 @@
     boxes.forEach(function (box) {
       const gId = box.getAttribute('data-ar-thumb');
       const fin = box.getAttribute('data-ar-fin') || 'FACTORY';
+      const cacheKey = gId + '__' + fin;
+      if (looksThumbUrlCache[cacheKey]) {
+        box.innerHTML =
+          '<img src="' + looksThumbUrlCache[cacheKey] + '" alt="' + esc(gId) + '" ' +
+          'style="max-width:96%;max-height:94%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px rgba(0,0,0,0.55));" />';
+        return;
+      }
       window.LW.w3d.getThumbnail(gId, fin).then(function (dataUrl) {
-        if (!dataUrl || !document.body.contains(box)) return;
+        if (!dataUrl) return;
+        looksThumbUrlCache[cacheKey] = dataUrl;
+        if (!document.body.contains(box)) return;
         box.innerHTML =
           '<img src="' + dataUrl + '" alt="' + esc(gId) + '" ' +
           'style="max-width:96%;max-height:94%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px rgba(0,0,0,0.55));" />';
+      });
+    });
+  }
+
+  function hydrateLooksSkinThumbnails(container, weaponId) {
+    if (!container || !window.LW || !window.LW.w3d || typeof window.LW.w3d.getThumbnail !== 'function') return;
+    const boxes = container.querySelectorAll('[data-lk-skin-thumb]');
+    boxes.forEach(function (box) {
+      if (box.getAttribute('data-lk-ready') === '1') return;
+      const fId = box.getAttribute('data-lk-skin-thumb');
+      const gId = box.getAttribute('data-lk-skin-gun') || weaponId;
+      if (!fId || !gId) return;
+      const cacheKey = gId + '__' + fId;
+      window.LW.w3d.getThumbnail(gId, fId).then(function (dataUrl) {
+        if (!dataUrl) return;
+        looksThumbUrlCache[cacheKey] = dataUrl;
+        if (!document.body.contains(box)) return;
+        if (box.getAttribute('data-lk-skin-gun') !== gId) return;
+        box.setAttribute('data-lk-ready', '1');
+        box.innerHTML =
+          '<img src="' + dataUrl + '" alt="' + esc(gId + ' ' + fId) + '" ' +
+          'style="max-width:98%;max-height:96%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px rgba(0,0,0,0.55));" />';
       });
     });
   }
@@ -739,7 +774,7 @@
   }
 
   // =========================================================
-  // 5. LOOKS (Always resets to FINISHES tab when reopened!)
+  // 5. LOOKS (Always resets to FINISHES + Real 3D Skin Thumbnails!)
   // =========================================================
   function openLooks(onClose) {
     injectCSS();
@@ -874,13 +909,18 @@
           const u = st.unlockedFinishes.indexOf(f.id) !== -1;
           const eq = curEqFin === f.id;
           const sel = previewFinish === f.id;
+          const cKey = wId + '__' + f.id;
+          const cachedUrl = looksThumbUrlCache[cKey] || '';
+          const thumbInner = cachedUrl
+            ? '<img src="' + cachedUrl + '" alt="' + esc(wId + ' ' + f.id) + '" style="max-width:98%;max-height:96%;width:auto;height:auto;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px rgba(0,0,0,0.55));" />'
+            : W.getWeaponSkinPreviewSVG(wId, f.id);
           const topBadge = eq ? '<span style="color:#00e676;font-size:8.5px;font-weight:900;">APPLIED ✓</span>'
             : (u ? '<span style="color:#38bdf8;font-size:8.5px;font-weight:800;">OWNED</span>'
               : (f.price > 0 ? '<span style="display:flex;align-items:center;gap:2px;font-size:9.5px;color:#fef08a;font-weight:900;">' + f.price + coinBadge('sm') + '</span>' : '<span style="font-size:9px;">🔒</span>'));
           return (
             '<div class="lwl-opt ' + (sel ? 'sel' : '') + ' ' + (eq ? 'eq' : '') + '" data-lfin="' + f.id + '">' +
             '<div style="display:flex;justify-content:flex-end;min-height:13px;">' + topBadge + '</div>' +
-            '<div style="height:44px;display:flex;align-items:center;justify-content:center;padding:0 2px;">' + W.getWeaponSkinPreviewSVG(wId, f.id) + '</div>' +
+            '<div data-lk-skin-thumb="' + esc(f.id) + '" data-lk-skin-gun="' + esc(wId) + '" data-lk-ready="' + (cachedUrl ? '1' : '0') + '" style="height:48px;display:flex;align-items:center;justify-content:center;padding:0 2px;overflow:hidden;">' + thumbInner + '</div>' +
             '<div style="font-size:9.5px;font-weight:900;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.name) + '</div></div>'
           );
         }).join('');
@@ -966,6 +1006,15 @@
       const newVS = document.getElementById('lwl-vs');
       if (preserveScroll && newVS && savedScrollY > 0) {
         newVS.scrollTop = savedScrollY;
+      }
+
+      if (looksTab === 'FINISHES') {
+        clearTimeout(looksThumbTimer);
+        looksThumbTimer = setTimeout(function () {
+          if (document.body.contains(rightPanel) && looksTab === 'FINISHES') {
+            hydrateLooksSkinThumbnails(rightPanel, wId);
+          }
+        }, 70);
       }
 
       if (update3DModel && activeLooksViewer) {

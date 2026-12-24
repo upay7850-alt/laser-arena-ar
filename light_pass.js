@@ -1,4 +1,4 @@
-/* light_pass.js - Laser Arena AR v3.9.0 (Tier 25 SOLARIS Removed -> Exclusive Animated PRISM_PULSE Laser Tracer + 200C Bonus, Synced v3.9.0 PBR Skins & Animated Tracer Cards) */
+/* light_pass.js - Laser Arena AR v3.9.6 (FIXED: Clicking Locked/Gold Skin Cards Opens Exact Clicked Item 3D Preview Instead of Hijacking to PRISM_PULSE Frame, Added 7-Gun Preview Switcher & Direct GET GOLD Action Inside Preview; 5-Click Crate & T25 PRISM_PULSE Preserved) */
 (function () {
   const MAX_TIERS = 30;
   const GOLD_PRICE = 1200;
@@ -179,7 +179,10 @@
       '.lwp-num { flex:0 0 118px; background:rgba(20,42,76,0.95); border-bottom:2px solid rgba(148,163,184,0.32); text-align:center; font-family:var(--lw-font-hud); font-size:12px; font-weight:900; padding:2px 0; color:#cbd5e1; }',
       '.lwp-num.active { background:#009e49; border-bottom-color:#00e676; color:#ffffff; }',
       '.lwp-moon-bg { position:fixed; inset:0; z-index:96000; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(circle at 28% 42%, #2dd4bf 0%, #0e7490 16%, #0b2248 38%, #020817 72%); background-color:#020817; padding:20px; isolation:isolate; }',
-      '.lwp-3d-stage { width:100%; max-width:440px; height:240px; min-height:200px; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }',
+      '.lwp-3d-stage { width:100%; max-width:440px; height:230px; min-height:190px; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }',
+      '.lwp-gtabs { display:flex; gap:5px; overflow-x:auto; max-width:440px; width:100%; padding:4px 0 2px; -webkit-overflow-scrolling:touch; justify-content:flex-start; }',
+      '.lwp-gtab { flex:0 0 auto; background:rgba(15,34,68,0.88); border:1px solid rgba(56,189,248,0.34); color:#cbd5e1; font-family:var(--lw-font-hud); font-size:9px; font-weight:900; padding:4px 8px; cursor:pointer; }',
+      '.lwp-gtab.active { background:#0284c7; border-color:#00e676; color:#fff; box-shadow:0 0 8px rgba(0,230,118,0.28); }',
       '.lwp-laser-showcase { width:100%; max-width:440px; height:200px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:radial-gradient(circle at 50% 50%, rgba(34,211,238,0.20) 0%, rgba(192,132,252,0.14) 48%, rgba(4,16,38,0.92) 85%); border:1.5px solid rgba(34,211,238,0.55); box-shadow:0 0 36px rgba(34,211,238,0.22), inset 0 0 30px rgba(244,114,182,0.12); padding:18px; }'
     ].join('\n');
     document.head.appendChild(s);
@@ -360,35 +363,58 @@
     const old = document.getElementById('lw-pass-prev');
     if (old) old.remove();
 
-    const is3DGun = (item.type === 'WEAPON' || item.type === 'SKIN');
+    const isSkin = item.type === 'SKIN';
+    const is3DGun = (item.type === 'WEAPON' || isSkin);
     const isVaultItem = !!VAULT_TYPES[item.type];
+    const needGold = track === 'gold' && !st.pass.isGold;
+    const W = window.LW && window.LW.weapons;
+    const allGuns = (isSkin && W && Array.isArray(W.WEAPONS_DATA)) ? W.WEAPONS_DATA : [];
+    let curSkinGunId = (window.LW && window.LW.getEquippedWeapon && window.LW.getEquippedWeapon()) || 'kronos';
+    if (isSkin && allGuns.length && !allGuns.some(function (g) { return g.id === curSkinGunId; })) {
+      curSkinGunId = allGuns[0].id;
+    }
     let liveCtrl = null;
+
+    const gunStripHTML = (isSkin && allGuns.length)
+      ? '<div class="lwp-gtabs" id="lwpp-gtabs">' + allGuns.map(function (gw) {
+          return '<button type="button" class="lwp-gtab' + (gw.id === curSkinGunId ? ' active' : '') + '" data-pgun="' + esc(gw.id) + '">' + esc(gw.name) + '</button>';
+        }).join('') + '</div>'
+      : '';
+
+    const descText = isSkin
+      ? ('Unlocks for ALL 7 guns in LOOKS → FINISHES! ' + (xpNeed > 0 ? ('(' + xpNeed.toLocaleString() + ' XP to go)') : (needGold ? '(Gold Pass required)' : '(Unlocked)')))
+      : (item.type === 'TRACER'
+        ? 'Animated shining laser tracer usable on ALL 7 guns in LOOKS → TRACERS!'
+        : (xpNeed > 0 ? (xpNeed.toLocaleString() + ' XP TO GO') : (needGold ? 'UNLOCK LIGHT PASS GOLD TO CLAIM' : 'UNLOCKED')));
 
     const wrap = document.createElement('div');
     wrap.id = 'lw-pass-prev';
     wrap.className = 'lwp-moon-bg';
     wrap.innerHTML =
       '<button class="lw-btn-dark" id="lwpp-x" style="position:absolute;top:16px;right:20px;padding:6px 14px;z-index:5;">✕</button>' +
-      '<div style="display:flex;align-items:center;gap:32px;max-width:780px;width:100%;justify-content:center;">' +
-      '<div style="flex:1.15;display:flex;align-items:center;justify-content:center;">' +
+      '<div style="display:flex;align-items:center;gap:28px;max-width:800px;width:100%;justify-content:center;">' +
+      '<div style="flex:1.2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;">' +
       ((is3DGun || isVaultItem)
-        ? '<div id="lwpp-3d-box" class="lwp-3d-stage">' + getItemArt(item, true) + '</div>'
+        ? '<div id="lwpp-3d-box" class="lwp-3d-stage">' + (isSkin && W ? W.getWeaponSkinPreviewSVG(curSkinGunId, item.val) : getItemArt(item, true)) + '</div>'
         : getItemArt(item, true)) +
+      gunStripHTML +
       '</div>' +
-      '<div style="flex:0.85;display:flex;flex-direction:column;gap:12px;">' +
+      '<div style="flex:0.8;display:flex;flex-direction:column;gap:11px;">' +
       '<div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:900;color:' + (track === 'gold' ? '#facc15' : '#38bdf8') + ';">' +
       '<span>' + (track === 'gold' ? 'GOLD' : 'FREE') + ' / TIER ' + (row.tier < 10 ? '0' + row.tier : row.tier) + (isVaultItem ? ' • VAULT' : '') + '</span></div>' +
-      '<div class="font-hud" style="font-size:30px;font-weight:900;">' + esc(item.name) + (item.bonusCoins ? (' <span style="font-size:16px;color:#facc15;">+' + item.bonusCoins + ' C</span>') : '') + '</div>' +
-      '<div style="font-size:13px;font-weight:800;color:#cbd5e1;">' + (item.type === 'TRACER' ? 'Animated shining laser tracer usable on ALL 7 guns!' : (xpNeed > 0 ? (xpNeed.toLocaleString() + ' XP TO GO') : (track === 'gold' && !st.pass.isGold ? 'UNLOCK LIGHT PASS GOLD' : 'UNLOCKED'))) + '</div>' +
+      '<div class="font-hud" style="font-size:28px;font-weight:900;line-height:1.1;">' + esc(item.name) + (item.bonusCoins ? (' <span style="font-size:15px;color:#facc15;">+' + item.bonusCoins + ' C</span>') : '') + '</div>' +
+      '<div style="font-size:12.5px;font-weight:800;color:#cbd5e1;line-height:1.4;">' + esc(descText) + '</div>' +
       ((is3DGun || isVaultItem) ? '<div style="font-size:10px;font-weight:800;color:#38bdf8;">SWIPE TO ROTATE 3D PREVIEW</div>' : '') +
-      '<button class="lw-btn-green" id="lwpp-done" style="max-width:240px;margin-top:6px;">' + esc(t('done')) + '</button>' +
-      '</div></div>';
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">' +
+      (needGold ? '<button class="lw-btn-green" id="lwpp-gold" style="padding:10px 14px;font-size:11px;display:flex;align-items:center;gap:6px;">' + coinBadge('sm') + '<span>GET GOLD (' + GOLD_PRICE + ')</span></button>' : '') +
+      '<button class="' + (needGold ? 'lw-btn-dark' : 'lw-btn-green') + '" id="lwpp-done" style="min-width:120px;padding:10px 16px;font-size:11px;">' + esc(t('done')) + '</button>' +
+      '</div></div></div>';
     document.body.appendChild(wrap);
 
     const stageBox = document.getElementById('lwpp-3d-box');
     if (stageBox && is3DGun && window.LW && window.LW.w3d && typeof window.LW.w3d.mountViewer === 'function') {
       liveCtrl = window.LW.w3d.mountViewer(stageBox, {
-        weaponId: item.type === 'WEAPON' ? item.val : 'kronos',
+        weaponId: item.type === 'WEAPON' ? item.val : curSkinGunId,
         finish: item.type === 'WEAPON' ? 'FACTORY' : item.val,
         fillPadding: 1.22
       });
@@ -401,6 +427,23 @@
       liveCtrl = window.LW.char3d.mountPreview(stageBox, { loadout: window.LW.vault ? window.LW.vault.getLoadout(ov) : {}, rotatable: true });
     }
 
+    if (isSkin) {
+      wrap.querySelectorAll('[data-pgun]').forEach(function (gb) {
+        gb.onclick = function () {
+          const ng = this.getAttribute('data-pgun');
+          if (!ng || ng === curSkinGunId) return;
+          sfxUI('tip');
+          curSkinGunId = ng;
+          wrap.querySelectorAll('[data-pgun]').forEach(function (x) {
+            x.classList.toggle('active', x.getAttribute('data-pgun') === curSkinGunId);
+          });
+          if (liveCtrl && typeof liveCtrl.updateOptions === 'function') {
+            liveCtrl.updateOptions({ weaponId: curSkinGunId, finish: item.val });
+          }
+        };
+      });
+    }
+
     function closePrev() {
       sfxUI('close');
       if (liveCtrl && typeof liveCtrl.destroy === 'function') { try { liveCtrl.destroy(); } catch (e) {} }
@@ -408,6 +451,14 @@
     }
     document.getElementById('lwpp-x').onclick = closePrev;
     document.getElementById('lwpp-done').onclick = closePrev;
+    const gBtn = document.getElementById('lwpp-gold');
+    if (gBtn) {
+      gBtn.onclick = function () {
+        if (liveCtrl && typeof liveCtrl.destroy === 'function') { try { liveCtrl.destroy(); } catch (e) {} }
+        wrap.remove();
+        openGoldShowcase();
+      };
+    }
   }
 
   function openGoldShowcase() {
@@ -464,7 +515,6 @@
       destroyGoldViewer();
 
       if (showIdx === 1) {
-        // Tier 25 Exclusive Animated Shining PRISM PULSE Laser Showcase (zero broken 3D crop!)
         const W = window.LW && window.LW.weapons;
         const beamHTML = (W && typeof W.getTracerPreviewSVG === 'function')
           ? W.getTracerPreviewSVG('PRISM_PULSE', { height: 78 })
@@ -526,8 +576,9 @@
     const row = PASS_TIERS.find(function (r) { return r.tier === tierNum; });
     if (!row) return;
 
+    // Always show exact clicked item's 3D preview instead of hijacking to PRISM_PULSE frame!
     if (track === 'gold' && !st.pass.isGold) {
-      openGoldShowcase();
+      openRewardPreview(track, row);
       return;
     }
     if (tierNum > curTier) {

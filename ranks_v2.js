@@ -1,4 +1,4 @@
-/* ranks_v2.js - Laser Arena AR v3.9.3 (Wheel Close Coin Refresh Callback + lw:coins-updated Sync, Enemy Tag Banner Finish/Charm Isolation, Scroll Preserve Fix, 7-Gun spark9 Default, 15 Tag Cards & 8 Live Tag Effects) */
+/* ranks_v2.js - Laser Arena AR v3.9.5 (ADDED: Shared chevronSVG & getRankBadgeHTML Exports for Dynamic Lobby Rank Hexagon Badge; Wheel Coin Refresh, Scroll Preserve, 15 Cards & 8 Effects Preserved) */
 (function () {
   let activeTab = 'RANK LADDER';
   let previewCard = 'STANDARD';
@@ -210,8 +210,27 @@
     el.addEventListener('touchcancel', snap, { passive: true });
   }
 
-  function chevronSVG(col) {
-    return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="' + col + '" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 11 12 6 18 11"/><polyline points="6 16 12 11 18 16"/><polyline points="6 21 12 16 18 21"/></svg>';
+  function chevronSVG(col, size) {
+    const s = size || 24;
+    const c = col || '#f97316';
+    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="' + c + '" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 11 12 6 18 11"/><polyline points="6 16 12 11 18 16"/><polyline points="6 21 12 16 18 21"/></svg>';
+  }
+
+  // Exact Rank Ladder Hexagon + 3-Chevron Badge (reused dynamically inside Lobby top-left rank button!)
+  function getRankBadgeHTML(col, opts) {
+    const o = opts || {};
+    const c = col || '#f97316';
+    const w = o.width || 32;
+    const h = o.height || 36;
+    const iw = Math.max(12, w - 6);
+    const ih = Math.max(14, h - 6);
+    const iconSize = o.iconSize || Math.round(Math.min(w, h) * 0.50);
+    return (
+      '<span style="width:' + w + 'px;height:' + h + 'px;display:inline-flex;align-items:center;justify-content:center;background:' + c + ';clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);flex-shrink:0;">' +
+      '<span style="width:' + iw + 'px;height:' + ih + 'px;background:#091a36;display:inline-flex;align-items:center;justify-content:center;clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);">' +
+      chevronSVG(c, iconSize) +
+      '</span></span>'
+    );
   }
 
   function buildBodyHTML() {
@@ -237,7 +256,7 @@
           '<div class="lwr2-node">' +
           (isYou ? '<div class="lwr2-node-bar"></div>' : '') +
           topLbl +
-          '<div class="lwr2-hex-outer" style="background:' + r.color + ';"><div class="lwr2-hex-inner">' + chevronSVG(r.color) + '</div></div>' +
+          '<div class="lwr2-hex-outer" style="background:' + r.color + ';"><div class="lwr2-hex-inner">' + chevronSVG(r.color, 24) + '</div></div>' +
           '<div class="font-hud" style="font-size:15px;font-weight:900;">' + r.name + '</div>' +
           '<div style="font-size:12px;font-weight:800;color:' + (isNext ? '#38bdf8' : '#94a3b8') + ';">' + subLbl + '</div>' +
           rew + '</div>';
@@ -552,6 +571,8 @@
   window.LW.ranks = {
     TAG_CARDS_LIST: TAG_CARDS_LIST,
     TAG_EFFECTS_LIST: TAG_EFFECTS_LIST,
+    chevronSVG: chevronSVG,
+    getRankBadgeHTML: getRankBadgeHTML,
     open: open,
     close: close,
     getTagBannerHTML: getTagBannerHTML

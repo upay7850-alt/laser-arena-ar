@@ -1,4 +1,4 @@
-/* weapon3d.js - Laser Arena AR v3.9.4 (FIXED: SPARK-9 Rail-Locked Charm w/ Narrow Slice, VOLTEX Un-Buried Charm, Rotation-Invariant Stable Store/Viewer Camera Fit via normBox, Safe ResizeObserver; Other 5 Charms & Tip-Bore Overrides Preserved) */
+/* weapon3d.js - Laser Arena AR v3.9.5 (FIXED: Exact THREE.Raycaster Underside Surface Lock for SPARK-9 & VOLTEX Charms Only — Zero Floating/Disappearing/Gap; Other 5 Charms, fitCameraToBox & All PBR Skins Preserved) */
 (function () {
   const THREE_CDN = 'https:' + '//cdn.jsdelivr.net/npm/three@0.128.0';
   const DRACO_DECODER_PATH = THREE_CDN + '/examples/js/libs/draco/gltf/';
@@ -35,13 +35,13 @@
     voltex: { tipDepth: 0.035, minYFrac: 0.58, maxYFrac: 0.84, fallbackYFrac: 0.70 }
   };
 
-  // Under-body mount stations (ONLY spark9 & voltex updated in v3.9.4; other 5 untouched!)
+  // Under-body mount stations (ONLY spark9 & voltex updated to exact raycast in v3.9.5; other 5 untouched!)
   const CHARM_UNDER_MOUNTS = {
-    spark9:  { zFrac: 0.84, xHalfFrac: 0.42, embed: 0.016, sliceFrac: 0.025, fallbackYFrac: 0.66 },
+    spark9:  { zFrac: 0.84, xHalfFrac: 0.42, embed: 0.014, useRaycast: true, fallbackYFrac: 0.57 },
     magno8:  { zFrac: 0.62, xHalfFrac: 0.42, embed: 0.012, fallbackYFrac: 0.62 },
     blitz5:  { zFrac: 0.78, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.54 },
     kronos:  { zFrac: 0.70, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.54 },
-    voltex:  { zFrac: 0.80, xHalfFrac: 0.38, embed: 0.005, sliceFrac: 0.025, fallbackYFrac: 0.48 },
+    voltex:  { zFrac: 0.80, xHalfFrac: 0.38, embed: 0.018, useRaycast: true, fallbackYFrac: 0.48 },
     breaker: { zFrac: 0.82, xHalfFrac: 0.42, embed: 0.012, fallbackYFrac: 0.56 },
     swarm40: { zFrac: 0.76, xHalfFrac: 0.42, embed: 0.014, fallbackYFrac: 0.22 }
   };
@@ -674,15 +674,69 @@
     return box;
   }
 
-  // Finds exact underside mesh vertex Y near centerline (supports narrow sliceFrac so rail mounts never grab trigger guard!)
+  // Exact triangle-face upward raycast for flat low-poly or sloped rails (spark9 & voltex ONLY!)
+  function raycastUnderBodySurfaceY(inner, normBox, normSize, targetZ) {
+    const THREE = window.THREE;
+    if (!THREE || !inner) return null;
+    const meshes = [];
+    const savedSides = [];
+    inner.traverse(function (node) {
+      if (!node.isMesh || !node.geometry || hasIgnoreFlag(node)) return;
+      meshes.push(node);
+      const mats = Array.isArray(node.material) ? node.material : (node.material ? [node.material] : []);
+      mats.forEach(function (m) {
+        if (m) {
+          savedSides.push({ mat: m, side: m.side });
+          m.side = THREE.DoubleSide;
+        }
+      });
+    });
+    if (!meshes.length) return null;
+
+    const up = new THREE.Vector3(0, 1, 0);
+    const origin = new THREE.Vector3();
+    const rc = new THREE.Raycaster();
+    rc.near = 0.001;
+    rc.far = normSize.y + 1.0;
+
+    const yMinValid = normBox.min.y - 0.01;
+    const yMaxValid = normBox.max.y - normSize.y * 0.05;
+    const xOffsets = [0, -normSize.x * 0.03, normSize.x * 0.03];
+    let bestY = Infinity;
+
+    for (let i = 0; i < xOffsets.length; i++) {
+      origin.set(xOffsets[i], normBox.min.y - 0.5, targetZ);
+      rc.set(origin, up);
+      const hits = rc.intersectObjects(meshes, false);
+      for (let h = 0; h < hits.length; h++) {
+        const hy = hits[h].point.y;
+        if (hy >= yMinValid && hy <= yMaxValid && hy < bestY) {
+          bestY = hy;
+          break;
+        }
+      }
+    }
+
+    for (let s = 0; s < savedSides.length; s++) {
+      savedSides[s].mat.side = savedSides[s].side;
+    }
+
+    return Number.isFinite(bestY) ? { y: bestY, z: targetZ } : null;
+  }
+
+  // Finds exact underside mesh surface Y near centerline
   function findUnderBodySurfaceY(inner, normBox, normSize, mountCfg) {
     const THREE = window.THREE;
-    const vTmp = new THREE.Vector3();
     const targetZ = normBox.min.z + normSize.z * mountCfg.zFrac;
+
+    if (mountCfg.useRaycast) {
+      const rayHit = raycastUnderBodySurfaceY(inner, normBox, normSize, targetZ);
+      if (rayHit && Number.isFinite(rayHit.y)) return rayHit;
+    }
+
+    const vTmp = new THREE.Vector3();
     const halfX = Math.max(0.02, normSize.x * (mountCfg.xHalfFrac || 0.42));
-    const slices = mountCfg.sliceFrac
-      ? [normSize.z * mountCfg.sliceFrac, normSize.z * (mountCfg.sliceFrac * 1.6), normSize.z * 0.07]
-      : [normSize.z * 0.045, normSize.z * 0.085, normSize.z * 0.13];
+    const slices = [normSize.z * 0.045, normSize.z * 0.085, normSize.z * 0.13];
 
     for (let s = 0; s < slices.length; s++) {
       const halfZ = slices[s];
@@ -1107,7 +1161,7 @@
     };
   }
 
-  // Rotation-invariant camera fit from unrotated normBox (stops shrinking on swipe/tap/rotate!)
+  // Rotation-invariant camera fit from unrotated normBox
   function fitCameraToBox(camera, normBox, padding) {
     const THREE = window.THREE;
     if (!camera || !normBox || normBox.isEmpty() || !THREE) return;
@@ -1229,7 +1283,6 @@
         renderer.domElement.addEventListener('pointerup', endDrag);
         renderer.domElement.addEventListener('pointercancel', endDrag);
 
-        // Only refit when actual container dimensions change (stops tap/scroll zoom-out flicker)
         if (typeof ResizeObserver !== 'undefined') {
           resizeObs = new ResizeObserver(function () {
             if (updateSize() && needsRefit && activeRig) refitNow();

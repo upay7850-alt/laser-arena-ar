@@ -1,4 +1,4 @@
-/* settings.js - Laser Arena AR v3.9.3 (OpenStreetMap Line Removed, V3.9.3 Header, Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera) */
+/* settings.js - Laser Arena AR v3.9.6 (Version Header Updated to V3.9.6; OpenStreetMap Line Removed, Gyroscope + Sensitivity Controls, Invert-Y, 7-Control HUD Customizer, Sketchfab CC-BY Credits & TPP Camera Preserved) */
 (function () {
   const S_KEY = 'lw_pro_settings_v1';
   const HUD_KEY = 'lw_hud_layout_v1';
@@ -532,7 +532,7 @@
       return '<button class="lws-nav-btn ' + (activeSubTab === t ? 'active' : '') + '" onclick="window._lwsTab(\'' + t + '\')">' + ICONS[t] + '<span>' + t + '</span></button>';
     }).join('');
     root.innerHTML = [
-      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.9.3 • LASER ARENA AR • SEASON 1</div></div>',
+      '<div class="lws-topbar"><div class="lws-title-grp"><button class="lws-back" onclick="window._lwsClose()">&lt;</button><div class="lws-heading">SETTINGS</div></div><div class="lws-ver">V3.9.6 • LASER ARENA AR • SEASON 1</div></div>',
       '<div class="lws-main" id="lws-elastic-display"><div class="lws-sidebar" id="lws-sidebar-panel">' + sidebarHtml + '</div><div class="lws-content" id="lws-scroll-panel">' + renderPanel() + '</div></div>'
     ].join('');
     bindSensitivitySliders();
