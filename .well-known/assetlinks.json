@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.laserarena.ar",
+      "sha256_cert_fingerprints": ["2B:2C:09:AA:70:88:53:52:E8:07:49:C8:A0:41:96:D8:5B:10:6B:84:84:FB:61:2D:F2:0B:6E:F0:52:53:49:C2"]
+    }
+  }
+]
