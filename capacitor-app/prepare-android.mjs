@@ -217,7 +217,7 @@ function patchGradle() {
   gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${vName}"`);
 
   if (process.env.BUILD_TYPE === 'release') {
-    if (!gradle.includes('signingConfigs')) {
+    if (!/signingConfigs\s*\{/.test(gradle)) {
       if (!/buildTypes\s*\{/.test(gradle)) {
         throw new Error('buildTypes block not found in app/build.gradle');
       }
@@ -235,11 +235,22 @@ function patchGradle() {
       ].join('\n');
       gradle = gradle.replace(/buildTypes\s*\{/, signingBlock);
     }
+
+    // केवल buildTypes { } के अंदर वाले release { } में ही signingConfig जोड़ें (signingConfigs में नहीं!)
     if (!/signingConfig\s+signingConfigs\.release/.test(gradle)) {
-      if (!/release\s*\{/.test(gradle)) {
-        throw new Error('release block not found in app/build.gradle');
+      const btIdx = gradle.search(/buildTypes\s*\{/);
+      if (btIdx === -1) {
+        throw new Error('buildTypes block not found in app/build.gradle');
       }
-      gradle = gradle.replace(/release\s*\{/, 'release {\n            signingConfig signingConfigs.release');
+      const beforeBt = gradle.slice(0, btIdx);
+      const fromBt = gradle.slice(btIdx);
+      if (!/release\s*\{/.test(fromBt)) {
+        throw new Error('release block not found inside buildTypes in app/build.gradle');
+      }
+      gradle = beforeBt + fromBt.replace(
+        /release\s*\{/,
+        'release {\n            signingConfig signingConfigs.release'
+      );
     }
   }
 
